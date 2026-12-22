@@ -227,6 +227,7 @@ class DatabaseManager {
         price_label TEXT DEFAULT '',
         chips_amount INTEGER DEFAULT 0,
         diamonds_amount INTEGER DEFAULT 0,
+        pack_qty INTEGER DEFAULT 1,
         badge TEXT DEFAULT '',
         active INTEGER DEFAULT 1,
         sort_order INTEGER DEFAULT 0
@@ -246,6 +247,8 @@ class DatabaseManager {
     try { this.db.exec('ALTER TABLE users ADD COLUMN referred_by TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN rank_points INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN player_code TEXT'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE user_inventory ADD COLUMN quantity INTEGER DEFAULT 1'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE shop_items ADD COLUMN pack_qty INTEGER DEFAULT 1'); } catch (e) {}
 
     // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
     try {
@@ -333,12 +336,12 @@ class DatabaseManager {
         { id: 'tariff_pop', category: 'tariff', name: 'Popüler Usta Paketi', icon: '💰', description: '2.500.000 Çip + 300 Elmas — en çok tercih edilen.', currency: 'tl', price: 149, price_label: '149 ₺', chips_amount: 2500000, diamonds_amount: 300, badge: 'Popüler', sort_order: 2 },
         { id: 'tariff_vip', category: 'tariff', name: 'VIP Şampiyon Paketi', icon: '💎', description: '10.000.000 Çip + 1.500 Elmas + VIP ayrıcalığı.', currency: 'tl', price: 399, price_label: '399 ₺', chips_amount: 10000000, diamonds_amount: 1500, badge: 'VIP', sort_order: 3 },
         { id: 'tariff_king', category: 'tariff', name: 'Hancı Kral Paketi', icon: '👑', description: '30.000.000 Çip + 5.000 Elmas — masaların kralı!', currency: 'tl', price: 899, price_label: '899 ₺', chips_amount: 30000000, diamonds_amount: 5000, badge: 'En Avantajlı', sort_order: 4 },
-        { id: 'gift_nazar', category: 'gift', name: 'Nazar Boncuğu', icon: '🧿', description: 'Masadaki arkadaşına kem gözlerden koruyan nazar boncuğu gönder!', currency: 'diamonds', price: 25, price_label: '25 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Hediye', sort_order: 10 },
-        { id: 'gift_rose', category: 'gift', name: 'Kırmızı Gül', icon: '🌹', description: 'Masada 1.2sn gösteriş animasyonu ile kırmızı gül hediye et.', currency: 'diamonds', price: 40, price_label: '40 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Hediye', sort_order: 11 },
-        { id: 'gift_coffee', category: 'gift', name: 'Türk Kahvesi', icon: '🍵', description: 'Kırk yıl hatırlı bol köpüklü Türk kahvesi ısmarla.', currency: 'diamonds', price: 50, price_label: '50 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Hediye', sort_order: 12 },
-        { id: 'gift_bouquet', category: 'gift', name: 'Çiçek Buketi', icon: '💐', description: 'Göz alıcı özel çiçek buketi hediyesi.', currency: 'diamonds', price: 100, price_label: '100 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Özel', sort_order: 13 },
-        { id: 'gift_firework', category: 'gift', name: 'Havai Fişek', icon: '🎆', description: 'Tüm masayı coşturan havai fişek gösterisi!', currency: 'diamonds', price: 180, price_label: '180 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Gösteriş', sort_order: 14 },
-        { id: 'gift_crown', category: 'gift', name: 'Altın Taç', icon: '👑', description: 'Masadaki favori oyuncuna altın taç tak!', currency: 'diamonds', price: 350, price_label: '350 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'VIP', sort_order: 15 },
+        { id: 'gift_nazar', category: 'gift', name: 'Nazar Boncuğu (5 Adet)', icon: '🧿', description: 'Masadaki arkadaşına kem gözlerden koruyan 5 adet nazar boncuğu paketi!', currency: 'diamonds', price: 25, price_label: '25 Elmas / 5 Adet', chips_amount: 0, diamonds_amount: 0, pack_qty: 5, badge: '5 Adet', sort_order: 10 },
+        { id: 'gift_rose', category: 'gift', name: 'Kırmızı Gül (10 Adet)', icon: '🌹', description: 'Masada 1.2sn gösteriş animasyonu ile gönderilen 10 adet kırmızı gül paketi.', currency: 'diamonds', price: 100, price_label: '100 Elmas / 10 Adet', chips_amount: 0, diamonds_amount: 0, pack_qty: 10, badge: '10 Adet', sort_order: 11 },
+        { id: 'gift_coffee', category: 'gift', name: 'Türk Kahvesi (5 Adet)', icon: '🍵', description: 'Kırk yıl hatırlı bol köpüklü 5 adet Türk kahvesi paketi.', currency: 'diamonds', price: 50, price_label: '50 Elmas / 5 Adet', chips_amount: 0, diamonds_amount: 0, pack_qty: 5, badge: '5 Adet', sort_order: 12 },
+        { id: 'gift_bouquet', category: 'gift', name: 'Çiçek Buketi (10 Adet)', icon: '💐', description: 'Göz alıcı özel 10 adet çiçek buketi paketi.', currency: 'diamonds', price: 100, price_label: '100 Elmas / 10 Adet', chips_amount: 0, diamonds_amount: 0, pack_qty: 10, badge: '10 Adet', sort_order: 13 },
+        { id: 'gift_firework', category: 'gift', name: 'Havai Fişek (10 Adet)', icon: '🎆', description: 'Tüm masayı coşturan 10 adet havai fişek gösterisi paketi!', currency: 'diamonds', price: 100, price_label: '100 Elmas / 10 Adet', chips_amount: 0, diamonds_amount: 0, pack_qty: 10, badge: '10 Adet', sort_order: 14 },
+        { id: 'gift_crown', category: 'gift', name: 'Altın Taç (5 Adet)', icon: '👑', description: 'Masadaki favori oyuncuna takabileceğin 5 adet altın taç paketi!', currency: 'diamonds', price: 200, price_label: '200 Elmas / 5 Adet', chips_amount: 0, diamonds_amount: 0, pack_qty: 5, badge: '5 Adet', sort_order: 15 },
         { id: 'frame_gold', category: 'frame', name: 'Altın VIP Çerçeve', icon: '✨', description: 'Profil fotoğrafının etrafında parlak altın çerçeve.', currency: 'chips', price: 250000, price_label: '250.000 Çip', chips_amount: 0, diamonds_amount: 0, badge: 'Çerçeve', sort_order: 20 },
         { id: 'frame_emerald', category: 'frame', name: 'Zümrüt Çerçeve', icon: '💚', description: 'Zümrüt yeşili parlayan özel avatar çerçevesi.', currency: 'chips', price: 400000, price_label: '400.000 Çip', chips_amount: 0, diamonds_amount: 0, badge: 'Çerçeve', sort_order: 21 },
         { id: 'frame_fire', category: 'frame', name: 'Ateşli Şampiyon Çerçevesi', icon: '🔥', description: 'Alev efektli şampiyon avatar çerçevesi.', currency: 'diamonds', price: 200, price_label: '200 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Efsane', sort_order: 22 },
@@ -349,11 +352,11 @@ class DatabaseManager {
       ];
       const stmt = this.db.prepare(`
         INSERT OR IGNORE INTO shop_items
-        (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, badge, active, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, badge, active, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
       `);
       for (const it of defaults) {
-        stmt.run(it.id, it.category, it.name, it.icon, it.description, it.currency, it.price, it.price_label, it.chips_amount, it.diamonds_amount, it.badge, it.sort_order);
+        stmt.run(it.id, it.category, it.name, it.icon, it.description, it.currency, it.price, it.price_label, it.chips_amount, it.diamonds_amount, it.pack_qty || 1, it.badge, it.sort_order);
       }
     } catch (e) {}
   }
@@ -377,12 +380,13 @@ class DatabaseManager {
     const priceLabel = item.price_label || (currency === 'tl' ? `${price} ₺` : (currency === 'diamonds' ? `${price} Elmas` : `${price.toLocaleString('tr-TR')} Çip`));
     const chipsAmt = Math.max(0, parseInt(item.chips_amount, 10) || 0);
     const diamondsAmt = Math.max(0, parseInt(item.diamonds_amount, 10) || 0);
+    const packQty = Math.max(1, parseInt(item.pack_qty, 10) || 1);
     const active = item.active === false || item.active === 0 ? 0 : 1;
     const sortOrder = parseInt(item.sort_order, 10) || 50;
 
     this.db.prepare(`
-      INSERT INTO shop_items (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, badge, active, sort_order)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO shop_items (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, badge, active, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         category = excluded.category,
         name = excluded.name,
@@ -393,6 +397,7 @@ class DatabaseManager {
         price_label = excluded.price_label,
         chips_amount = excluded.chips_amount,
         diamonds_amount = excluded.diamonds_amount,
+        pack_qty = excluded.pack_qty,
         badge = excluded.badge,
         active = excluded.active,
         sort_order = excluded.sort_order
@@ -407,6 +412,7 @@ class DatabaseManager {
       priceLabel,
       chipsAmt,
       diamondsAmt,
+      packQty,
       String(item.badge || '').slice(0, 24),
       active,
       sortOrder
@@ -431,7 +437,13 @@ class DatabaseManager {
       user.rank_points = user.rank_points || 0;
       user.rankInfo = this.getRankInfo(user.rank_points);
       user.inventory = this.getUserInventory(id);
-      user.ownedItems = user.inventory.map(x => x.item_id);
+      user.ownedItems = user.inventory.filter(x => (x.quantity ?? 1) > 0).map(x => x.item_id);
+      user.giftCounts = {};
+      for (const inv of user.inventory) {
+        if (inv.item_type === 'gift' && (inv.quantity ?? 1) > 0) {
+          user.giftCounts[inv.item_id] = inv.quantity ?? 1;
+        }
+      }
     }
     return user;
   }
@@ -536,18 +548,39 @@ class DatabaseManager {
 
   getUserInventory(userId) {
     try {
-      const stmt = this.db.prepare('SELECT item_id, item_type, purchased_at FROM user_inventory WHERE user_id = ? ORDER BY purchased_at DESC');
+      const stmt = this.db.prepare('SELECT item_id, item_type, COALESCE(quantity, 1) as quantity, purchased_at FROM user_inventory WHERE user_id = ? AND COALESCE(quantity, 1) > 0 ORDER BY purchased_at DESC');
       return stmt.all(userId);
     } catch (e) {
       return [];
     }
   }
 
-  addInventoryItem(userId, itemId, itemType) {
-    const stmt = this.db.prepare('INSERT OR IGNORE INTO user_inventory (user_id, item_id, item_type) VALUES (?, ?, ?)');
-    stmt.run(userId, itemId, itemType);
-    this.mirrorToMysql('INSERT IGNORE INTO user_inventory (user_id, item_id, item_type) VALUES (?, ?, ?)', [userId, itemId, itemType]);
+  addInventoryItem(userId, itemId, itemType, qty = 1) {
+    const addQty = Math.max(1, parseInt(qty, 10) || 1);
+    const existing = this.db.prepare('SELECT id, COALESCE(quantity, 1) as quantity FROM user_inventory WHERE user_id = ? AND item_id = ?').get(userId, itemId);
+    if (existing) {
+      if (itemType === 'gift') {
+        this.db.prepare('UPDATE user_inventory SET quantity = COALESCE(quantity, 0) + ? WHERE id = ?').run(addQty, existing.id);
+      }
+    } else {
+      this.db.prepare('INSERT INTO user_inventory (user_id, item_id, item_type, quantity) VALUES (?, ?, ?, ?)').run(userId, itemId, itemType, addQty);
+    }
     return this.getUserInventory(userId);
+  }
+
+  consumeInventoryItem(userId, itemId, qty = 1) {
+    const useQty = Math.max(1, parseInt(qty, 10) || 1);
+    const row = this.db.prepare('SELECT id, COALESCE(quantity, 1) as quantity FROM user_inventory WHERE user_id = ? AND item_id = ?').get(userId, itemId);
+    if (!row || row.quantity < useQty) {
+      return { success: false, remaining: row ? row.quantity : 0 };
+    }
+    const nextQty = row.quantity - useQty;
+    if (nextQty <= 0) {
+      this.db.prepare('DELETE FROM user_inventory WHERE id = ?').run(row.id);
+    } else {
+      this.db.prepare('UPDATE user_inventory SET quantity = ? WHERE id = ?').run(nextQty, row.id);
+    }
+    return { success: true, remaining: Math.max(0, nextQty) };
   }
 
   updateUserEquipment(userId, { frame, theme }) {

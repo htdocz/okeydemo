@@ -1049,10 +1049,14 @@
                   <input type="number" id="ashop-diamonds" class="form-control" value="0" min="0">
                 </div>
               </div>
-              <div style="display: grid; grid-template-columns: 1fr 90px; gap: 8px;">
+              <div style="display: grid; grid-template-columns: 1fr 80px 70px; gap: 8px;">
                 <div>
-                  <label style="font-size: 11px; color: #94a3b8;">Rozet (Opsiyonel)</label>
-                  <input type="text" id="ashop-badge" class="form-control" placeholder="Popüler / VIP">
+                  <label style="font-size: 11px; color: #94a3b8;">Rozet</label>
+                  <input type="text" id="ashop-badge" class="form-control" placeholder="10 Adet / VIP">
+                </div>
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Adet (Paket)</label>
+                  <input type="number" id="ashop-pack-qty" class="form-control" value="1" min="1">
                 </div>
                 <div>
                   <label style="font-size: 11px; color: #94a3b8;">Sıra</label>
@@ -2008,6 +2012,7 @@
       document.getElementById('ashop-chips').value = '0';
       document.getElementById('ashop-diamonds').value = '0';
       document.getElementById('ashop-badge').value = '';
+      document.getElementById('ashop-pack-qty').value = '1';
       document.getElementById('ashop-order').value = '50';
     }
 
@@ -2025,6 +2030,7 @@
       document.getElementById('ashop-chips').value = it.chips_amount || 0;
       document.getElementById('ashop-diamonds').value = it.diamonds_amount || 0;
       document.getElementById('ashop-badge').value = it.badge || '';
+      document.getElementById('ashop-pack-qty').value = it.pack_qty || 1;
       document.getElementById('ashop-order').value = it.sort_order || 50;
     }
 
@@ -2040,6 +2046,7 @@
         chips_amount: parseInt(document.getElementById('ashop-chips').value, 10) || 0,
         diamonds_amount: parseInt(document.getElementById('ashop-diamonds').value, 10) || 0,
         badge: document.getElementById('ashop-badge').value.trim(),
+        pack_qty: parseInt(document.getElementById('ashop-pack-qty').value, 10) || 1,
         sort_order: parseInt(document.getElementById('ashop-order').value, 10) || 50
       };
       if (!payload.name) return showToast('Ürün adı zorunludur!', 'error');

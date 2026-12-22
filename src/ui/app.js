@@ -1543,6 +1543,14 @@ class AppController {
       return;
     }
 
+    if (msg.type === 'inventory_update') {
+      if (this.currentUser) {
+        if (msg.giftCounts) this.currentUser.giftCounts = msg.giftCounts;
+        if (Array.isArray(msg.ownedItems)) this.currentUser.ownedItems = msg.ownedItems;
+      }
+      return;
+    }
+
     if (msg.type === 'online_count_update') {
       const cntEl = document.getElementById('lobby-online-count');
       if (cntEl && typeof msg.count === 'number') {
@@ -2728,6 +2736,8 @@ class AppController {
     let pairsCount = 0;
     const validMeldTileIds = new Set();
     const validPairTileIds = new Set();
+    const melds = [];
+    const pairs = [];
 
     const rows = [
       this.rackSlots.slice(0, 14),
@@ -2747,6 +2757,7 @@ class AppController {
             totalPoints += res.points;
             meldsCount++;
             tilesInMelds += group.length;
+            melds.push([...group]);
             group.forEach(t => validMeldTileIds.add(t.id));
             return;
           }
@@ -2762,6 +2773,7 @@ class AppController {
                 totalPoints += subRes.points;
                 meldsCount++;
                 tilesInMelds += len;
+                melds.push([...sub]);
                 sub.forEach(t => validMeldTileIds.add(t.id));
                 i += len;
                 matched = true;
@@ -2773,6 +2785,7 @@ class AppController {
                 const pairRes = MeldValidator.validatePair([group[i], group[i+1]], okeyInfo);
                 if (pairRes && pairRes.valid) {
                   pairsCount++;
+                  pairs.push([group[i], group[i+1]]);
                   validPairTileIds.add(group[i].id);
                   validPairTileIds.add(group[i+1].id);
                   i += 2;
@@ -2790,6 +2803,7 @@ class AppController {
           const pairRes = MeldValidator.validatePair(group, okeyInfo);
           if (pairRes && pairRes.valid) {
             pairsCount++;
+            pairs.push([...group]);
             group.forEach(t => validPairTileIds.add(t.id));
           }
         }
@@ -2818,7 +2832,7 @@ class AppController {
       validPairTileIds.forEach(id => validTileIds.add(id));
     }
 
-    return { totalPoints, meldsCount, tilesInMelds, pairsCount, validTileIds };
+    return { totalPoints, meldsCount, tilesInMelds, pairsCount, validTileIds, melds, pairs };
   }
 
   // Canlı El Puanı ve Kalan Taş Hesaplama (101 Okey Per, Çift & Kalan Ceza Puanı)
@@ -4210,15 +4224,23 @@ class AppController {
     const hasOpenedSeriesBefore = !!this.game.hasOpenedSeries[0];
     const hasOpenedDoubleBefore = !!this.game.hasOpenedDouble[0];
 
-    // 1. Seri Açma Kontrolü (101 barajı, 3+ taş seçimi veya daha önce açmış olma)
+    // 1. Seri Açma Kontrolü (Hem ıstakadaki dizili perler hem AI taraması; dinamik baraj destekli!)
+    const minScore = this.game.currentMinScore || 101;
+    const minPairs = this.game.currentMinPairs || 5;
     let hasHand101 = false;
     let hasHand5Pairs = false;
 
+    const rackEval = this.evaluateRackLayout ? this.evaluateRackLayout() : null;
+    if (rackEval) {
+      if ((rackEval.totalPoints || 0) >= minScore) hasHand101 = true;
+      if ((rackEval.pairsCount || 0) >= minPairs) hasHand5Pairs = true;
+    }
+
     if (this.botHelper && this.game.deck?.okeyInfo) {
       const best = this.botHelper.findBestMelds(hand, this.game.deck.okeyInfo);
-      hasHand101 = (best && (best.totalPoints || 0) >= 101);
+      if (best && (best.totalPoints || 0) >= minScore) hasHand101 = true;
       const pairs = this.botHelper.findPairs(hand, this.game.deck.okeyInfo);
-      hasHand5Pairs = pairs && pairs.length >= 5;
+      if (pairs && pairs.length >= minPairs) hasHand5Pairs = true;
     }
 
     const canOpenSeries = isMyTurn && hasDrawn && (
@@ -4438,20 +4460,50 @@ class AppController {
 
     const hand = this.game.hands[0];
     const bot = this.botHelper;
+    const minScore = this.game.hasOpenedSeries[0] ? 0 : (this.game.currentMinScore || 101);
+    const takenId = this.game.takenDiscardTile ? this.game.takenDiscardTile.id : null;
+    const containsTaken = (melds) => !takenId || melds.some(m => m.some(t => t.id === takenId));
 
     let meldsToOpen = [];
     if (this.selectedTileIds.size >= 3) {
       const selected = hand.filter(t => this.selectedTileIds.has(t.id));
       const res = bot.findBestMelds(selected, this.game.deck.okeyInfo);
-      meldsToOpen = res.melds;
+      meldsToOpen = res.melds || [];
     } else {
-      // Oyuncu tek tek taş seçmediyse elindeki en iyi perleri otomatik tespit et
-      const res = bot.findBestMelds(hand, this.game.deck.okeyInfo);
-      meldsToOpen = res.melds;
+      // 1. Oyuncunun ıstakada kendi dizdiği geçerli perleri al
+      const rackEval = this.evaluateRackLayout ? this.evaluateRackLayout() : null;
+      const rackMelds = (rackEval && Array.isArray(rackEval.melds)) ? rackEval.melds : [];
+      const rackPts = rackEval ? (rackEval.totalPoints || 0) : 0;
+
+      // 2. AI çözücünün bulduğu en iyi perleri al
+      const botRes = bot.findBestMelds(hand, this.game.deck.okeyInfo);
+      const botMelds = (botRes && Array.isArray(botRes.melds)) ? botRes.melds : [];
+      const botPts = botRes ? (botRes.totalPoints || 0) : 0;
+
+      const rackValid = rackMelds.length > 0 && rackPts >= minScore;
+      const botValid = botMelds.length > 0 && botPts >= minScore;
+
+      // Yandan taş alındıysa o taşı içeren çözümü önceliklendir, yoksa ıstaka dizilimini tercih et!
+      if (rackValid && containsTaken(rackMelds)) {
+        meldsToOpen = rackMelds;
+      } else if (botValid && containsTaken(botMelds)) {
+        meldsToOpen = botMelds;
+      } else if (rackValid) {
+        meldsToOpen = rackMelds;
+      } else if (botValid) {
+        meldsToOpen = botMelds;
+      } else {
+        meldsToOpen = rackPts >= botPts ? rackMelds : botMelds;
+      }
     }
 
     if (meldsToOpen.length === 0) {
-      this.showToast('Geçerli bir per grubu oluşturulamadı (En az 101 puan gerekli)!', true);
+      this.showToast(`Geçerli bir per grubu oluşturulamadı (En az ${minScore} puan gerekli)!`, true);
+      return;
+    }
+
+    if (takenId && !containsTaken(meldsToOpen)) {
+      this.showToast('Soldan aldığınız taşı açtığınız perlerden birinde kullanmalısınız (veya "Taşı Bırak" ile iade edebilirsiniz)!', true);
       return;
     }
 
@@ -5381,22 +5433,23 @@ class AppController {
           { id: 'gift_firework', icon: '🎆', name: 'Havai Fişek' },
           { id: 'gift_crown', icon: '👑', name: 'Altın Taç' }
         ];
-        const owned = Array.isArray(this.currentUser?.ownedItems) ? this.currentUser.ownedItems : [];
+        const giftCounts = this.currentUser?.giftCounts || {};
         if (!this.selectedTableGift) this.selectedTableGift = giftCatalog[0];
 
         const pickerWrap = document.createElement('div');
         pickerWrap.className = 'tea-gift-picker';
         giftCatalog.forEach(g => {
-          const isOwned = g.free || owned.includes(g.id);
+          const qty = g.free ? 999 : (giftCounts[g.id] || 0);
+          const isOwned = g.free || qty > 0;
           const chip = document.createElement('button');
           chip.type = 'button';
           chip.className = `tea-gift-chip ${this.selectedTableGift.id === g.id ? 'active' : ''} ${!isOwned ? 'locked' : ''}`;
-          chip.title = isOwned ? `${g.name} (Hazır)` : `${g.name} (Mağazadan Elmasla Al)`;
-          chip.innerHTML = `<span>${g.icon}</span><small>${g.name.split(' ')[0]}</small>`;
+          chip.title = g.free ? `${g.name} (Ücretsiz)` : (isOwned ? `${g.name} (${qty} Adet Kaldı)` : `${g.name} (Mağazadan Paket Al)`);
+          chip.innerHTML = `<span>${g.icon}</span><small>${g.free ? 'Çay' : `x${qty}`}</small>`;
           chip.addEventListener('click', (ev) => {
             ev.stopPropagation();
             if (!isOwned) {
-              this.showToast(`"${g.name}" göndermek için önce Mağaza → Elmas Hediyeleri bölümünden alın! 💎`, true);
+              this.showToast(`"${g.name}" çantanızda kalmadı! Mağaza → Elmas Hediyeleri bölümünden paket alın 💎`, true);
               return;
             }
             this.selectedTableGift = g;
@@ -5542,6 +5595,22 @@ class AppController {
     this.lastTeaSentAt = now;
 
     const gift = giftObj || { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay' };
+
+    // Ücretsiz çay dışındaki hediyeler çantadan 1 adet düşer (kalıcı değildir)
+    if (gift.id !== 'tea') {
+      const curCounts = this.currentUser?.giftCounts || {};
+      const remQty = curCounts[gift.id] || 0;
+      if (remQty <= 0) {
+        this.showToast(`"${gift.name}" çantanızda kalmadı! Mağazadan yeni paket alabilirsiniz 💎`, true);
+        return;
+      }
+      curCounts[gift.id] = remQty - 1;
+      if (curCounts[gift.id] <= 0) {
+        delete curCounts[gift.id];
+        this.selectedTableGift = { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay', free: true };
+      }
+    }
+
     const sender = this.currentUser?.username || 'Siz';
     sound.playClick();
 
@@ -5820,7 +5889,8 @@ class AppController {
     for (const item of items) {
       const isPermanent = item.type === 'frame' || item.type === 'theme';
       const isGift = item.type === 'gift';
-      const isOwned = (isPermanent || isGift) && this.shopOwnedIds && this.shopOwnedIds.has(item.id);
+      const giftQty = isGift ? (this.currentUser?.giftCounts?.[item.id] || 0) : 0;
+      const isOwned = isPermanent && this.shopOwnedIds && this.shopOwnedIds.has(item.id);
       const isEquipped = (item.type === 'frame' && this.shopEquippedFrame === item.id) ||
                          (item.type === 'theme' && this.shopEquippedTheme === item.id);
 
@@ -5830,20 +5900,23 @@ class AppController {
         ? `💎 ${item.price.toLocaleString('tr-TR')}`
         : `🪙 ${item.price.toLocaleString('tr-TR')}`;
 
-      let actionBtnHtml = `<button class="btn btn-gold btn-sm btn-shop-act">Satın Al</button>`;
-      if (isGift && isOwned) {
-        actionBtnHtml = `<button class="btn btn-success btn-sm btn-shop-act">Masaya Gönder</button>`;
-      } else if (isEquipped) {
+      let actionBtnHtml = `<button class="btn btn-gold btn-sm btn-shop-act">${isGift ? `Paket Al (+${item.packQty || 1})` : 'Satın Al'}</button>`;
+      if (isEquipped) {
         actionBtnHtml = `<button class="btn btn-secondary btn-sm btn-shop-act">Çıkar ✓</button>`;
       } else if (isPermanent && isOwned) {
         actionBtnHtml = `<button class="btn btn-success btn-sm btn-shop-act">Kuşan</button>`;
       }
 
+      const giftStockBadge = isGift
+        ? `<span class="tariff-badge">${giftQty > 0 ? `🎒 Çantada: ${giftQty} Adet` : `📦 ${item.packQty || 1} Adet Paket`}</span>`
+        : (item.badge ? `<span class="tariff-badge">${item.badge}</span>` : '');
+
       card.innerHTML = `
         <div>
+          ${giftStockBadge}
           <div class="shop-item-icon">${item.icon}</div>
           <div class="shop-item-title">${item.name}</div>
-          <div class="shop-item-desc">${item.desc}</div>
+          <div class="shop-item-desc">${item.description || item.desc || ''}</div>
         </div>
         <div class="shop-item-footer">
           <span class="shop-price-tag">${isOwned ? 'Envanterinde' : priceStr}</span>
@@ -5853,28 +5926,6 @@ class AppController {
 
       card.querySelector('.btn-shop-act')?.addEventListener('click', async () => {
         try {
-          if (isGift && isOwned) {
-            if (!this.currentRoom) {
-              this.showToast('Hediye göndermek için önce bir masaya oturun!', true);
-              return;
-            }
-            const sender = this.currentUser?.username || 'Siz';
-            this.sendWs({
-              action: 'send_gift',
-              roomId: this.currentRoom.id,
-              sender,
-              giftIcon: item.icon,
-              giftName: item.name,
-              targetSeat: -1,
-              targetName: 'tüm masaya'
-            });
-            this.addChatMessage('🎁 Hediye', `${item.icon} ${sender} tüm masaya ${item.name} gönderdi!`);
-            this.showToast(`${item.icon} ${item.name} masaya gönderildi!`);
-            this.grantUserProgress({ xp: 20, chips: 0, treatedTea: true });
-            sound.playMeld();
-            return;
-          }
-
           if (isPermanent && isOwned) {
             const targetId = isEquipped ? (item.type === 'frame' ? 'none' : 'emerald') : item.id;
             const res = await fetch('/api/shop/equip', {

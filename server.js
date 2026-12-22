@@ -510,6 +510,7 @@ const server = http.createServer(async (req, res) => {
         price: i.price || 0,
         amount: i.chips_amount || 0,
         bonusDiamonds: i.diamonds_amount || 0,
+        packQty: i.pack_qty || 1,
         hours: 24,
         badge: i.badge || ''
       }));
@@ -518,6 +519,7 @@ const server = http.createServer(async (req, res) => {
       items,
       tariffs,
       ownedIds,
+      giftCounts: user?.giftCounts || {},
       equippedFrame: user?.equipped_frame || 'none',
       equippedTheme: user?.equipped_theme || 'emerald'
     });
@@ -605,8 +607,9 @@ const server = http.createServer(async (req, res) => {
       dbManager.updateUserEquipment(user.id, { frame: item.id });
       msg = `✨ ${item.name} satın alındı ve profiline takıldı!`;
     } else if (item.type === 'gift') {
-      dbManager.addInventoryItem(user.id, item.id, 'gift');
-      msg = `${item.icon} ${item.name} satın alındı! Masada arkadaşlarına gönderebilirsin.`;
+      const packQty = Math.max(1, parseInt(dbItem.pack_qty, 10) || 1);
+      dbManager.addInventoryItem(user.id, item.id, 'gift', packQty);
+      msg = `${item.icon} ${packQty} Adet ${item.name} çantanıza eklendi! Masada arkadaşlarına gönderebilirsin.`;
     } else if (item.type === 'theme') {
       dbManager.addInventoryItem(user.id, item.id, 'theme');
       dbManager.updateUserEquipment(user.id, { theme: item.id });
@@ -1635,17 +1638,40 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 8.5. Çay & Mağaza Hediyesi Gönderme (Kahvehane & Gösteriş Modu)
+      // 8.5. Çay & Mağaza Hediyesi Gönderme (Kahvehane & Adetli Hediye Tüketimi)
       if (action === 'tea_treat') {
         const room = roomManager.getRoom(data.roomId);
         const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
+        const giftId = data.giftId || 'tea';
+
+        // Ücretsiz çay dışındaki mağaza hediyeleri gönderildiğinde çantadan 1 adet düşer (kalıcı değildir)
+        if (giftId !== 'tea' && currentUser && currentUser.id) {
+          const cons = dbManager.consumeInventoryItem(currentUser.id, giftId, 1);
+          if (!cons.success) {
+            ws.send(JSON.stringify({
+              type: 'error',
+              message: 'Bu hediyeden çantanızda kalmadı! Mağazadan yeni paket satın alabilirsiniz.'
+            }));
+            return;
+          }
+          const updatedU = dbManager.getUserById(currentUser.id);
+          if (updatedU) {
+            currentUser = updatedU;
+            ws.send(JSON.stringify({
+              type: 'inventory_update',
+              giftCounts: updatedU.giftCounts || {},
+              ownedItems: updatedU.ownedItems || []
+            }));
+          }
+        }
+
         if (room) {
           roomManager.broadcastToRoom(room, {
             type: 'tea_treat',
             sender: senderName,
             targetSeat: typeof data.targetSeat === 'number' ? data.targetSeat : -1,
             targetName: data.targetName || 'tüm masaya',
-            giftId: data.giftId || 'tea',
+            giftId,
             giftIcon: data.giftIcon || '☕',
             giftName: data.giftName || 'Tavşan Kanı Çay'
           }, ws);
