@@ -2115,9 +2115,19 @@ class AppController {
 
     const isEsli = !!this.currentRoom?.rules?.isEsli;
 
-    // Normalde oyuncu koltuk 0'da oturur. Rakipler: 1 (sağ), 2 (üst - eş), 3 (sol)
+    // Kendi koltuğumuzu bul (online masada 1, 2 veya 3. koltukta olabiliriz) -> bakış açısını bize göre döndür
+    let mySeatIdx = 0;
+    if (this.currentUser) {
+      const foundIdx = seats.findIndex(s => s && (
+        (s.dbId && s.dbId === this.currentUser.id) ||
+        (s.name && s.name === this.currentUser.username)
+      ));
+      if (foundIdx >= 0) mySeatIdx = foundIdx;
+    }
+
+    // Rakipler: offset 1 (sağ), 2 (üst - eş), 3 (sol)
     for (let i = 1; i <= 3; i++) {
-      const p = seats[i];
+      const p = seats[(mySeatIdx + i) % 4];
       const seatEl = document.getElementById(`seat-${i}`);
       if (!seatEl) continue;
 
@@ -2161,20 +2171,22 @@ class AppController {
       }
     }
 
-    if (seats[0]) {
-      const myNameEl = document.getElementById('table-user-name');
-      const myAvEl = document.getElementById('table-user-avatar');
-      if (myNameEl) myNameEl.textContent = seats[0].name || this.currentUser.username;
-      if (myAvEl) myAvEl.src = this.getAvatarUrl(seats[0].avatar || this.currentUser.avatar);
+    // Kendi profil fotoğrafımız ve ismimiz her zaman alt barda doğru görünsün
+    const mySeat = seats[mySeatIdx];
+    const myNameEl = document.getElementById('table-user-name');
+    const myAvEl = document.getElementById('table-user-avatar');
+    if (myNameEl) myNameEl.textContent = this.currentUser?.username || mySeat?.name || 'Siz';
+    if (myAvEl) myAvEl.src = this.getAvatarUrl(this.currentUser?.avatar || mySeat?.avatar);
 
-      const myMetaEl = document.getElementById('table-user-lvl');
-      if (myMetaEl) {
-        if (isEsli) {
-          const partnerName = seats[2] ? seats[2].name : 'Eş Bekleniyor';
-          myMetaEl.textContent = `Seviye ${seats[0].level || 1} • 🤝 Eş: ${partnerName}`;
-        } else {
-          myMetaEl.textContent = `Seviye ${seats[0].level || 1}`;
-        }
+    const myMetaEl = document.getElementById('table-user-lvl');
+    if (myMetaEl) {
+      const lvl = this.currentUser?.level || mySeat?.level || 1;
+      if (isEsli) {
+        const partnerSeat = seats[(mySeatIdx + 2) % 4];
+        const partnerName = partnerSeat ? partnerSeat.name : 'Eş Bekleniyor';
+        myMetaEl.textContent = `Seviye ${lvl} • 🤝 Eş: ${partnerName}`;
+      } else {
+        myMetaEl.textContent = `Seviye ${lvl}`;
       }
     }
 
@@ -4268,12 +4280,24 @@ class AppController {
   }
 
   showToast(text, isPenalty = false) {
-    const banner = document.getElementById('toast-banner');
-    if (!banner) return;
-    banner.textContent = text;
-    banner.className = `toast-banner show ${isPenalty ? 'penalty' : ''}`;
+    // Global toast banner (Lobi, Mağaza, Giriş ve Oyun Masası dahil HER YERDE görünür!)
+    let gBanner = document.getElementById('global-toast-banner');
+    if (!gBanner) {
+      gBanner = document.createElement('div');
+      gBanner.id = 'global-toast-banner';
+      gBanner.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:999999;padding:10px 20px;border-radius:12px;font-size:13px;font-weight:800;max-width:92vw;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,0.75);pointer-events:none;opacity:0;transition:opacity 0.2s ease;';
+      document.body.appendChild(gBanner);
+    }
+    gBanner.textContent = text;
+    gBanner.style.background = isPenalty ? 'linear-gradient(135deg,#b71c1c,#7f1d1d)' : 'linear-gradient(135deg,#0f2d3a,#071922)';
+    gBanner.style.border = isPenalty ? '1.5px solid #ff5252' : '1.5px solid #ffd54f';
+    gBanner.style.color = isPenalty ? '#ffebee' : '#fff8e1';
+    gBanner.style.opacity = '1';
+
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { banner.classList.remove('show'); }, 3500);
+    this.toastTimer = setTimeout(() => {
+      if (gBanner) gBanner.style.opacity = '0';
+    }, 3600);
   }
 
   handleFinishDuz() {
@@ -6156,20 +6180,84 @@ class AppController {
       }
     });
 
-    // 6. Link Olarak Arkadaş Davet Etme
-    const copyInviteLink = () => {
+    // 6. Link Olarak Arkadaş Davet Etme (HTTP/Mobil Kopyalama + Anında Paylaşım Penceresi)
+    const fallbackCopyText = (text) => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, 99999);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) {
+        return false;
+      }
+    };
+
+    const showInviteLinkPopup = (link) => {
+      let pop = document.getElementById('modal-invite-link-share');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'modal-invite-link-share';
+        pop.className = 'modal-overlay';
+        pop.innerHTML = `
+          <div class="modal-card" style="max-width:440px;">
+            <div class="modal-header">
+              <h2>🔗 Arkadaşını Davet Et (+25.000 Çip)</h2>
+              <button class="modal-close" id="btn-close-invite-share">✕</button>
+            </div>
+            <p style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Bu linki arkadaşına gönder; linkten giriş yaptığında <b>ikiniz de +25.000 Çip</b> kazanın!</p>
+            <input type="text" id="invite-share-url-input" class="form-control" readonly style="margin-bottom:12px; font-weight:700; color:#ffd54f;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-gold" id="btn-invite-share-copy" style="flex:1;">📋 Linki Kopyala</button>
+              <a id="btn-invite-share-wa" target="_blank" rel="noopener" class="btn btn-success" style="flex:1; text-decoration:none; text-align:center;">💬 WhatsApp Paylaş</a>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(pop);
+        pop.querySelector('#btn-close-invite-share')?.addEventListener('click', () => pop.classList.remove('open'));
+        pop.addEventListener('click', (ev) => { if (ev.target === pop) pop.classList.remove('open'); });
+      }
+      const inp = pop.querySelector('#invite-share-url-input');
+      const wa = pop.querySelector('#btn-invite-share-wa');
+      const copyBtn = pop.querySelector('#btn-invite-share-copy');
+      if (inp) inp.value = link;
+      if (wa) wa.href = `https://wa.me/?text=${encodeURIComponent('Gel beraber HancıOkey oynayalım! Bu linkten gir +25.000 Çip kazan: ' + link)}`;
+      if (copyBtn) {
+        copyBtn.onclick = async () => {
+          let copied = false;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(link);
+              copied = true;
+            }
+          } catch (e) {}
+          if (!copied) copied = fallbackCopyText(link);
+          this.showToast(copied ? '✅ Davet linki panoya kopyalandı!' : 'Linki kutudan seçip kopyalayabilirsiniz.');
+        };
+      }
+      pop.classList.add('open');
+    };
+
+    const copyInviteLink = async () => {
       const uname = this.currentUser?.username || 'oyuncu';
       const roomPart = this.currentRoom?.id ? `&room=${encodeURIComponent(this.currentRoom.id)}` : '';
       const link = `${window.location.origin}/?ref=${encodeURIComponent(uname)}${roomPart}`;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(link).then(() => {
-          this.showToast(`🔗 Davet linki kopyalandı! Arkadaşın katılınca ikinize de +25.000 Çip!`);
-        }).catch(() => {
-          window.prompt('Davet linkini kopyalayın:', link);
-        });
-      } else {
-        window.prompt('Davet linkini kopyalayın:', link);
-      }
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(link);
+          copied = true;
+        }
+      } catch (e) {}
+      if (!copied) copied = fallbackCopyText(link);
+      this.showToast(copied ? '🔗 Davet linki kopyalandı! Arkadaşın katılınca +25.000 Çip!' : '🔗 Davet linkiniz hazır!');
+      showInviteLinkPopup(link);
     };
     document.getElementById('btn-copy-invite-link')?.addEventListener('click', copyInviteLink);
 

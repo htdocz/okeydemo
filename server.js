@@ -1355,8 +1355,12 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 2. Odaya Katılma (Oyuncu veya Seyirci/İzleyici)
+      // 2. Odaya Katılma (Oyuncu veya Seyirci/İzleyici) — Her zaman güncel PP ve kullanıcı verisini DB'den çek
       if (action === 'join_room') {
+        if (currentUser && currentUser.id) {
+          const freshUser = dbManager.getUserById(currentUser.id);
+          if (freshUser) currentUser = freshUser;
+        }
         const userToJoin = currentUser || {
           id: data.userId || Math.floor(Math.random() * 90000) + 10000,
           username: data.username || 'Misafir Oyuncu',
