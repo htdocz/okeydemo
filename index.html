@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.3.5">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.3.7">
 </head>
 <body>
 
@@ -184,7 +184,14 @@
         <!-- Hızlı Oyna Hero Banner -->
         <section class="quick-play-banner">
           <div class="quick-play-info">
-            <h2>Masa Seç & Anında Başla</h2>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:4px;">
+              <h2 style="margin:0;">Masa Seç & Anında Başla</h2>
+              <div class="lobby-online-pill" id="lobby-online-pill" title="Şu an HancıOkey'de aktif olan oyuncular">
+                <span class="online-pulse-dot"></span>
+                <strong id="lobby-online-count">1</strong>
+                <span>Aktif Oyuncu</span>
+              </div>
+            </div>
             <p>Gerçek oyuncular ve zeki botlarla canlı 101 & Düz Okey masalarına katıl.</p>
           </div>
           <button class="btn-hero" id="btn-quick-play"><span class="icon-play-slot"></span> HEMEN OYNA</button>
@@ -1216,6 +1223,6 @@
   </div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.3.6"></script>
+  <script type="module" src="./src/ui/app.js?v=2.3.7"></script>
 </body>
 </html>

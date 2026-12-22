@@ -912,7 +912,8 @@ const server = http.createServer(async (req, res) => {
   // ==========================================
   if (pathname === '/api/rooms' && req.method === 'GET') {
     const roomsList = roomManager.getRoomList();
-    return sendJson(res, 200, { success: true, rooms: roomsList });
+    const onlineCount = Math.max(onlineSockets.size, allSockets.size);
+    return sendJson(res, 200, { success: true, rooms: roomsList, onlineCount });
   }
 
   if ((pathname === '/api/rooms/create' || pathname === '/api/rooms') && req.method === 'POST') {
@@ -1343,8 +1344,17 @@ const broadcastLobbyRooms = () => {
   const roomsList = roomManager.getRoomList();
   const payload = JSON.stringify({
     type: 'lobby_rooms_update',
-    rooms: roomsList
+    rooms: roomsList,
+    onlineCount: Math.max(onlineSockets.size, allSockets.size)
   });
+  for (const s of allSockets) {
+    try { s.send(payload); } catch (e) {}
+  }
+};
+
+const broadcastOnlineCount = () => {
+  const count = Math.max(onlineSockets.size, allSockets.size);
+  const payload = JSON.stringify({ type: 'online_count_update', count });
   for (const s of allSockets) {
     try { s.send(payload); } catch (e) {}
   }
@@ -1386,6 +1396,7 @@ authManager.onSessionReplaced = (userId) => {
 
 wsServer.on('connection', (ws, req) => {
   allSockets.add(ws);
+  broadcastOnlineCount();
   ws.on('error', () => {}); // İstemci sekme kapattığında soket hatasını yut
   let currentUser = null;
   const rateLimits = new Map();
@@ -1418,6 +1429,7 @@ wsServer.on('connection', (ws, req) => {
           if (!onlineSockets.has(user.id)) onlineSockets.set(user.id, new Set());
           onlineSockets.get(user.id).add(ws);
           ws.send(JSON.stringify({ type: 'auth_success', user }));
+          broadcastOnlineCount();
           // Global HancıOkey YouTube yayını aktifse yeni bağlanan kullanıcıyı anında eşitle
           if (globalRadioRoom.mediaSync && globalRadioRoom.mediaSync.videoId) {
             const gState = roomManager.getRoomMediaState(globalRadioRoom);
@@ -1696,6 +1708,7 @@ wsServer.on('connection', (ws, req) => {
       }
     }
     roomManager.leaveRoom(ws, uid);
+    broadcastOnlineCount();
   });
 });
 

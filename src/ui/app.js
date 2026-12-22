@@ -1543,7 +1543,19 @@ class AppController {
       return;
     }
 
+    if (msg.type === 'online_count_update') {
+      const cntEl = document.getElementById('lobby-online-count');
+      if (cntEl && typeof msg.count === 'number') {
+        cntEl.textContent = Math.max(1, msg.count).toLocaleString('tr-TR');
+      }
+      return;
+    }
+
     if (msg.type === 'lobby_rooms_update') {
+      if (typeof msg.onlineCount === 'number') {
+        const cntEl = document.getElementById('lobby-online-count');
+        if (cntEl) cntEl.textContent = Math.max(1, msg.onlineCount).toLocaleString('tr-TR');
+      }
       // Eğer kullanıcı şu an lobideyse, masaları canlı olarak anında güncelle
       if (!this.currentRoom && Array.isArray(msg.rooms)) {
         this.renderRoomsGrid(msg.rooms);
@@ -1703,6 +1715,10 @@ class AppController {
       const roomsRes = await fetch('/api/rooms');
       if (roomsRes.ok) {
         const rData = await roomsRes.json();
+        if (typeof rData.onlineCount === 'number') {
+          const cntEl = document.getElementById('lobby-online-count');
+          if (cntEl) cntEl.textContent = Math.max(1, rData.onlineCount).toLocaleString('tr-TR');
+        }
         this.renderRoomsGrid(rData.rooms || []);
       }
     } catch (e) {

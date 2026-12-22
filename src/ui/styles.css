@@ -5086,3 +5086,42 @@ html, body {
   opacity: 0 !important;
   transform: scale(0.6) !important;
 }
+
+/* Ana Sayfa Canlı Aktif Oyuncu Rozeti */
+.lobby-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lobby-online-pill strong {
+  color: #34d399;
+  font-weight: 900;
+}
+
+.online-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  display: inline-block;
+}
+
+body.light-theme .lobby-online-pill {
+  background: #d1fae5 !important;
+  border-color: #10b981 !important;
+  color: #065f46 !important;
+}
+
+body.light-theme .lobby-online-pill strong {
+  color: #047857 !important;
+}
