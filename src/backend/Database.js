@@ -215,9 +215,25 @@ class DatabaseManager {
         status TEXT DEFAULT 'completed',
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS shop_items (
+        id TEXT PRIMARY KEY,
+        category TEXT NOT NULL,
+        name TEXT NOT NULL,
+        icon TEXT DEFAULT '🎁',
+        description TEXT DEFAULT '',
+        currency TEXT DEFAULT 'chips',
+        price INTEGER DEFAULT 0,
+        price_label TEXT DEFAULT '',
+        chips_amount INTEGER DEFAULT 0,
+        diamonds_amount INTEGER DEFAULT 0,
+        badge TEXT DEFAULT '',
+        active INTEGER DEFAULT 1,
+        sort_order INTEGER DEFAULT 0
+      );
     `);
 
-    // OAuth, Mağaza, İstatistik & Günlük Seri kolonları (mevcut veritabanları için güvenli migrasyon)
+    // OAuth, Mağaza, İstatistik, Rütbe & Oyuncu ID kolonları (mevcut veritabanları için güvenli migrasyon)
     try { this.db.exec('ALTER TABLE users ADD COLUMN oauth_provider TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN oauth_id TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN login_streak INTEGER DEFAULT 0'); } catch (e) {}
@@ -228,6 +244,16 @@ class DatabaseManager {
     try { this.db.exec('ALTER TABLE users ADD COLUMN games_played INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN email TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN referred_by TEXT'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE users ADD COLUMN rank_points INTEGER DEFAULT 0'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE users ADD COLUMN player_code TEXT'); } catch (e) {}
+
+    // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
+    try {
+      this.db.exec("UPDATE users SET player_code = CAST((100000 + id) AS TEXT) WHERE player_code IS NULL OR player_code = ''");
+    } catch (e) {}
+
+    // Mağaza ürünleri boşsa varsayılan HancıOkey ürünlerini yükle (Admin sonradan ekleyip çıkarabilir)
+    this.seedDefaultShopItems();
 
     // Varsayılan sistem ayarlarını yükle
     const defaultSettings = [
@@ -263,14 +289,171 @@ class DatabaseManager {
     }
   }
 
+  // --- RÜTBE & ÜNVAN SİSTEMİ (Acemi -> Çırak -> Kalfa -> Usta -> Büyük Usta) ---
+  getRankInfo(rankPoints = 0) {
+    const pts = Math.max(0, parseInt(rankPoints, 10) || 0);
+    const tiers = [
+      { title: 'Acemi', icon: '🥉', min: 0, color: '#94a3b8' },
+      { title: 'Çırak', icon: '⚒️', min: 100, color: '#38bdf8' },
+      { title: 'Kalfa', icon: '🛡️', min: 300, color: '#10b981' },
+      { title: 'Usta', icon: '⚔️', min: 700, color: '#f59e0b' },
+      { title: 'Büyük Usta', icon: '👑', min: 1500, color: '#ffd54f' }
+    ];
+    let currentIdx = 0;
+    for (let i = tiers.length - 1; i >= 0; i--) {
+      if (pts >= tiers[i].min) {
+        currentIdx = i;
+        break;
+      }
+    }
+    const cur = tiers[currentIdx];
+    const next = tiers[currentIdx + 1] || null;
+    const progressPct = next
+      ? Math.min(100, Math.round(((pts - cur.min) / (next.min - cur.min)) * 100))
+      : 100;
+    return {
+      title: cur.title,
+      icon: cur.icon,
+      color: cur.color,
+      points: pts,
+      minPoints: cur.min,
+      nextTitle: next ? next.title : null,
+      nextMinPoints: next ? next.min : null,
+      progressPct
+    };
+  }
+
+  // --- MAĞAZA ÜRÜN YÖNETİMİ (ADMİN DİNAMİK EKLE / DÜZENLE / SİL) ---
+  seedDefaultShopItems() {
+    try {
+      const countRow = this.db.prepare('SELECT COUNT(*) as cnt FROM shop_items').get();
+      if (countRow && countRow.cnt > 0) return;
+      const defaults = [
+        { id: 'tariff_mini', category: 'tariff', name: 'Başlangıç Çip Paketi', icon: '🪙', description: '500.000 Çip + 50 Elmas anında hesabına geçer.', currency: 'tl', price: 49, price_label: '49 ₺', chips_amount: 500000, diamonds_amount: 50, badge: 'Ekonomik', sort_order: 1 },
+        { id: 'tariff_pop', category: 'tariff', name: 'Popüler Usta Paketi', icon: '💰', description: '2.500.000 Çip + 300 Elmas — en çok tercih edilen.', currency: 'tl', price: 149, price_label: '149 ₺', chips_amount: 2500000, diamonds_amount: 300, badge: 'Popüler', sort_order: 2 },
+        { id: 'tariff_vip', category: 'tariff', name: 'VIP Şampiyon Paketi', icon: '💎', description: '10.000.000 Çip + 1.500 Elmas + VIP ayrıcalığı.', currency: 'tl', price: 399, price_label: '399 ₺', chips_amount: 10000000, diamonds_amount: 1500, badge: 'VIP', sort_order: 3 },
+        { id: 'tariff_king', category: 'tariff', name: 'Hancı Kral Paketi', icon: '👑', description: '30.000.000 Çip + 5.000 Elmas — masaların kralı!', currency: 'tl', price: 899, price_label: '899 ₺', chips_amount: 30000000, diamonds_amount: 5000, badge: 'En Avantajlı', sort_order: 4 },
+        { id: 'gift_nazar', category: 'gift', name: 'Nazar Boncuğu', icon: '🧿', description: 'Masadaki arkadaşına kem gözlerden koruyan nazar boncuğu gönder!', currency: 'diamonds', price: 25, price_label: '25 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Hediye', sort_order: 10 },
+        { id: 'gift_rose', category: 'gift', name: 'Kırmızı Gül', icon: '🌹', description: 'Masada 1.2sn gösteriş animasyonu ile kırmızı gül hediye et.', currency: 'diamonds', price: 40, price_label: '40 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Hediye', sort_order: 11 },
+        { id: 'gift_coffee', category: 'gift', name: 'Türk Kahvesi', icon: '🍵', description: 'Kırk yıl hatırlı bol köpüklü Türk kahvesi ısmarla.', currency: 'diamonds', price: 50, price_label: '50 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Hediye', sort_order: 12 },
+        { id: 'gift_bouquet', category: 'gift', name: 'Çiçek Buketi', icon: '💐', description: 'Göz alıcı özel çiçek buketi hediyesi.', currency: 'diamonds', price: 100, price_label: '100 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Özel', sort_order: 13 },
+        { id: 'gift_firework', category: 'gift', name: 'Havai Fişek', icon: '🎆', description: 'Tüm masayı coşturan havai fişek gösterisi!', currency: 'diamonds', price: 180, price_label: '180 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Gösteriş', sort_order: 14 },
+        { id: 'gift_crown', category: 'gift', name: 'Altın Taç', icon: '👑', description: 'Masadaki favori oyuncuna altın taç tak!', currency: 'diamonds', price: 350, price_label: '350 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'VIP', sort_order: 15 },
+        { id: 'frame_gold', category: 'frame', name: 'Altın VIP Çerçeve', icon: '✨', description: 'Profil fotoğrafının etrafında parlak altın çerçeve.', currency: 'chips', price: 250000, price_label: '250.000 Çip', chips_amount: 0, diamonds_amount: 0, badge: 'Çerçeve', sort_order: 20 },
+        { id: 'frame_emerald', category: 'frame', name: 'Zümrüt Çerçeve', icon: '💚', description: 'Zümrüt yeşili parlayan özel avatar çerçevesi.', currency: 'chips', price: 400000, price_label: '400.000 Çip', chips_amount: 0, diamonds_amount: 0, badge: 'Çerçeve', sort_order: 21 },
+        { id: 'frame_fire', category: 'frame', name: 'Ateşli Şampiyon Çerçevesi', icon: '🔥', description: 'Alev efektli şampiyon avatar çerçevesi.', currency: 'diamonds', price: 200, price_label: '200 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Efsane', sort_order: 22 },
+        { id: 'theme_royal', category: 'theme', name: 'Kraliyet Lacivert Masa', icon: '🟦', description: 'Lüks lacivert kadife oyun masası teması.', currency: 'chips', price: 300000, price_label: '300.000 Çip', chips_amount: 0, diamonds_amount: 0, badge: 'Tema', sort_order: 30 },
+        { id: 'theme_bordeaux', category: 'theme', name: 'Bordo VIP Masa', icon: '🍷', description: 'Klasik bordo salon çuha masa teması.', currency: 'chips', price: 350000, price_label: '350.000 Çip', chips_amount: 0, diamonds_amount: 0, badge: 'Tema', sort_order: 31 },
+        { id: 'theme_obsidian', category: 'theme', name: 'Obsidyen Siyah Masa', icon: '🖤', description: 'Karanlık altın detaylı premium masa teması.', currency: 'diamonds', price: 150, price_label: '150 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'VIP Tema', sort_order: 32 },
+        { id: 'boost_xp2x', category: 'boost', name: '24 Saat 2x XP Katlayıcı', icon: '⚡', description: '24 saat boyunca oynadığın her elden 2 kat XP kazan!', currency: 'diamonds', price: 80, price_label: '80 Elmas', chips_amount: 0, diamonds_amount: 0, badge: 'Güçlendirici', sort_order: 40 }
+      ];
+      const stmt = this.db.prepare(`
+        INSERT OR IGNORE INTO shop_items
+        (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, badge, active, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+      `);
+      for (const it of defaults) {
+        stmt.run(it.id, it.category, it.name, it.icon, it.description, it.currency, it.price, it.price_label, it.chips_amount, it.diamonds_amount, it.badge, it.sort_order);
+      }
+    } catch (e) {}
+  }
+
+  getShopItems(includeInactive = false) {
+    const sql = includeInactive
+      ? 'SELECT * FROM shop_items ORDER BY sort_order ASC, id ASC'
+      : 'SELECT * FROM shop_items WHERE active = 1 ORDER BY sort_order ASC, id ASC';
+    return this.db.prepare(sql).all();
+  }
+
+  getShopItemById(id) {
+    return this.db.prepare('SELECT * FROM shop_items WHERE id = ?').get(id);
+  }
+
+  upsertShopItem(item) {
+    const id = (item.id || ('item_' + Date.now())).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const category = ['tariff', 'gift', 'frame', 'theme', 'boost'].includes(item.category) ? item.category : 'gift';
+    const currency = ['tl', 'chips', 'diamonds'].includes(item.currency) ? item.currency : 'chips';
+    const price = Math.max(0, parseInt(item.price, 10) || 0);
+    const priceLabel = item.price_label || (currency === 'tl' ? `${price} ₺` : (currency === 'diamonds' ? `${price} Elmas` : `${price.toLocaleString('tr-TR')} Çip`));
+    const chipsAmt = Math.max(0, parseInt(item.chips_amount, 10) || 0);
+    const diamondsAmt = Math.max(0, parseInt(item.diamonds_amount, 10) || 0);
+    const active = item.active === false || item.active === 0 ? 0 : 1;
+    const sortOrder = parseInt(item.sort_order, 10) || 50;
+
+    this.db.prepare(`
+      INSERT INTO shop_items (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, badge, active, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        category = excluded.category,
+        name = excluded.name,
+        icon = excluded.icon,
+        description = excluded.description,
+        currency = excluded.currency,
+        price = excluded.price,
+        price_label = excluded.price_label,
+        chips_amount = excluded.chips_amount,
+        diamonds_amount = excluded.diamonds_amount,
+        badge = excluded.badge,
+        active = excluded.active,
+        sort_order = excluded.sort_order
+    `).run(
+      id,
+      category,
+      String(item.name || 'Yeni Ürün').slice(0, 60),
+      String(item.icon || '🎁').slice(0, 8),
+      String(item.description || '').slice(0, 200),
+      currency,
+      price,
+      priceLabel,
+      chipsAmt,
+      diamondsAmt,
+      String(item.badge || '').slice(0, 24),
+      active,
+      sortOrder
+    );
+    return this.getShopItemById(id);
+  }
+
+  deleteShopItem(id) {
+    this.db.prepare('DELETE FROM shop_items WHERE id = ?').run(id);
+    return { success: true };
+  }
+
   // --- KULLANICI İŞLEMLERİ (PREPARED STATEMENTS İLE %100 GÜVENLİ) ---
   getUserById(id) {
-    const stmt = this.db.prepare('SELECT id, username, email, chips, diamonds, level, xp, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, xp_boost_until, created_at FROM users WHERE id = ?');
+    const stmt = this.db.prepare('SELECT id, player_code, username, email, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, xp_boost_until, created_at FROM users WHERE id = ?');
     const user = stmt.get(id);
     if (user) {
+      if (!user.player_code) {
+        user.player_code = String(100000 + user.id);
+        try { this.db.prepare('UPDATE users SET player_code = ? WHERE id = ?').run(user.player_code, user.id); } catch (e) {}
+      }
+      user.rank_points = user.rank_points || 0;
+      user.rankInfo = this.getRankInfo(user.rank_points);
       user.inventory = this.getUserInventory(id);
+      user.ownedItems = user.inventory.map(x => x.item_id);
     }
     return user;
+  }
+
+  findUserByIdOrUsername(query) {
+    const raw = String(query || '').trim();
+    if (!raw) return null;
+    const stripped = raw.replace(/^#/, '');
+    if (/^\d+$/.test(stripped)) {
+      const num = parseInt(stripped, 10);
+      const byCode = this.db.prepare('SELECT id FROM users WHERE player_code = ? OR id = ?').get(stripped, num);
+      if (byCode) return this.getUserById(byCode.id);
+    }
+    const byName = this.db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)').get(raw);
+    return byName ? this.getUserById(byName.id) : null;
+  }
+
+  addRankPoints(userId, delta) {
+    const d = parseInt(delta, 10) || 0;
+    if (!userId || d === 0) return this.getUserById(userId);
+    this.db.prepare('UPDATE users SET rank_points = MAX(0, COALESCE(rank_points, 0) + ?) WHERE id = ?').run(d, userId);
+    return this.getUserById(userId);
   }
 
   getUserByUsername(username) {
@@ -289,7 +472,11 @@ class DatabaseManager {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const res = stmt.run(username, password_hash, salt, chips, diamonds, avatar, role, oauth_provider, oauth_id ? String(oauth_id) : null);
-    return res.lastInsertRowid;
+    const newId = res.lastInsertRowid;
+    try {
+      this.db.prepare('UPDATE users SET player_code = ? WHERE id = ?').run(String(100000 + Number(newId)), newId);
+    } catch (e) {}
+    return newId;
   }
 
   updateUserChips(userId, deltaChips) {
@@ -391,12 +578,16 @@ class DatabaseManager {
 
   getLeaderboard(limit = 25) {
     return this.db.prepare(`
-      SELECT id, username, avatar, level, xp, COALESCE(wins, 0) as wins, COALESCE(games_played, 0) as games_played, chips, equipped_frame
+      SELECT id, player_code, username, avatar, level, xp, COALESCE(rank_points, 0) as rank_points, COALESCE(wins, 0) as wins, COALESCE(games_played, 0) as games_played, chips, equipped_frame
       FROM users
       WHERE is_banned = 0
-      ORDER BY COALESCE(wins, 0) DESC, level DESC, chips DESC
+      ORDER BY COALESCE(rank_points, 0) DESC, COALESCE(wins, 0) DESC, level DESC
       LIMIT ?
-    `).all(limit);
+    `).all(limit).map(u => ({
+      ...u,
+      player_code: u.player_code || String(100000 + u.id),
+      rankInfo: this.getRankInfo(u.rank_points || 0)
+    }));
   }
 
   // --- GÜNLÜK GÖREVLER (DAILY QUESTS) ---
@@ -647,23 +838,33 @@ class DatabaseManager {
 
   getFriends(userId) {
     const stmt = this.db.prepare(`
-      SELECT u.id, u.username, u.chips, u.level, u.avatar, f.created_at as friendship_date
+      SELECT u.id, u.player_code, u.username, u.chips, u.level, u.rank_points, u.avatar, f.created_at as friendship_date
       FROM friends f
       JOIN users u ON u.id = f.friend_id
       WHERE f.user_id = ?
       ORDER BY u.username ASC
     `);
-    return stmt.all(userId);
+    return stmt.all(userId).map(u => ({
+      ...u,
+      player_code: u.player_code || String(100000 + u.id),
+      rankInfo: this.getRankInfo(u.rank_points || 0)
+    }));
   }
 
   searchUsers(query, currentUserId) {
+    const raw = String(query || '').trim();
+    const stripped = raw.replace(/^#/, '');
     const stmt = this.db.prepare(`
-      SELECT id, username, chips, level, avatar
+      SELECT id, player_code, username, chips, level, rank_points, avatar
       FROM users
-      WHERE username LIKE ? AND id != ?
+      WHERE (username LIKE ? OR player_code LIKE ? OR CAST(id AS TEXT) = ?) AND id != ?
       LIMIT 15
     `);
-    return stmt.all(`%${query}%`, currentUserId);
+    return stmt.all(`%${raw}%`, `%${stripped}%`, stripped, currentUserId).map(u => ({
+      ...u,
+      player_code: u.player_code || String(100000 + u.id),
+      rankInfo: this.getRankInfo(u.rank_points || 0)
+    }));
   }
 }
 

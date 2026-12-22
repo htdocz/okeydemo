@@ -731,8 +731,11 @@
           <img src="./public/gfx/ali.webp" id="prof-avatar-img" alt="Avatar">
         </div>
         <div class="profile-info-block">
-          <h3 id="prof-username-title">Oyuncu</h3>
-          <span class="role-badge" id="prof-role-badge">Oyuncu</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h3 id="prof-username-title">Oyuncu</h3>
+            <button type="button" id="btn-copy-player-id" title="Oyuncu ID'sini Kopyala" style="background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; font-size:11px; font-weight:800; padding:2px 8px; border-radius:8px; cursor:pointer;">ID: <span id="prof-player-id">#100001</span> 📋</button>
+          </div>
+          <span class="role-badge" id="prof-role-badge">🥉 Acemi • 0 Rütbe Puanı</span>
           <div class="xp-bar-wrap">
             <div class="xp-bar-fill" id="prof-xp-fill" style="width: 35%;"></div>
             <span class="xp-text" id="prof-xp-text">350 / 1000 XP</span>
@@ -883,6 +886,16 @@
           <option value="11">11 El (Turnuva)</option>
         </select>
       </div>
+      <div class="form-group">
+        <label>Salon Rütbe Şartı (Özel Giriş Barajı)</label>
+        <select id="create-room-min-rank" class="form-control">
+          <option value="0" selected>🥉 Herkese Açık (0+ Rütbe Puanı)</option>
+          <option value="100">⚒️ Çırak Salonu (100+ Rütbe Puanı)</option>
+          <option value="300">🛡️ Kalfa Salonu (300+ Rütbe Puanı)</option>
+          <option value="700">⚔️ Usta Salonu (700+ Rütbe Puanı)</option>
+          <option value="1500">👑 Büyük Usta VIP (1500+ Rütbe Puanı)</option>
+        </select>
+      </div>
       <div id="create-room-101-options">
         <div class="setting-row">
           <div class="setting-label"><h4>Katlamalı Oyun</h4></div>
@@ -999,9 +1012,9 @@
       <!-- Yeni Arkadaş Ekle Paneli -->
       <div class="friends-pane hidden" id="friends-add-pane" style="display: none;">
         <div class="form-group">
-          <label>Kullanıcı Adı ile Arkadaş Ekle</label>
+          <label>Oyuncu ID (#100002) veya Kullanıcı Adı ile Arkadaş Ekle</label>
           <div style="display: flex; gap: 8px;">
-            <input type="text" id="input-search-friend" class="form-control" placeholder="Örn: ahmet101">
+            <input type="text" id="input-search-friend" class="form-control" placeholder="Örn: #100002 veya ahmet101">
             <button class="btn btn-success" id="btn-search-friend">Ekle</button>
           </div>
         </div>
@@ -1203,6 +1216,6 @@
   </div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.3.5"></script>
+  <script type="module" src="./src/ui/app.js?v=2.3.6"></script>
 </body>
 </html>

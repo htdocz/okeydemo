@@ -53,6 +53,8 @@ class RoomManager {
       id: roomData.id,
       name: roomData.name,
       stake: roomData.stake,
+      minRankPoints: Math.max(0, parseInt(roomData.minRankPoints || roomData.rules?.minRankPoints || 0, 10) || 0),
+      minChips: Math.max(0, parseInt(roomData.minChips || roomData.stake || 0, 10) || 0),
       rules: roomData.rules,
       badge: roomData.badge || 'Standart',
       isPrivate: !!roomData.isPrivate,
@@ -93,10 +95,14 @@ class RoomManager {
 
       const creatorSeat = r.seats.find(s => s && s.dbId === r.createdBy);
 
+      const reqRank = r.minRankPoints > 0 ? dbManager.getRankInfo(r.minRankPoints) : null;
       list.push({
         id: r.id,
         name: r.name,
         stake: r.stake,
+        minRankPoints: r.minRankPoints || 0,
+        minRankTitle: reqRank ? `${reqRank.icon} ${reqRank.title}` : '',
+        minChips: r.minChips || r.stake || 0,
         playersCount: occupiedCount,
         humanCount: humanCount,
         maxPlayers: 4,
@@ -106,7 +112,7 @@ class RoomManager {
         createdBy: r.createdBy,
         creatorName: creatorSeat ? creatorSeat.name : 'Oda Sahibi',
         isGameRunning: r.isGameRunning,
-        seats: r.seats.map(s => s ? { name: s.name, isBot: s.isBot, avatar: s.avatar, level: s.level } : null)
+        seats: r.seats.map(s => s ? { name: s.name, isBot: s.isBot, avatar: s.avatar, level: s.level, rankInfo: s.rankInfo || null } : null)
       });
     }
     return list;
@@ -175,9 +181,27 @@ class RoomManager {
       };
     }
 
-    // Bakiye kontrolü
+    // Masa Giriş Şartları Kontrolü (Rütbe Puanı Barajı + Minimum Çip Barajı)
     const dbUser = dbManager.getUserById(user.id);
-    if (dbUser && dbUser.chips < room.stake) {
+    if (dbUser) {
+      const reqRankPts = room.minRankPoints || 0;
+      const userRankPts = dbUser.rank_points || 0;
+      if (reqRankPts > 0 && userRankPts < reqRankPts && dbUser.role !== 'admin') {
+        const reqRank = dbManager.getRankInfo(reqRankPts);
+        return {
+          success: false,
+          reason: `🔒 Bu özel salona girmek için en az ${reqRankPts} Rütbe Puanı (${reqRank.icon} ${reqRank.title}) gerekiyor! (Sizin: ${userRankPts} Puan)`
+        };
+      }
+      const reqChips = Math.max(room.stake || 0, room.minChips || 0);
+      if (dbUser.chips < reqChips) {
+        return {
+          success: false,
+          reason: `🪙 Bu masaya oturmak için en az ${reqChips.toLocaleString('tr-TR')} Çip barajına ulaşmalısınız!`
+        };
+      }
+    }
+    if (false && dbUser && dbUser.chips < room.stake) {
       return { success: false, reason: `Bu masaya oturmak için en az ${room.stake.toLocaleString('tr-TR')} çipiniz olmalıdır!` };
     }
 

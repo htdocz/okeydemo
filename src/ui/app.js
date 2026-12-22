@@ -321,10 +321,33 @@ class AppController {
     const profEmail = document.getElementById('prof-email-input');
     if (profEmail && document.activeElement !== profEmail) profEmail.value = user.email || '';
 
-    // Rütbe & XP Hesaplama
+    // Oyuncu ID (#100001) & Kopyalama Butonu
+    const pCode = user.player_code || String(100000 + (user.id || 1));
+    const profIdEl = document.getElementById('prof-player-id');
+    if (profIdEl) profIdEl.textContent = `#${pCode}`;
+    const btnCopyId = document.getElementById('btn-copy-player-id');
+    if (btnCopyId) {
+      btnCopyId.onclick = () => {
+        try { navigator.clipboard?.writeText(pCode); } catch (e) {}
+        this.showToast(`📋 Oyuncu ID kopyalandı: #${pCode} (Arkadaşın bu ID ile seni ekleyebilir!)`);
+      };
+    }
+
+    // Rütbe (Acemi -> Çırak -> Kalfa -> Usta -> Büyük Usta) & XP Hesaplama
     const lvl = user.level || 1;
-    const rankTitle = lvl >= 20 ? 'Efsane' : lvl >= 12 ? 'Okey Kralı' : lvl >= 7 ? 'Baş Usta' : lvl >= 4 ? 'Usta' : lvl >= 2 ? 'Kalfa' : 'Çırak';
-    if (profRole) profRole.textContent = user.role === 'admin' ? `Yönetici • ${rankTitle}` : rankTitle;
+    const rankPts = user.rank_points || 0;
+    const rInfo = user.rankInfo || (
+      rankPts >= 1500 ? { title: 'Büyük Usta', icon: '👑' } :
+      rankPts >= 700 ? { title: 'Usta', icon: '⚔️' } :
+      rankPts >= 300 ? { title: 'Kalfa', icon: '🛡️' } :
+      rankPts >= 100 ? { title: 'Çırak', icon: '⚒️' } :
+      { title: 'Acemi', icon: '🥉' }
+    );
+    const rankDisplay = `${rInfo.icon} ${rInfo.title} • ${rankPts} Puan`;
+    if (profRole) profRole.textContent = user.role === 'admin' ? `👑 Yönetici • ${rankDisplay}` : rankDisplay;
+
+    const lobbyLvlEl = document.getElementById('lobby-user-lvl');
+    if (lobbyLvlEl) lobbyLvlEl.textContent = `Sv.${lvl} • ${rInfo.icon} ${rInfo.title} • #${pCode}`;
 
     const xpNeeded = lvl * 1000;
     const curXp = user.xp || 0;
@@ -1723,6 +1746,10 @@ class AppController {
       ].filter(Boolean).join('');
 
       const isRoomFull = !!room.isFull || (room.playersCount >= 4);
+      const reqRankPts = room.minRankPoints || 0;
+      const reqRankTag = reqRankPts > 0
+        ? `<span class="room-tag" style="background:rgba(245,158,11,0.18);border-color:rgba(245,158,11,0.5);color:#fde68a;">🔒 ${room.minRankTitle || 'Özel Salon'} (${reqRankPts}+ Puan)</span>`
+        : '';
 
       card.innerHTML = `
         <div class="room-card-top">
@@ -1734,6 +1761,7 @@ class AppController {
         </div>
         <div class="room-tags">
           ${tagElements}
+          ${reqRankTag}
         </div>
         <div class="room-bottom">
           <span class="room-players ${isRoomFull ? 'room-full-badge' : ''}">● ${isRoomFull ? '4/4 (Dolu)' : `${room.playersCount || 1}/4 Oyuncu`}</span>
@@ -1746,6 +1774,10 @@ class AppController {
         if (!this.currentUser) {
           this.showToast('Masaya katılmak için lütfen giriş yapın veya kayıt olun!');
           this.openAuthModal('login');
+          return;
+        }
+        if (!isRoomFull && reqRankPts > 0 && (this.currentUser.rank_points || 0) < reqRankPts && this.currentUser.role !== 'admin') {
+          this.showToast(`🔒 Bu özel salona girmek için en az ${reqRankPts} Rütbe Puanı (${room.minRankTitle || ''}) gerekiyor! (Sizin: ${this.currentUser.rank_points || 0} Puan)`, true);
           return;
         }
         if (isRoomFull) {
@@ -1829,6 +1861,7 @@ class AppController {
       const opponentType = document.getElementById('create-room-opponent-type')?.value || 'bots';
       const stake = parseInt(document.getElementById('create-room-stake').value, 10) || 25000;
       const totalRounds = parseInt(document.getElementById('create-room-rounds').value, 10) || 5;
+      const minRankPoints = parseInt(document.getElementById('create-room-min-rank')?.value || '0', 10) || 0;
       const isKatlamali = isDuz ? false : document.getElementById('create-room-katlamali').checked;
       const hasPenalties = isDuz ? false : document.getElementById('create-room-penalties').checked;
       const isEsli = isDuz ? false : document.getElementById('create-room-esli').checked;
@@ -1836,6 +1869,8 @@ class AppController {
       const newRoom = {
         name,
         stake,
+        minRankPoints,
+        minChips: stake,
         rules: {
           isKatlamali,
           hasPenalties,
@@ -1843,7 +1878,8 @@ class AppController {
           hasGosterge: gameType !== '101',
           totalRounds,
           gameType,
-          opponentType
+          opponentType,
+          minRankPoints
         }
       };
 

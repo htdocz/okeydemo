@@ -460,6 +460,9 @@ const server = http.createServer(async (req, res) => {
     if (deltaChips !== 0) dbManager.updateUserChips(user.id, deltaChips);
     if (body.played || body.won) {
       dbManager.incrementUserStats(user.id, { wins: body.won ? 1 : 0, games: body.played ? 1 : 0 });
+      // Rütbe Puanı Kazanımı (Kazanma +35, Oynama +10)
+      const rankGain = (body.won ? 35 : 0) + (body.played ? 10 : 0);
+      if (rankGain > 0) dbManager.addRankPoints(user.id, rankGain);
       if (body.played) dbManager.incrementQuestProgress(user.id, 'play_3_hands', dStr, 1);
       if (body.won) dbManager.incrementQuestProgress(user.id, 'win_1_hand', dStr, 1);
     }
@@ -478,36 +481,68 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // Mağaza Kataloğu (Çip Tarifeleri + Elmas Hediyeleri + Kozmetik)
+  // Mağaza Kataloğu (Admin Panelden Dinamik Yönetilen SQLite Ürünleri)
   if (pathname === '/api/shop/items' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
     const ownedIds = user && user.inventory ? user.inventory.map(i => i.item_id) : [];
+    const allDbItems = dbManager.getShopItems(false);
+    const tariffs = allDbItems
+      .filter(i => i.category === 'tariff')
+      .map(t => ({
+        id: t.id,
+        name: t.name,
+        icon: t.icon || '🪙',
+        description: t.description || '',
+        chips: t.chips_amount || 0,
+        bonusDiamonds: t.diamonds_amount || 0,
+        priceTl: t.price || 0,
+        badge: t.badge || ''
+      }));
+    const items = allDbItems
+      .filter(i => i.category !== 'tariff')
+      .map(i => ({
+        id: i.id,
+        type: i.category,
+        name: i.name,
+        icon: i.icon || '🎁',
+        description: i.description || '',
+        currency: i.currency || 'chips',
+        price: i.price || 0,
+        amount: i.chips_amount || 0,
+        bonusDiamonds: i.diamonds_amount || 0,
+        hours: 24,
+        badge: i.badge || ''
+      }));
     return sendJson(res, 200, {
       success: true,
-      items: SHOP_ITEMS,
-      tariffs: CHIP_TARIFFS,
+      items,
+      tariffs,
       ownedIds,
       equippedFrame: user?.equipped_frame || 'none',
       equippedTheme: user?.equipped_theme || 'emerald'
     });
   }
 
-  // TL Fiyat Tarifesi ile Çip Satın Alma
+  // TL Fiyat Tarifesi ile Çip Satın Alma (Dinamik DB)
   if (pathname === '/api/shop/buy-tariff' && req.method === 'POST') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Çip satın almak için giriş yapmalısınız.' });
     const body = await parseJsonBody(req);
-    const pkg = CHIP_TARIFFS.find(t => t.id === body.tariffId);
-    if (!pkg) return sendJson(res, 404, { success: false, reason: 'Çip paketi bulunamadı.' });
+    const dbPkg = dbManager.getShopItemById(body.tariffId);
+    if (!dbPkg || dbPkg.category !== 'tariff' || !dbPkg.active) {
+      return sendJson(res, 404, { success: false, reason: 'Çip paketi bulunamadı.' });
+    }
 
-    dbManager.updateUserChips(user.id, pkg.chips);
-    if (pkg.bonusDiamonds) dbManager.updateUserDiamonds(user.id, pkg.bonusDiamonds);
+    const chipsAdd = dbPkg.chips_amount || 0;
+    const diaAdd = dbPkg.diamonds_amount || 0;
+    if (chipsAdd > 0) dbManager.updateUserChips(user.id, chipsAdd);
+    if (diaAdd > 0) dbManager.updateUserDiamonds(user.id, diaAdd);
     const orderId = dbManager.createChipOrder({
       userId: user.id,
       username: user.username,
-      packageId: pkg.id,
-      chipsAmount: pkg.chips,
-      priceTl: pkg.priceTl,
+      packageId: dbPkg.id,
+      chipsAmount: chipsAdd,
+      priceTl: dbPkg.price || 0,
       status: 'completed'
     });
 
@@ -515,18 +550,29 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, {
       success: true,
       orderId,
-      message: `🎉 ${pkg.name} alındı! +${pkg.chips.toLocaleString('tr-TR')} Çip ve +${pkg.bonusDiamonds} Elmas hesabınıza tanımlandı!`,
+      message: `🎉 ${dbPkg.name} alındı! +${chipsAdd.toLocaleString('tr-TR')} Çip ve +${diaAdd} Elmas hesabınıza tanımlandı!`,
       user: updated
     });
   }
 
-  // Mağazadan Ürün Satın Alma
+  // Mağazadan Ürün Satın Alma (Dinamik DB)
   if (pathname === '/api/shop/buy' && req.method === 'POST') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Satın alma için giriş yapmalısınız.' });
     const body = await parseJsonBody(req);
-    const item = SHOP_ITEMS.find(i => i.id === body.itemId);
-    if (!item) return sendJson(res, 404, { success: false, reason: 'Ürün bulunamadı.' });
+    const dbItem = dbManager.getShopItemById(body.itemId);
+    if (!dbItem || !dbItem.active) return sendJson(res, 404, { success: false, reason: 'Ürün bulunamadı.' });
+
+    const item = {
+      id: dbItem.id,
+      type: dbItem.category,
+      name: dbItem.name,
+      icon: dbItem.icon || '🎁',
+      currency: dbItem.currency || 'chips',
+      price: dbItem.price || 0,
+      amount: dbItem.chips_amount || 0,
+      hours: 24
+    };
 
     const ownedIds = (user.inventory || []).map(i => i.item_id);
     if ((item.type === 'frame' || item.type === 'theme') && ownedIds.includes(item.id)) {
@@ -538,7 +584,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { success: false, reason: `Yetersiz Elmas! Bu ürün için ${item.price} Elmas gerekli.` });
       }
       dbManager.updateUserDiamonds(user.id, -item.price);
-    } else {
+    } else if (item.currency === 'chips') {
       if ((user.chips || 0) < item.price) {
         return sendJson(res, 400, { success: false, reason: `Yetersiz Çip! Bu ürün için ${item.price.toLocaleString('tr-TR')} Çip gerekli.` });
       }
@@ -546,12 +592,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     let msg = `${item.name} satın alındı!`;
-    if (item.type === 'chips') {
+    if (item.amount > 0) {
       dbManager.updateUserChips(user.id, item.amount);
+    }
+    if (item.type === 'chips') {
       msg = `🪙 ${item.amount.toLocaleString('tr-TR')} Çip hesabınıza eklendi!`;
     } else if (item.type === 'boost') {
       dbManager.setXpBoost(user.id, item.hours || 24);
-      msg = `⚡ 2x XP Hızlandırıcı 24 saat boyunca aktif edildi!`;
+      msg = `⚡ ${item.name} 24 saat boyunca aktif edildi!`;
     } else if (item.type === 'frame') {
       dbManager.addInventoryItem(user.id, item.id, 'frame');
       dbManager.updateUserEquipment(user.id, { frame: item.id });
@@ -801,13 +849,13 @@ const server = http.createServer(async (req, res) => {
     const body = await parseJsonBody(req);
     let targetId = body.friendId;
 
-    if (!targetId && body.username) {
-      const found = dbManager.getUserByUsername(body.username.trim());
+    if (!targetId && (body.username || body.query)) {
+      const found = dbManager.findUserByIdOrUsername(body.username || body.query);
       if (found) targetId = found.id;
     }
 
     if (!targetId) {
-      return sendJson(res, 404, { success: false, reason: 'Kullanıcı bulunamadı.' });
+      return sendJson(res, 404, { success: false, reason: 'Bu ID veya kullanıcı adına sahip oyuncu bulunamadı.' });
     }
 
     const resAdd = dbManager.addFriend(user.id, targetId);
@@ -891,10 +939,15 @@ const server = http.createServer(async (req, res) => {
     const gType = body.rules?.gameType || body.gameType || '101';
     const isDuz = gType === 'duz';
 
+    const minRankPoints = Math.max(0, parseInt(body.minRankPoints ?? body.rules?.minRankPoints ?? 0, 10) || 0);
+    const minChips = Math.max(0, parseInt(body.minChips ?? body.rules?.minChips ?? stake, 10) || stake);
+
     const newRoom = roomManager.createRoomInstance({
       id: roomId,
       name: cleanName,
       stake,
+      minRankPoints,
+      minChips,
       rules: {
         isKatlamali: isDuz ? false : (!!body.rules?.isKatlamali || !!body.isKatlamali),
         hasPenalties: isDuz ? false : (!!body.rules?.hasPenalties || !!body.hasPenalties),
@@ -1114,6 +1167,27 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       dbManager.deleteAnnouncement(parseInt(body.id, 10));
       return sendJson(res, 200, { success: true });
+    }
+
+    // Admin Mağaza Ürün Yönetimi (Ekle / Düzenle / Sil)
+    if (pathname === '/api/admin/shop' && req.method === 'GET') {
+      return sendJson(res, 200, { success: true, items: dbManager.getShopItems(true) });
+    }
+
+    if (pathname === '/api/admin/shop/save' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      if (!body.name || !body.category) {
+        return sendJson(res, 400, { success: false, reason: 'Ürün adı ve kategorisi zorunludur.' });
+      }
+      const saved = dbManager.upsertShopItem(body);
+      return sendJson(res, 200, { success: true, item: saved, items: dbManager.getShopItems(true) });
+    }
+
+    if (pathname === '/api/admin/shop/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      if (!body.id) return sendJson(res, 400, { success: false, reason: 'Ürün ID gerekli.' });
+      dbManager.deleteShopItem(body.id);
+      return sendJson(res, 200, { success: true, items: dbManager.getShopItems(true) });
     }
 
     // Admin Global YouTube / Canlı Radyo Yönetimi (Herkeste Eşzamanlı Çalar)
@@ -1490,6 +1564,10 @@ wsServer.on('connection', (ws, req) => {
           if (senderUser.id) {
             dbManager.updateUserChips(senderUser.id, potPrize);
             dbManager.updateUserLevelAndXp(senderUser.id, 250);
+            dbManager.incrementUserStats(senderUser.id, { wins: 1, games: 1 });
+            const fType = String(roundResult.finishType || 'normal').toLowerCase();
+            const rpGain = (fType.includes('okey') || fType.includes('cift')) ? 50 : 35;
+            dbManager.addRankPoints(senderUser.id, rpGain);
           }
 
           roomManager.broadcastToRoom(room, {

@@ -585,6 +585,11 @@
         </button>
       </li>
       <li class="nav-item">
+        <button onclick="switchPane('shop')">
+          <span class="icon">🛒</span> Mağaza Yönetimi
+        </button>
+      </li>
+      <li class="nav-item">
         <button onclick="switchPane('chat')">
           <span class="icon">💬</span> Sohbet & Moderasyon
         </button>
@@ -980,6 +985,88 @@
           </div>
         </div>
       </section>
+
+      <!-- PANE: MAĞAZA YÖNETİMİ (EKLE / DÜZENLE / SİL) -->
+      <section class="pane" id="pane-shop">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>🛒 Mağaza Ürünleri (Dinamik Ekle / Düzenle / Sil)</h3>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-secondary" onclick="resetAdminShopForm()">+ Yeni Ürün</button>
+              <button type="button" class="btn btn-secondary" onclick="loadAdminShopItems()">Yenile</button>
+            </div>
+          </div>
+          <div style="padding: 20px; display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start;">
+            <!-- Ürün Ekleme / Düzenleme Formu -->
+            <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+              <h4 id="admin-shop-form-title" style="color: #fbbf24; font-size: 14px;">➕ Yeni Mağaza Ürünü Ekle</h4>
+              <input type="hidden" id="ashop-id">
+              <div>
+                <label style="font-size: 11px; color: #94a3b8;">Kategori</label>
+                <select id="ashop-category" class="form-control">
+                  <option value="tariff">💳 Çip Tarifesi (TL Paketi)</option>
+                  <option value="gift">🎁 Elmas Hediyesi (Masada Gönderilen)</option>
+                  <option value="frame">✨ Avatar Çerçevesi</option>
+                  <option value="theme">🎨 Masa Teması</option>
+                  <option value="boost">⚡ Güçlendirici (2x XP vb.)</option>
+                </select>
+              </div>
+              <div style="display: grid; grid-template-columns: 76px 1fr; gap: 8px;">
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">İkon</label>
+                  <input type="text" id="ashop-icon" class="form-control" value="🎁" placeholder="🌹">
+                </div>
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Ürün Adı</label>
+                  <input type="text" id="ashop-name" class="form-control" placeholder="Örn: Altın Kahve Seti">
+                </div>
+              </div>
+              <div>
+                <label style="font-size: 11px; color: #94a3b8;">Açıklama</label>
+                <input type="text" id="ashop-desc" class="form-control" placeholder="Kısa ürün açıklaması...">
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Para Birimi</label>
+                  <select id="ashop-currency" class="form-control">
+                    <option value="tl">TL (₺)</option>
+                    <option value="diamonds">Elmas (💎)</option>
+                    <option value="chips">Çip (🪙)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Fiyat</label>
+                  <input type="number" id="ashop-price" class="form-control" value="50" min="0">
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Vereceği Çip</label>
+                  <input type="number" id="ashop-chips" class="form-control" value="0" min="0">
+                </div>
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Vereceği Elmas</label>
+                  <input type="number" id="ashop-diamonds" class="form-control" value="0" min="0">
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 90px; gap: 8px;">
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Rozet (Opsiyonel)</label>
+                  <input type="text" id="ashop-badge" class="form-control" placeholder="Popüler / VIP">
+                </div>
+                <div>
+                  <label style="font-size: 11px; color: #94a3b8;">Sıra</label>
+                  <input type="number" id="ashop-order" class="form-control" value="50">
+                </div>
+              </div>
+              <button type="button" class="btn btn-success" onclick="saveAdminShopItem()" style="width:100%; margin-top:4px;">💾 Mağazaya Kaydet</button>
+            </div>
+
+            <!-- Mevcut Ürünler Listesi -->
+            <div id="admin-shop-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px;"></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1146,6 +1233,7 @@
         users: '<span>👥</span><span>Kullanıcı Yönetimi (CRUD & Detaylar)</span>',
         rooms: '<span>🎲</span><span>Canlı Oyun Masaları & Odalar</span>',
         youtube: '<span>📺</span><span>HancıOkey Global YouTube / Canlı Radyo</span>',
+        shop: '<span>🛒</span><span>Mağaza Ürün Yönetimi (Ekle / Düzenle / Sil)</span>',
         chat: '<span>💬</span><span>Canlı Sohbet Kayıtları & Moderasyon</span>',
         settings: '<span>⚙️</span><span>Sistem & Ekonomi Yapılandırması</span>'
       };
@@ -1154,6 +1242,7 @@
       if (name === 'users') fetchUsers();
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
+      if (name === 'shop') loadAdminShopItems();
       if (name === 'chat') fetchChatLogs();
     }
 
@@ -1889,6 +1978,123 @@
           }).join('');
         }
       }
+    }
+
+    // ==========================================
+    // MAĞAZA YÖNETİMİ (EKLE / DÜZENLE / SİL)
+    // ==========================================
+    let adminShopCache = [];
+
+    async function loadAdminShopItems() {
+      try {
+        const res = await adminFetch('/api/admin/shop');
+        const d = await res.json();
+        if (d.success) {
+          adminShopCache = d.items || [];
+          renderAdminShopList(adminShopCache);
+        }
+      } catch (e) {}
+    }
+
+    function resetAdminShopForm() {
+      document.getElementById('admin-shop-form-title').textContent = '➕ Yeni Mağaza Ürünü Ekle';
+      document.getElementById('ashop-id').value = '';
+      document.getElementById('ashop-category').value = 'gift';
+      document.getElementById('ashop-icon').value = '🎁';
+      document.getElementById('ashop-name').value = '';
+      document.getElementById('ashop-desc').value = '';
+      document.getElementById('ashop-currency').value = 'diamonds';
+      document.getElementById('ashop-price').value = '50';
+      document.getElementById('ashop-chips').value = '0';
+      document.getElementById('ashop-diamonds').value = '0';
+      document.getElementById('ashop-badge').value = '';
+      document.getElementById('ashop-order').value = '50';
+    }
+
+    function editAdminShopItem(id) {
+      const it = adminShopCache.find(x => x.id === id);
+      if (!it) return;
+      document.getElementById('admin-shop-form-title').textContent = `✏️ Düzenle: ${it.name}`;
+      document.getElementById('ashop-id').value = it.id;
+      document.getElementById('ashop-category').value = it.category;
+      document.getElementById('ashop-icon').value = it.icon || '🎁';
+      document.getElementById('ashop-name').value = it.name || '';
+      document.getElementById('ashop-desc').value = it.description || '';
+      document.getElementById('ashop-currency').value = it.currency || 'chips';
+      document.getElementById('ashop-price').value = it.price || 0;
+      document.getElementById('ashop-chips').value = it.chips_amount || 0;
+      document.getElementById('ashop-diamonds').value = it.diamonds_amount || 0;
+      document.getElementById('ashop-badge').value = it.badge || '';
+      document.getElementById('ashop-order').value = it.sort_order || 50;
+    }
+
+    async function saveAdminShopItem() {
+      const payload = {
+        id: document.getElementById('ashop-id').value.trim() || undefined,
+        category: document.getElementById('ashop-category').value,
+        icon: document.getElementById('ashop-icon').value.trim() || '🎁',
+        name: document.getElementById('ashop-name').value.trim(),
+        description: document.getElementById('ashop-desc').value.trim(),
+        currency: document.getElementById('ashop-currency').value,
+        price: parseInt(document.getElementById('ashop-price').value, 10) || 0,
+        chips_amount: parseInt(document.getElementById('ashop-chips').value, 10) || 0,
+        diamonds_amount: parseInt(document.getElementById('ashop-diamonds').value, 10) || 0,
+        badge: document.getElementById('ashop-badge').value.trim(),
+        sort_order: parseInt(document.getElementById('ashop-order').value, 10) || 50
+      };
+      if (!payload.name) return showToast('Ürün adı zorunludur!', 'error');
+      const res = await adminFetch('/api/admin/shop/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const d = await res.json();
+      if (d.success) {
+        showToast('✅ Mağaza ürünü kaydedildi!');
+        adminShopCache = d.items || [];
+        renderAdminShopList(adminShopCache);
+        resetAdminShopForm();
+      } else {
+        showToast(d.reason || 'Kaydedilemedi!', 'error');
+      }
+    }
+
+    async function deleteAdminShopItem(id) {
+      if (!confirm('Bu ürünü mağazadan kalıcı olarak silmek istiyor musunuz?')) return;
+      const res = await adminFetch('/api/admin/shop/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      const d = await res.json();
+      if (d.success) {
+        showToast('🗑 Ürün mağazadan kaldırıldı!');
+        adminShopCache = d.items || [];
+        renderAdminShopList(adminShopCache);
+      }
+    }
+
+    function renderAdminShopList(items) {
+      const box = document.getElementById('admin-shop-list');
+      if (!box) return;
+      const catNames = { tariff: 'Çip Tarifesi', gift: 'Elmas Hediyesi', frame: 'Çerçeve', theme: 'Masa Teması', boost: 'Güçlendirici' };
+      box.innerHTML = items.map(it => `
+        <div style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.09); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:6px;">
+          <div style="display:flex; align-items:center; justify-content:space-between;">
+            <span style="font-size:22px;">${it.icon || '🎁'}</span>
+            <span style="font-size:10px; font-weight:800; padding:2px 8px; border-radius:10px; background:rgba(56,189,248,0.14); color:#38bdf8;">${catNames[it.category] || it.category}</span>
+          </div>
+          <div style="font-size:13px; font-weight:800; color:#fff;">${it.name}</div>
+          <div style="font-size:11px; color:#94a3b8; flex:1;">${it.description || ''}</div>
+          <div style="font-size:12px; font-weight:800; color:#fbbf24;">
+            Fiyat: ${it.price_label || it.price} ${it.chips_amount ? `• +${it.chips_amount.toLocaleString('tr-TR')} Çip` : ''} ${it.diamonds_amount ? `• +${it.diamonds_amount} 💎` : ''}
+          </div>
+          <div style="display:flex; gap:6px; margin-top:4px;">
+            <button type="button" class="btn btn-secondary" style="flex:1; padding:5px; font-size:11px;" onclick="editAdminShopItem('${it.id}')">✏️ Düzenle</button>
+            <button type="button" class="btn btn-danger" style="padding:5px 10px; font-size:11px;" onclick="deleteAdminShopItem('${it.id}')">Sil</button>
+          </div>
+        </div>
+      `).join('') || '<div style="color:#94a3b8; font-size:13px;">Mağazada ürün yok.</div>';
     }
 
     // Başlangıç
