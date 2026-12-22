@@ -1,0 +1,14 @@
+﻿run = "node --experimental-sqlite server.js"
+entrypoint = "server.js"
+modules = ["nodejs-22"]
+
+[nix]
+channel = "stable-24_11"
+
+[deployment]
+run = ["node", "--experimental-sqlite", "server.js"]
+deploymentTarget = "cloudrun"
+
+[[ports]]
+localPort = 3000
+externalPort = 80

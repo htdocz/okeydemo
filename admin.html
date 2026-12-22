@@ -1,0 +1,1900 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HancıOkey • Yönetim Merkezi (hanciokey.com)</title>
+  <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #0b1120;
+      --bg-surface: #131d31;
+      --bg-card: #18253d;
+      --bg-hover: #1f304e;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-accent: rgba(56, 189, 248, 0.35);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --gold: #fbbf24;
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-base);
+      color: var(--text-main);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      font-size: 14px;
+    }
+
+    /* Sol Sidebar */
+    .sidebar {
+      width: 260px;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .brand-header {
+      padding: 22px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #0b1120;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.4);
+    }
+    .brand-title h1 { font-size: 16px; font-weight: 800; letter-spacing: -0.3px; color: #fff; }
+    .brand-title p { font-size: 11px; color: var(--primary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    .nav-list {
+      padding: 16px 12px;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      overflow-y: auto;
+    }
+    .nav-item button {
+      width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      padding: 11px 14px;
+      border-radius: var(--radius);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+    }
+    .nav-item button:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+    .nav-item button.active {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: var(--border-accent);
+      color: var(--primary);
+    }
+    .nav-item .icon { font-size: 16px; }
+
+    .sidebar-footer {
+      padding: 16px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(0,0,0,0.15);
+    }
+    .admin-profile {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .admin-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: #0b1120;
+    }
+    .admin-info h4 { font-size: 12px; font-weight: 700; color: #fff; }
+    .admin-info p { font-size: 10px; color: var(--success); font-weight: 600; }
+    .btn-return-lobby {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.2s;
+    }
+    .btn-return-lobby:hover {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--danger);
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+
+    /* Ana İçerik Alanı */
+    .main-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Üst Bar */
+    .top-header {
+      height: 64px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .page-title {
+      font-size: 17px;
+      font-weight: 800;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .live-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--success);
+    }
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0% { opacity: 0.4; }
+      50% { opacity: 1; }
+      100% { opacity: 0.4; }
+    }
+
+    /* İçerik Gövdesi */
+    .content-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Sekme Panelleri */
+    .pane { display: none; }
+    .pane.active { display: block; }
+
+    /* İstatistik Kartları Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+    }
+    .stat-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .stat-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-accent);
+    }
+    .stat-card .label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .stat-card .value {
+      font-size: 24px;
+      font-weight: 800;
+      color: #fff;
+      margin-top: 6px;
+      letter-spacing: -0.5px;
+    }
+    .stat-card .subtext {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+    .stat-card.gold .value { color: var(--gold); }
+    .stat-card.primary .value { color: var(--primary); }
+    .stat-card.success .value { color: var(--success); }
+
+    /* Kart Yapısı */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Tablolar */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13px;
+    }
+    .data-table th {
+      background: var(--bg-card);
+      padding: 12px 16px;
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .data-table td {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-main);
+      vertical-align: middle;
+    }
+    .data-table tr:hover td {
+      background: var(--bg-hover);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge-admin { background: rgba(245, 158, 11, 0.2); color: var(--gold); border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-vip { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); }
+    .badge-user { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
+    .badge-active { background: rgba(16, 185, 129, 0.2); color: var(--success); }
+    .badge-banned { background: rgba(239, 68, 68, 0.25); color: var(--danger); font-weight: 800; }
+    .badge-bot { background: rgba(56, 189, 248, 0.15); color: var(--primary); font-size: 10px; }
+
+    /* Butonlar */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.2s;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 11px; }
+    .btn-primary { background: var(--primary); color: #0b1120; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover { filter: brightness(1.1); }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); color: var(--danger); border-color: rgba(239, 68, 68, 0.3); }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-warning { background: rgba(245, 158, 11, 0.15); color: var(--gold); border-color: rgba(245, 158, 11, 0.3); }
+    .btn-warning:hover { background: var(--gold); color: #0b1120; }
+    .btn-outline { background: transparent; border-color: var(--border); color: var(--text-main); }
+    .btn-outline:hover { background: var(--bg-hover); border-color: var(--border-accent); }
+
+    /* Arama ve Filtre */
+    .search-input {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      color: #fff;
+      font-size: 12px;
+      width: 220px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); }
+
+    /* Form Elemanları */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      padding: 20px;
+    }
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .form-group label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .form-control {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+    }
+    .form-control:focus { border-color: var(--primary); }
+
+    /* Modallar */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-accent);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 480px;
+      overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+      animation: modal-in 0.2s ease-out;
+    }
+    @keyframes modal-in {
+      from { transform: scale(0.95); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-head h3 { font-size: 16px; font-weight: 800; color: #fff; }
+    .modal-close-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 20px;
+      cursor: pointer;
+    }
+    .modal-close-btn:hover { color: #fff; }
+    .modal-body { padding: 20px; }
+    .modal-foot {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: rgba(0,0,0,0.15);
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* Toast Bildirim */
+    .toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 99999;
+    }
+    .toast {
+      background: var(--bg-card);
+      border: 1px solid var(--border-accent);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      animation: toast-in 0.3s ease-out;
+    }
+    .toast-success { border-color: var(--success); }
+    .toast-error { border-color: var(--danger); }
+    @keyframes toast-in {
+      from { transform: translateX(100%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+
+    /* Admin Login Overlay (Yetkisiz Girişlerde Sayfa İçi Giriş Dialogu) */
+    #admin-login-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 12, 22, 0.94);
+      backdrop-filter: blur(8px);
+      z-index: 100000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    #admin-login-overlay.open {
+      display: flex;
+    }
+    .admin-login-card {
+      background: var(--bg-surface);
+      border: 1.5px solid var(--border-accent);
+      border-radius: 16px;
+      padding: 32px 28px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 20px rgba(56, 189, 248, 0.2);
+      text-align: center;
+    }
+    .admin-login-card h2 {
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+      margin-top: 12px;
+      margin-bottom: 6px;
+    }
+    .admin-login-card p {
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-bottom: 24px;
+    }
+    .admin-login-form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ADMIN GİRİŞ MODAL OVERLAY (Alertsiz, Doğrudan Panelden Giriş) -->
+  <div id="admin-login-overlay">
+    <div class="admin-login-card">
+      <div class="brand-logo" style="margin: 0 auto; width: 48px; height: 48px; font-size: 24px;">👑</div>
+      <h2>Yönetici Girişi</h2>
+      <p>AdminJS Yönetim Merkezine erişmek için yetkili hesabınızla giriş yapın.</p>
+      <div id="admin-login-error" style="display: none; background: rgba(239, 68, 68, 0.2); border: 1px solid var(--danger); color: #fca5a5; padding: 10px; border-radius: 8px; font-size: 12px; margin-bottom: 12px; font-weight: 600;"></div>
+      <form class="admin-login-form" id="admin-login-form" onsubmit="event.preventDefault(); submitAdminLogin();">
+        <div class="form-group">
+          <label>Yönetici Kullanıcı Adı</label>
+          <input type="text" id="admin-input-user" class="form-control" value="admin" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label>Şifre</label>
+          <input type="password" id="admin-input-pass" class="form-control" value="admin123" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary" style="justify-content: center; padding: 12px; margin-top: 8px; font-size: 13px;">
+          GİRİŞ YAP & PANELE BAĞLAN
+        </button>
+        <a href="/" class="btn btn-outline" style="justify-content: center; margin-top: 6px;">
+          ← Oyuncu Lobisine Dön
+        </a>
+      </form>
+    </div>
+  </div>
+
+  <!-- SOL KENAR ÇUBUĞU (SIDEBAR) -->
+  <aside class="sidebar">
+    <div class="brand-header">
+      <img src="./public/gfx/hanciokey-logo.png" alt="HancıOkey" style="width:42px; height:42px; border-radius:10px; object-fit:contain; background:rgba(255,255,255,0.05); padding:2px;">
+      <div class="brand-title">
+        <h1>HancıOkey</h1>
+        <p>hanciokey.com • Admin</p>
+      </div>
+    </div>
+
+    <ul class="nav-list">
+      <li class="nav-item">
+        <button class="active" onclick="switchPane('dashboard')">
+          <span class="icon">📊</span> Genel Bakış
+        </button>
+      </li>
+      <li class="nav-item">
+        <button onclick="switchPane('users')">
+          <span class="icon">👥</span> Kullanıcı Yönetimi
+        </button>
+      </li>
+      <li class="nav-item">
+        <button onclick="switchPane('rooms')">
+          <span class="icon">🎲</span> Canlı Oyun Masaları
+        </button>
+      </li>
+      <li class="nav-item">
+        <button onclick="switchPane('youtube')">
+          <span class="icon">📺</span> Canlı Radyo / YouTube
+        </button>
+      </li>
+      <li class="nav-item">
+        <button onclick="switchPane('chat')">
+          <span class="icon">💬</span> Sohbet & Moderasyon
+        </button>
+      </li>
+      <li class="nav-item">
+        <button onclick="switchPane('settings')">
+          <span class="icon">⚙️</span> Sistem & Ekonomi
+        </button>
+      </li>
+    </ul>
+
+    <div class="sidebar-footer">
+      <div class="admin-profile">
+        <div class="admin-avatar" id="admin-avatar-char">A</div>
+        <div class="admin-info">
+          <h4 id="admin-user-display">admin</h4>
+          <p>👑 Tam Yetkili</p>
+        </div>
+      </div>
+      <a href="/" class="btn-return-lobby" title="Oyuna Geri Dön">Lobiyə Dön</a>
+    </div>
+  </aside>
+
+  <!-- ANA İÇERİK ALANI -->
+  <div class="main-wrapper">
+    <!-- Üst Başlık Çubuğu -->
+    <header class="top-header">
+      <div class="page-title" id="pane-title">
+        <span>📊</span> <span>Genel Bakış & Anlık İstatistikler</span>
+      </div>
+      <div class="top-actions">
+        <div class="live-badge">
+          <span class="pulse-dot"></span> Canlı Sistem Aktif
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="fetchFullData()">
+          🔄 Verileri Yenile
+        </button>
+        <button class="btn btn-danger btn-sm" onclick="adminLogout()">
+          Çıkış Yap
+        </button>
+      </div>
+    </header>
+
+    <!-- İçerik Alanı -->
+    <main class="content-area">
+
+      <!-- 1. DASHBOARD PANE -->
+      <section class="pane active" id="pane-dashboard">
+        <div class="stats-grid">
+          <div class="stat-card primary">
+            <div class="label">Çevrimiçi Kullanıcı</div>
+            <div class="value" id="stat-online">0</div>
+            <div class="subtext">Anlık WebSocket bağlantısı</div>
+          </div>
+          <div class="stat-card gold">
+            <div class="label">Aktif Canlı Masalar</div>
+            <div class="value" id="stat-rooms">0</div>
+            <div class="subtext">Oynanan veya bekleyen oda</div>
+          </div>
+          <div class="stat-card success">
+            <div class="label">Toplam Kayıtlı Oyuncu</div>
+            <div class="value" id="stat-users">0</div>
+            <div class="subtext">Veritabanındaki hesaplar</div>
+          </div>
+          <div class="stat-card gold">
+            <div class="label">Dolaşımdaki Çip</div>
+            <div class="value" id="stat-chips">0</div>
+            <div class="subtext">Kullanıcı bakiyeleri toplamı</div>
+          </div>
+          <div class="stat-card primary">
+            <div class="label">Dolaşımdaki Elmas</div>
+            <div class="value" id="stat-diamonds">0</div>
+            <div class="subtext">VIP / Premium bakiye</div>
+          </div>
+          <div class="stat-card">
+            <div class="label">Sunucu Çalışma Süresi</div>
+            <div class="value" id="stat-uptime">0s 0dk</div>
+            <div class="subtext" id="stat-memory">Bellek yükleniyor...</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 24px;">
+          <div class="card-header">
+            <div class="card-title">🎲 Güncel Canlı Masalar Özeti</div>
+            <button class="btn btn-primary btn-sm" onclick="switchPane('rooms')">Tüm Masaları İncele →</button>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Masa ID</th>
+                  <th>Masa Başlığı</th>
+                  <th>Oyun Türü</th>
+                  <th>Bahis</th>
+                  <th>Oyuncu Sayısı</th>
+                  <th>Durum</th>
+                </tr>
+              </thead>
+              <tbody id="dashboard-recent-rooms-body">
+                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Masa bulunmuyor.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. KULLANICI YÖNETİMİ PANE -->
+      <section class="pane" id="pane-users">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">👥 Kayıtlı Oyuncular (CRUD & Bakiye Düzenleme)</div>
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <input type="text" class="search-input" id="user-search-input" placeholder="Kullanıcı adı veya ID ara..." oninput="filterUsersTable()">
+              <button class="btn btn-success btn-sm" onclick="openModal('modal-create-user')">➕ Yeni Kullanıcı Ekle</button>
+            </div>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Oyuncu</th>
+                  <th>Rol</th>
+                  <th>Çip</th>
+                  <th>Elmas</th>
+                  <th>Seviye</th>
+                  <th>Durum</th>
+                  <th>Kayıt Tarihi</th>
+                  <th>İşlemler</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body">
+                <tr><td colspan="9" style="text-align: center; color: var(--text-muted);">Yükleniyor...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. CANLI MASALAR PANE -->
+      <section class="pane" id="pane-rooms">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">🎲 Aktif Oyun Masaları ve Odalar</div>
+            <button class="btn btn-outline btn-sm" onclick="fetchRooms()">🔄 Masaları Yenile</button>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Masa ID</th>
+                  <th>Masa Başlığı</th>
+                  <th>Oyun Türü</th>
+                  <th>Bahis / El</th>
+                  <th>Oturan Oyuncular (4/4)</th>
+                  <th>İzleyiciler</th>
+                  <th>Durum</th>
+                  <th>Yönetim</th>
+                </tr>
+              </thead>
+              <tbody id="rooms-table-body">
+                <tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Masa bulunmuyor.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. CHAT LOGS PANE -->
+      <section class="pane" id="pane-chat">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">💬 Canlı Masa & Genel Sohbet Kayıtları</div>
+            <div style="display: flex; gap: 10px; align-items: center;">
+              <input type="text" class="search-input" id="chat-search-input" placeholder="Mesaj veya kullanıcı ara..." oninput="filterChatTable()">
+              <button class="btn btn-danger btn-sm" onclick="clearAllChatLogs()">🗑️ Tüm Sohbeti Temizle</button>
+            </div>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Zaman</th>
+                  <th>Oda</th>
+                  <th>Kullanıcı</th>
+                  <th>Mesaj</th>
+                  <th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="chat-table-body">
+                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Henüz mesaj yok.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. AYARLAR PANE -->
+      <section class="pane" id="pane-settings">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">⚙️ Oyun Ekonomisi ve Sistem Ayarları</div>
+            <button class="btn btn-success btn-sm" onclick="saveSystemSettings()">💾 Ayarları Kaydet</button>
+          </div>
+          <form id="settings-form" onsubmit="event.preventDefault(); saveSystemSettings();">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Yeni Kayıt Başlangıç Çipi</label>
+                <input type="number" class="form-control" id="setting-initial-chips" value="100000" required>
+              </div>
+              <div class="form-group">
+                <label>Yeni Kayıt Başlangıç Elması</label>
+                <input type="number" class="form-control" id="setting-initial-diamonds" value="500" required>
+              </div>
+              <div class="form-group">
+                <label>Günlük Hediye Çip Miktarı</label>
+                <input type="number" class="form-control" id="setting-daily-bonus" value="25000" required>
+              </div>
+              <div class="form-group">
+                <label>VIP Günlük Bonus Çarpanı</label>
+                <input type="number" step="0.1" class="form-control" id="setting-vip-multiplier" value="2.0" required>
+              </div>
+              <div class="form-group">
+                <label>Sıra / Hamle Süresi (Saniye)</label>
+                <input type="number" class="form-control" id="setting-turn-timer" value="30" required>
+              </div>
+              <div class="form-group">
+                <label>Masa Komisyon Oranı (% Rake)</label>
+                <input type="number" class="form-control" id="setting-rake-percent" value="5" min="0" max="25" required>
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #38bdf8; font-weight: 800;">🌐 Domain & Sosyal Giriş (Google / Facebook OAuth 2.0)</label>
+                <input type="text" class="form-control" id="setting-app-domain" placeholder="Örn: https://okeyoyna.com (Boş bırakılırsa otomatik algılanır)">
+              </div>
+              <div class="form-group">
+                <label>Google Client ID</label>
+                <input type="text" class="form-control" id="setting-google-client-id" placeholder="xxxx.apps.googleusercontent.com">
+              </div>
+              <div class="form-group">
+                <label>Google Client Secret</label>
+                <input type="password" class="form-control" id="setting-google-client-secret" placeholder="GOCSPX-...">
+              </div>
+              <div class="form-group">
+                <label>Facebook App ID</label>
+                <input type="text" class="form-control" id="setting-facebook-app-id" placeholder="123456789012345">
+              </div>
+              <div class="form-group">
+                <label>Facebook App Secret</label>
+                <input type="password" class="form-control" id="setting-facebook-app-secret" placeholder="Facebook App Secret">
+              </div>
+
+              <!-- TEMA & GENEL RENK AYARLARI (SQL'E KAYDEDİLİR) -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #fbbf24; font-weight: 800;">🎨 Site Logosu, Açık/Koyu Tema & Genel Renk Ayarları (SQL'e Kaydedilir)</label>
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label>Site Logosu (Resim URL — Login, Register ve Lobide Görünür)</label>
+                <input type="text" class="form-control" id="setting-site-logo" placeholder="Örn: https://siteniz.com/logo.png veya ./public/gfx/logo.png">
+              </div>
+              <div class="form-group">
+                <label>Varsayılan Site Teması</label>
+                <select class="form-control" id="setting-theme-default-mode">
+                  <option value="dark">🌙 Koyu Tema (Varsayılan)</option>
+                  <option value="light">☀️ Açık Tema</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Ana Arka Plan Rengi</label>
+                <input type="color" class="form-control" id="setting-theme-bg-dark" value="#06151c" style="height: 40px; padding: 4px;">
+              </div>
+              <div class="form-group">
+                <label>Vurgu / Altın Renk</label>
+                <input type="color" class="form-control" id="setting-theme-accent-gold" value="#f0c365" style="height: 40px; padding: 4px;">
+              </div>
+              <div class="form-group">
+                <label>Masa Çuha Rengi</label>
+                <input type="color" class="form-control" id="setting-theme-table-felt" value="#0d3840" style="height: 40px; padding: 4px;">
+              </div>
+              <div class="form-group">
+                <label>Ana Buton Rengi</label>
+                <input type="color" class="form-control" id="setting-theme-btn-primary" value="#2e7d32" style="height: 40px; padding: 4px;">
+              </div>
+
+              <!-- SMTP TOPLU MAİL AYARLARI -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #10b981; font-weight: 800;">📧 Toplu E-posta (SMTP) Ayarları</label>
+              </div>
+              <div class="form-group">
+                <label>SMTP Host</label>
+                <input type="text" class="form-control" id="setting-smtp-host" placeholder="smtp.gmail.com">
+              </div>
+              <div class="form-group">
+                <label>SMTP Port</label>
+                <input type="text" class="form-control" id="setting-smtp-port" value="587">
+              </div>
+              <div class="form-group">
+                <label>SMTP Kullanıcı / Mail</label>
+                <input type="text" class="form-control" id="setting-smtp-user" placeholder="mail@siteniz.com">
+              </div>
+              <div class="form-group">
+                <label>SMTP Şifre</label>
+                <input type="password" class="form-control" id="setting-smtp-pass" placeholder="Uygulama şifresi">
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label>Gönderen E-posta (From)</label>
+                <input type="email" class="form-control" id="setting-smtp-from" placeholder="noreply@siteniz.com">
+              </div>
+            </div>
+            <div style="padding: 0 20px 20px;">
+              <button type="submit" class="btn btn-success">Değişiklikleri Veritabanına Kaydet</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- TOPLU DUYURU SİSTEMİ (SİTE İÇİ CANLI + TOPLU MAİL) -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-head">
+            <h3>📢 Toplu Duyuru Gönder (Site İçi & E-posta)</h3>
+          </div>
+          <div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <input type="text" id="ann-title-input" class="form-control" placeholder="Duyuru Başlığı (Örn: Yeni Turnuva Başladı!)">
+            <textarea id="ann-msg-input" class="form-control" rows="3" placeholder="Tüm oyunculara gönderilecek duyuru metni..."></textarea>
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+                <input type="checkbox" id="ann-send-email">
+                <span>📧 Kayıtlı tüm e-posta adreslerine de toplu mail olarak gönder</span>
+              </label>
+              <button type="button" class="btn btn-primary" onclick="sendBulkAnnouncement()">📢 Duyuruyu Yayınla</button>
+            </div>
+            <div id="admin-announcements-list" style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;"></div>
+          </div>
+        </div>
+
+        <!-- GELEN DESTEK TALEPLERİ (SUPPORT TICKETS) -->
+        <div class="panel-card" style="margin-top: 20px;">
+          <div class="panel-head">
+            <h3>🎫 Oyun İçi Destek Talepleri</h3>
+            <button type="button" class="btn btn-secondary" onclick="loadAdminTickets()" style="padding: 5px 10px; font-size: 12px;">Yenile</button>
+          </div>
+          <div id="admin-tickets-list" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;"></div>
+        </div>
+      </section>
+
+      <!-- PANE: CANLI RADYO / GLOBAL YOUTUBE YÖNETİMİ (HERKESTE EŞZAMANLI ÇALAR) -->
+      <section class="pane" id="pane-youtube">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>📺 HancıOkey Global YouTube Yayını (Herkeste Eşzamanlı)</h3>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span id="admin-yt-listeners" style="font-size:12px; font-weight:700; color:#10b981; background:rgba(16,185,129,0.14); padding:4px 10px; border-radius:20px;">🟢 0 Aktif Dinleyici</span>
+              <button type="button" class="btn btn-secondary" onclick="loadAdminYoutube()" style="padding:5px 10px; font-size:12px;">Yenile</button>
+            </div>
+          </div>
+
+          <div style="padding: 20px; display: flex; flex-direction: column; gap: 16px;">
+            <!-- Şu An Çalan Kartı -->
+            <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 12px; padding: 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+              <div>
+                <div style="font-size: 11px; color: #38bdf8; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;">ŞU AN TÜM OYUNCULARDA ÇALAN PARÇA</div>
+                <div id="admin-yt-now-title" style="font-size: 17px; font-weight: 800; color: #fff; margin-top: 4px;">Henüz parça eklenmedi</div>
+                <div id="admin-yt-now-meta" style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Durum: Duraklatıldı • Süre: 00:00</div>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary" onclick="sendAdminYtAction('yt_prev')">⏮ Önceki</button>
+                <button type="button" class="btn btn-success" onclick="sendAdminYtAction('yt_play')">▶ Oynat</button>
+                <button type="button" class="btn btn-warning" onclick="sendAdminYtAction('yt_pause')">⏸ Duraklat</button>
+                <button type="button" class="btn btn-secondary" onclick="sendAdminYtAction('yt_skip')">⏭ Sonraki</button>
+                <button type="button" class="btn btn-danger" onclick="sendAdminYtAction('yt_clear')">🗑 Listeyi Temizle</button>
+              </div>
+            </div>
+
+            <!-- YouTube Linki Ekleme Formu -->
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <input type="text" id="admin-yt-url-input" class="form-control" style="flex: 1; min-width: 240px;" placeholder="YouTube video linki veya ID yapıştır (Örn: https://www.youtube.com/watch?v=...)">
+              <button type="button" class="btn btn-primary" onclick="adminAddYoutubeTrack()">➕ Ekle & Herkeste Çal</button>
+            </div>
+
+            <!-- Hızlı İlerlet / Geri Sar -->
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #94a3b8;">
+              <span>⏱ Zaman Kontrolü:</span>
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="adminSeekYoutubeRelative(-15)">-15 sn</button>
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="adminSeekYoutubeRelative(15)">+15 sn</button>
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="sendAdminYtAction('yt_seek', { time: 0 })">↺ Başa Sar</button>
+            </div>
+
+            <!-- Oynatma Listesi (Queue) -->
+            <div>
+              <h4 style="font-size: 13px; color: #fbbf24; margin-bottom: 10px;">📋 Canlı Yayın Oynatma Listesi</h4>
+              <div id="admin-yt-playlist" style="display: flex; flex-direction: column; gap: 8px;">
+                <div style="font-size: 12px; color: #94a3b8;">Oynatma listesi boş. Yukarıdan YouTube linki ekleyerek tüm sitede ortak yayını başlatabilirsiniz.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: KULLANICI DÜZENLE -->
+  <div class="modal-backdrop" id="modal-edit-user">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Kullanıcıyı Düzenle</h3>
+        <button class="modal-close-btn" onclick="closeModal('modal-edit-user')">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="edit-user-id">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Kullanıcı Adı</label>
+          <input type="text" class="form-control" id="edit-user-username" disabled style="opacity: 0.6;">
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Çip Bakiyesi</label>
+          <input type="number" class="form-control" id="edit-user-chips" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Elmas Bakiyesi</label>
+          <input type="number" class="form-control" id="edit-user-diamonds" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Seviye</label>
+          <input type="number" class="form-control" id="edit-user-level" min="1" max="100" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Hesap Rolü</label>
+          <select class="form-control" id="edit-user-role">
+            <option value="user">Oyuncu (User)</option>
+            <option value="vip">VIP Oyuncu</option>
+            <option value="admin">Yönetici (Admin)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Hesap Durumu</label>
+          <select class="form-control" id="edit-user-banned">
+            <option value="0">Aktif (Normal)</option>
+            <option value="1">Yasaklı / Banlı</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modal-edit-user')">İptal</button>
+        <button class="btn btn-primary" onclick="submitEditUser()">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ŞİFRE SIFIRLA -->
+  <div class="modal-backdrop" id="modal-reset-password">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Şifreyi Değiştir: <span id="reset-user-name" style="color: var(--gold);"></span></h3>
+        <button class="modal-close-btn" onclick="closeModal('modal-reset-password')">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="reset-user-id">
+        <div class="form-group">
+          <label>Yeni Şifre</label>
+          <input type="password" class="form-control" id="reset-new-password" placeholder="En az 5 karakter" required>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modal-reset-password')">İptal</button>
+        <button class="btn btn-warning" onclick="submitResetPassword()">Şifreyi Güncelle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: YENİ KULLANICI OLUŞTUR -->
+  <div class="modal-backdrop" id="modal-create-user">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Yeni Oyuncu Hesabı Oluştur</h3>
+        <button class="modal-close-btn" onclick="closeModal('modal-create-user')">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Kullanıcı Adı</label>
+          <input type="text" class="form-control" id="create-username" placeholder="Örn: ahmet101" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Şifre</label>
+          <input type="password" class="form-control" id="create-password" placeholder="En az 5 karakter" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Rol</label>
+          <select class="form-control" id="create-role">
+            <option value="user">Oyuncu (User)</option>
+            <option value="vip">VIP Oyuncu</option>
+            <option value="admin">Yönetici (Admin)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label>Başlangıç Çipi</label>
+          <input type="number" class="form-control" id="create-chips" value="100000">
+        </div>
+        <div class="form-group">
+          <label>Başlangıç Elması</label>
+          <input type="number" class="form-control" id="create-diamonds" value="500">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('modal-create-user')">İptal</button>
+        <button class="btn btn-primary" onclick="submitCreateUser()">Kullanıcıyı Oluştur</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script>
+    let globalUsers = [];
+    let globalRooms = [];
+    let globalChatLogs = [];
+
+    function getAdminToken() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const qToken = urlParams.get('token');
+      if (qToken) {
+        localStorage.setItem('token', qToken);
+        return qToken;
+      }
+      return localStorage.getItem('token') || '';
+    }
+
+    async function adminFetch(url, options = {}) {
+      options.headers = options.headers || {};
+      const token = getAdminToken();
+      if (token && !options.headers['Authorization']) {
+        options.headers['Authorization'] = 'Bearer ' + token;
+      }
+      return fetch(url, options);
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = `toast toast-${type}`;
+      toast.innerHTML = `<span>${type === 'success' ? '✓' : '⚠'}</span> <span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    function switchPane(name) {
+      document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.nav-item button').forEach(b => b.classList.remove('active'));
+
+      const targetPane = document.getElementById(`pane-${name}`);
+      if (targetPane) targetPane.classList.add('active');
+
+      const btn = Array.from(document.querySelectorAll('.nav-item button')).find(b => b.getAttribute('onclick')?.includes(name));
+      if (btn) btn.classList.add('active');
+
+      const titles = {
+        dashboard: '<span>📊</span><span>Genel Bakış & Anlık İstatistikler</span>',
+        users: '<span>👥</span><span>Kullanıcı Yönetimi (CRUD & Detaylar)</span>',
+        rooms: '<span>🎲</span><span>Canlı Oyun Masaları & Odalar</span>',
+        youtube: '<span>📺</span><span>HancıOkey Global YouTube / Canlı Radyo</span>',
+        chat: '<span>💬</span><span>Canlı Sohbet Kayıtları & Moderasyon</span>',
+        settings: '<span>⚙️</span><span>Sistem & Ekonomi Yapılandırması</span>'
+      };
+      document.getElementById('pane-title').innerHTML = titles[name] || '';
+
+      if (name === 'users') fetchUsers();
+      if (name === 'rooms') fetchRooms();
+      if (name === 'youtube') loadAdminYoutube();
+      if (name === 'chat') fetchChatLogs();
+    }
+
+    function closeModal(id) {
+      document.getElementById(id)?.classList.remove('open');
+    }
+
+    function openModal(id) {
+      document.getElementById(id)?.classList.add('open');
+    }
+
+    async function submitAdminLogin() {
+      const u = document.getElementById('admin-input-user').value.trim();
+      const p = document.getElementById('admin-input-pass').value.trim();
+      const errBox = document.getElementById('admin-login-error');
+      errBox.style.display = 'none';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: p })
+        });
+        const data = await res.json();
+        if (data.success && data.token && data.user && data.user.role === 'admin') {
+          localStorage.setItem('token', data.token);
+          document.getElementById('admin-login-overlay').classList.remove('open');
+          showToast('Yönetici girişi başarılı!');
+          checkAdminAuth();
+        } else {
+          errBox.textContent = data.reason || 'Yönetici yetkisine sahip kullanıcı adı ve şifre giriniz.';
+          errBox.style.display = 'block';
+        }
+      } catch (err) {
+        errBox.textContent = 'Bağlantı hatası: Sunucuya ulaşılamıyor.';
+        errBox.style.display = 'block';
+      }
+    }
+
+    function adminLogout() {
+      localStorage.removeItem('token');
+      fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      document.getElementById('admin-login-overlay').classList.add('open');
+    }
+
+    async function fetchFullData() {
+      try {
+        const res = await adminFetch('/api/admin/stats');
+        const data = await res.json();
+        if (data.success && data.stats) {
+          const s = data.stats;
+          document.getElementById('stat-online').textContent = s.onlineCount || 0;
+          document.getElementById('stat-rooms').textContent = s.activeRoomsCount || 0;
+          document.getElementById('stat-users').textContent = Number(s.totalUsers || 0).toLocaleString('tr-TR');
+          document.getElementById('stat-chips').textContent = Number(s.totalChips || 0).toLocaleString('tr-TR');
+          document.getElementById('stat-diamonds').textContent = Number(s.totalDiamonds || 0).toLocaleString('tr-TR');
+
+          const uptimeSec = Math.floor(s.uptime || 0);
+          const hours = Math.floor(uptimeSec / 3600);
+          const mins = Math.floor((uptimeSec % 3600) / 60);
+          document.getElementById('stat-uptime').textContent = `${hours}s ${mins}dk`;
+
+          if (s.memoryUsage) {
+            const mb = Math.round(s.memoryUsage.heapUsed / 1024 / 1024);
+            document.getElementById('stat-memory').textContent = `Heap: ${mb} MB`;
+          }
+
+          if (s.settings) {
+            const setVal = (id, val) => {
+              const el = document.getElementById(id);
+              if (el && val !== undefined && document.activeElement !== el) el.value = val;
+            };
+            setVal('setting-initial-chips', s.settings.initial_chips);
+            setVal('setting-initial-diamonds', s.settings.initial_diamonds);
+            setVal('setting-daily-bonus', s.settings.daily_bonus);
+            setVal('setting-vip-multiplier', s.settings.vip_multiplier);
+            setVal('setting-turn-timer', s.settings.turn_timer);
+            setVal('setting-rake-percent', s.settings.rake_percent);
+            setVal('setting-app-domain', s.settings.app_domain);
+            setVal('setting-google-client-id', s.settings.google_client_id);
+            setVal('setting-google-client-secret', s.settings.google_client_secret);
+            setVal('setting-facebook-app-id', s.settings.facebook_app_id);
+            setVal('setting-facebook-app-secret', s.settings.facebook_app_secret);
+            setVal('setting-site-logo', s.settings.site_logo);
+            setVal('setting-theme-default-mode', s.settings.theme_default_mode);
+            setVal('setting-theme-bg-dark', s.settings.theme_bg_dark);
+            setVal('setting-theme-accent-gold', s.settings.theme_accent_gold);
+            setVal('setting-theme-table-felt', s.settings.theme_table_felt);
+            setVal('setting-theme-btn-primary', s.settings.theme_btn_primary);
+            setVal('setting-smtp-host', s.settings.smtp_host);
+            setVal('setting-smtp-port', s.settings.smtp_port);
+            setVal('setting-smtp-user', s.settings.smtp_user);
+            setVal('setting-smtp-pass', s.settings.smtp_pass);
+            setVal('setting-smtp-from', s.settings.smtp_from);
+          }
+
+          // Dashboard Canlı Masalar Tablosu
+          renderDashboardRooms(s.activeRooms || []);
+        }
+      } catch (e) {
+        console.error('Stats error:', e);
+      }
+    }
+
+    function renderDashboardRooms(rooms) {
+      const tbody = document.getElementById('dashboard-recent-rooms-body');
+      if (!tbody) return;
+      if (!rooms || rooms.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">Şu an açık canlı masa yok.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rooms.slice(0, 5).map(r => `
+        <tr>
+          <td><strong style="color: var(--gold);">#${r.id}</strong></td>
+          <td>${r.name || 'Özel Masa'}</td>
+          <td>${r.rules?.gameType === 'duz' ? '<span class="badge badge-vip">Düz Okey</span>' : '<span class="badge badge-admin">101 Okey</span>'}</td>
+          <td>💰 ${Number(r.rules?.bet || 1000).toLocaleString('tr-TR')}</td>
+          <td>${r.playersCount || 0} / 4 Oyuncu</td>
+          <td>${r.isGameRunning ? '<span class="badge badge-active">Oynanıyor</span>' : '<span class="badge badge-user">Bekliyor</span>'}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function fetchUsers() {
+      try {
+        const res = await adminFetch('/api/admin/users?limit=100');
+        const data = await res.json();
+        if (data.success && data.users) {
+          globalUsers = data.users;
+          renderUsersTable(globalUsers);
+        }
+      } catch (e) {
+        console.error('Fetch users error:', e);
+      }
+    }
+
+    function renderUsersTable(users) {
+      const tbody = document.getElementById('users-table-body');
+      if (!tbody) return;
+      if (users.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 20px;">Kullanıcı bulunamadı.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = users.map(u => `
+        <tr>
+          <td>#${u.id}</td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <img src="/public/gfx/${u.avatar || 'ali.webp'}" style="width: 26px; height: 26px; border-radius: 50%; object-fit: cover;">
+              <strong>${u.username}</strong>
+            </div>
+          </td>
+          <td>
+            ${u.role === 'admin' ? '<span class="badge badge-admin">Yönetici</span>' : (u.role === 'vip' ? '<span class="badge badge-vip">VIP</span>' : '<span class="badge badge-user">Oyuncu</span>')}
+          </td>
+          <td><strong style="color: var(--gold);">${Number(u.chips || 0).toLocaleString('tr-TR')}</strong></td>
+          <td><strong style="color: var(--primary);">${Number(u.diamonds || 0).toLocaleString('tr-TR')}</strong></td>
+          <td>Lvl ${u.level || 1} (${u.xp || 0} XP)</td>
+          <td>
+            ${u.is_banned ? '<span class="badge badge-banned">YASAKLI</span>' : '<span class="badge badge-active">Aktif</span>'}
+          </td>
+          <td style="color: var(--text-muted); font-size: 11px;">${u.created_at || '-'}</td>
+          <td>
+            <div style="display: flex; gap: 6px;">
+              <button class="btn btn-outline btn-sm" onclick="openEditUserModal(${u.id})">Düzenle</button>
+              <button class="btn btn-warning btn-sm" onclick="openResetPasswordModal(${u.id}, '${u.username}')">Şifre</button>
+              <button class="btn ${u.is_banned ? 'btn-success' : 'btn-danger'} btn-sm" onclick="toggleBanUser(${u.id}, ${!u.is_banned})">
+                ${u.is_banned ? 'Ban Aç' : 'Banla'}
+              </button>
+              <button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id}, '${u.username}')">Sil</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function filterUsersTable() {
+      const q = document.getElementById('user-search-input').value.toLowerCase().trim();
+      if (!q) return renderUsersTable(globalUsers);
+      const filtered = globalUsers.filter(u => u.username.toLowerCase().includes(q) || String(u.id).includes(q));
+      renderUsersTable(filtered);
+    }
+
+    function openEditUserModal(userId) {
+      const u = globalUsers.find(x => x.id === userId);
+      if (!u) return;
+      document.getElementById('edit-user-id').value = u.id;
+      document.getElementById('edit-user-username').value = u.username;
+      document.getElementById('edit-user-chips').value = u.chips;
+      document.getElementById('edit-user-diamonds').value = u.diamonds;
+      document.getElementById('edit-user-level').value = u.level;
+      document.getElementById('edit-user-role').value = u.role || 'user';
+      document.getElementById('edit-user-banned').value = u.is_banned ? '1' : '0';
+      openModal('modal-edit-user');
+    }
+
+    async function submitEditUser() {
+      const userId = document.getElementById('edit-user-id').value;
+      const chips = document.getElementById('edit-user-chips').value;
+      const diamonds = document.getElementById('edit-user-diamonds').value;
+      const level = document.getElementById('edit-user-level').value;
+      const role = document.getElementById('edit-user-role').value;
+      const is_banned = document.getElementById('edit-user-banned').value === '1';
+
+      try {
+        const res = await adminFetch('/api/admin/users/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, chips, diamonds, level, role, is_banned })
+        });
+        const data = await res.json();
+        if (data.success) {
+          closeModal('modal-edit-user');
+          showToast('Kullanıcı başarıyla güncellendi!');
+          fetchUsers();
+          fetchFullData();
+        } else {
+          showToast(data.reason || 'Güncelleme başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Bağlantı hatası!', 'error');
+      }
+    }
+
+    function openResetPasswordModal(userId, username) {
+      document.getElementById('reset-user-id').value = userId;
+      document.getElementById('reset-user-name').textContent = username;
+      document.getElementById('reset-new-password').value = '';
+      openModal('modal-reset-password');
+    }
+
+    async function submitResetPassword() {
+      const userId = document.getElementById('reset-user-id').value;
+      const newPassword = document.getElementById('reset-new-password').value.trim();
+      if (!newPassword || newPassword.length < 5) {
+        return showToast('Şifre en az 5 karakter olmalıdır!', 'error');
+      }
+
+      try {
+        const res = await adminFetch('/api/admin/users/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, newPassword })
+        });
+        const data = await res.json();
+        if (data.success) {
+          closeModal('modal-reset-password');
+          showToast('Kullanıcının şifresi başarıyla değiştirildi!');
+        } else {
+          showToast(data.reason || 'İşlem başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Bağlantı hatası!', 'error');
+      }
+    }
+
+    async function toggleBanUser(userId, setBanned) {
+      const actionName = setBanned ? 'banlamak' : 'banını kaldırmak';
+      if (!confirm(`Bu kullanıcının ${actionName} istediğinize emin misiniz?`)) return;
+
+      try {
+        const res = await adminFetch('/api/admin/users/ban', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, is_banned: setBanned })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(`Kullanıcı durumu güncellendi.`);
+          fetchUsers();
+        } else {
+          showToast(data.reason || 'İşlem başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Bağlantı hatası!', 'error');
+      }
+    }
+
+    async function deleteUser(userId, username) {
+      if (!confirm(`"${username}" kullanıcısını kalıcı olarak silmek istediğinize emin misiniz?`)) return;
+      try {
+        const res = await adminFetch('/api/admin/users/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('Kullanıcı hesabı silindi.');
+          fetchUsers();
+          fetchFullData();
+        } else {
+          showToast(data.reason || 'Silme başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Bağlantı hatası!', 'error');
+      }
+    }
+
+    async function submitCreateUser() {
+      const username = document.getElementById('create-username').value.trim();
+      const password = document.getElementById('create-password').value.trim();
+      const role = document.getElementById('create-role').value;
+      const chips = document.getElementById('create-chips').value;
+      const diamonds = document.getElementById('create-diamonds').value;
+
+      if (!username || username.length < 3) return showToast('Kullanıcı adı en az 3 karakter olmalı!', 'error');
+      if (!password || password.length < 5) return showToast('Şifre en az 5 karakter olmalı!', 'error');
+
+      try {
+        const res = await adminFetch('/api/admin/users/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, role, chips, diamonds })
+        });
+        const data = await res.json();
+        if (data.success) {
+          closeModal('modal-create-user');
+          showToast('Yeni kullanıcı oluşturuldu!');
+          document.getElementById('create-username').value = '';
+          document.getElementById('create-password').value = '';
+          fetchUsers();
+          fetchFullData();
+        } else {
+          showToast(data.reason || 'Oluşturma başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Bağlantı hatası!', 'error');
+      }
+    }
+
+    // CANLI MASALAR
+    async function fetchRooms() {
+      try {
+        const res = await adminFetch('/api/admin/rooms');
+        const data = await res.json();
+        if (data.success && data.rooms) {
+          globalRooms = data.rooms;
+          renderRoomsTable(globalRooms);
+        }
+      } catch (e) {
+        console.error('Fetch rooms error:', e);
+      }
+    }
+
+    function renderRoomsTable(rooms) {
+      const tbody = document.getElementById('rooms-table-body');
+      if (!tbody) return;
+      if (rooms.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 20px;">Şu an açık canlı masa bulunmuyor.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rooms.map(r => {
+        const seatsStr = (r.seats || []).map((s, i) => {
+          if (!s) return `<span class="badge badge-user">K${i+1}: Boş</span>`;
+          if (s.isBot) return `<span class="badge badge-bot">K${i+1}: 🤖 ${s.name}</span>`;
+          return `<span class="badge badge-active">K${i+1}: 👤 ${s.name}</span>`;
+        }).join(' ');
+
+        return `
+          <tr>
+            <td><strong style="color: var(--gold);">#${r.id}</strong></td>
+            <td><strong>${r.name || 'Masa'}</strong></td>
+            <td>${r.rules?.gameType === 'duz' ? '<span class="badge badge-vip">Düz Okey</span>' : '<span class="badge badge-admin">101 Okey</span>'}</td>
+            <td>💰 ${Number(r.rules?.bet || 1000).toLocaleString('tr-TR')} (${r.rules?.rounds || 5} El)</td>
+            <td><div style="display: flex; gap: 4px; flex-wrap: wrap;">${seatsStr}</div></td>
+            <td>👁️ ${r.spectatorsCount || 0} İzleyici</td>
+            <td>${r.isGameRunning ? '<span class="badge badge-active">Oynanıyor</span>' : '<span class="badge badge-user">Bekliyor</span>'}</td>
+            <td>
+              <button class="btn btn-danger btn-sm" onclick="closeRoom('${r.id}')">Masayı Kapat</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function closeRoom(roomId) {
+      if (!confirm(`#${roomId} numaralı masayı kapatmak istediğinize emin misiniz?`)) return;
+      try {
+        const res = await adminFetch('/api/admin/rooms/close', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(`Masa #${roomId} kapatıldı.`);
+          fetchRooms();
+          fetchFullData();
+        } else {
+          showToast(data.reason || 'Kapatma başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Hata oluştu!', 'error');
+      }
+    }
+
+    // SOHBET LOGLARI
+    async function fetchChatLogs() {
+      try {
+        const res = await adminFetch('/api/admin/chat-logs?limit=100');
+        const data = await res.json();
+        if (data.success && data.logs) {
+          globalChatLogs = data.logs;
+          renderChatTable(globalChatLogs);
+        }
+      } catch (e) {
+        console.error('Fetch chat error:', e);
+      }
+    }
+
+    function renderChatTable(logs) {
+      const tbody = document.getElementById('chat-table-body');
+      if (!tbody) return;
+      if (logs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 20px;">Kayıtlı sohbet mesajı bulunamadı.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = logs.map(l => `
+        <tr>
+          <td style="color: var(--text-muted); font-size: 11px;">${l.created_at || '-'}</td>
+          <td><span class="badge badge-user">${l.room_id ? '#' + l.room_id : 'Genel'}</span></td>
+          <td><strong style="color: var(--primary);">${l.username}</strong></td>
+          <td>${escapeHtml(l.message)}</td>
+          <td>
+            <button class="btn btn-danger btn-sm" onclick="deleteChatMsg(${l.id})">Sil</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function filterChatTable() {
+      const q = document.getElementById('chat-search-input').value.toLowerCase().trim();
+      if (!q) return renderChatTable(globalChatLogs);
+      const filtered = globalChatLogs.filter(l => l.message.toLowerCase().includes(q) || l.username.toLowerCase().includes(q));
+      renderChatTable(filtered);
+    }
+
+    async function deleteChatMsg(id) {
+      try {
+        const res = await adminFetch('/api/admin/chat-logs/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('Mesaj silindi.');
+          fetchChatLogs();
+        }
+      } catch (e) {
+        showToast('Silme hatası!', 'error');
+      }
+    }
+
+    async function clearAllChatLogs() {
+      if (!confirm('Tüm sohbet geçmişini kalıcı olarak silmek istediğinize emin misiniz?')) return;
+      try {
+        const res = await adminFetch('/api/admin/chat-logs/clear', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          showToast('Tüm sohbet kayıtları silindi!');
+          fetchChatLogs();
+        }
+      } catch (e) {
+        showToast('Hata oluştu!', 'error');
+      }
+    }
+
+    // SİSTEM AYARLARI
+    async function saveSystemSettings() {
+      const body = {
+        initial_chips: document.getElementById('setting-initial-chips').value,
+        initial_diamonds: document.getElementById('setting-initial-diamonds').value,
+        daily_bonus: document.getElementById('setting-daily-bonus').value,
+        vip_multiplier: document.getElementById('setting-vip-multiplier').value,
+        turn_timer: document.getElementById('setting-turn-timer').value,
+        rake_percent: document.getElementById('setting-rake-percent').value,
+        app_domain: document.getElementById('setting-app-domain').value.trim(),
+        google_client_id: document.getElementById('setting-google-client-id').value.trim(),
+        google_client_secret: document.getElementById('setting-google-client-secret').value.trim(),
+        facebook_app_id: document.getElementById('setting-facebook-app-id').value.trim(),
+        facebook_app_secret: document.getElementById('setting-facebook-app-secret').value.trim(),
+        site_logo: document.getElementById('setting-site-logo').value.trim(),
+        theme_default_mode: document.getElementById('setting-theme-default-mode').value,
+        theme_bg_dark: document.getElementById('setting-theme-bg-dark').value,
+        theme_accent_gold: document.getElementById('setting-theme-accent-gold').value,
+        theme_table_felt: document.getElementById('setting-theme-table-felt').value,
+        theme_btn_primary: document.getElementById('setting-theme-btn-primary').value,
+        smtp_host: document.getElementById('setting-smtp-host').value.trim(),
+        smtp_port: document.getElementById('setting-smtp-port').value.trim(),
+        smtp_user: document.getElementById('setting-smtp-user').value.trim(),
+        smtp_pass: document.getElementById('setting-smtp-pass').value.trim(),
+        smtp_from: document.getElementById('setting-smtp-from').value.trim()
+      };
+
+      try {
+        const res = await adminFetch('/api/admin/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('Sistem ve ekonomi ayarları başarıyla kaydedildi!');
+          fetchFullData();
+        } else {
+          showToast(data.reason || 'Kaydetme başarısız!', 'error');
+        }
+      } catch (e) {
+        showToast('Bağlantı hatası!', 'error');
+      }
+    }
+
+    // Kimlik Doğrulama Kontrolü (Alertsiz, In-Page Login Modal)
+    async function checkAdminAuth() {
+      try {
+        const res = await adminFetch('/api/auth/me');
+        const data = await res.json();
+        if (!data.success || !data.user || data.user.role !== 'admin') {
+          // Yetkisiz ise modal göster, alert atma!
+          document.getElementById('admin-login-overlay').classList.add('open');
+          return;
+        }
+        document.getElementById('admin-login-overlay').classList.remove('open');
+        document.getElementById('admin-user-display').textContent = data.user.username;
+        document.getElementById('admin-avatar-char').textContent = (data.user.username[0] || 'A').toUpperCase();
+
+        // Verileri Yükle
+        fetchFullData();
+        loadAdminTickets();
+        loadAdminAnnouncements();
+        if (!window.__statsInterval) {
+          window.__statsInterval = setInterval(fetchFullData, 3000);
+        }
+      } catch (e) {
+        document.getElementById('admin-login-overlay').classList.add('open');
+      }
+    }
+
+    async function sendBulkAnnouncement() {
+      const title = document.getElementById('ann-title-input')?.value?.trim();
+      const message = document.getElementById('ann-msg-input')?.value?.trim();
+      const sendEmail = !!document.getElementById('ann-send-email')?.checked;
+      if (!title || !message) return showToast('Başlık ve mesaj yazmalısınız!', 'error');
+      try {
+        const res = await adminFetch('/api/admin/announcements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, message, sendEmail })
+        });
+        const d = await res.json();
+        if (d.success) {
+          showToast(d.message || 'Duyuru yayınlandı!');
+          document.getElementById('ann-title-input').value = '';
+          document.getElementById('ann-msg-input').value = '';
+          loadAdminAnnouncements();
+        } else {
+          showToast(d.reason || 'Hata oluştu!', 'error');
+        }
+      } catch (e) { showToast('Bağlantı hatası!', 'error'); }
+    }
+
+    async function loadAdminAnnouncements() {
+      const box = document.getElementById('admin-announcements-list');
+      if (!box) return;
+      try {
+        const res = await adminFetch('/api/admin/announcements');
+        const d = await res.json();
+        if (d.success) {
+          box.innerHTML = (d.announcements || []).map(a => `
+            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.04); padding:8px 12px; border-radius:8px; font-size:12px;">
+              <div><b>${a.title}:</b> ${a.message} ${a.send_email ? `<span style="color:#38bdf8;">(📧 ${a.email_sent_count} mail)</span>` : ''}</div>
+              <button class="btn btn-danger" style="padding:3px 8px; font-size:11px;" onclick="deleteAdminAnnouncement(${a.id})">Sil</button>
+            </div>
+          `).join('') || '<div style="font-size:12px; color:#94a3b8;">Henüz duyuru yok.</div>';
+        }
+      } catch (e) {}
+    }
+
+    async function deleteAdminAnnouncement(id) {
+      await adminFetch('/api/admin/announcements/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      loadAdminAnnouncements();
+    }
+
+    async function loadAdminTickets() {
+      const box = document.getElementById('admin-tickets-list');
+      if (!box) return;
+      try {
+        const res = await adminFetch('/api/admin/tickets');
+        const d = await res.json();
+        if (d.success) {
+          box.innerHTML = (d.tickets || []).map(t => `
+            <div style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px;">
+              <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700; margin-bottom:4px;">
+                <span>#${t.id} • ${t.username} — ${t.subject} (${t.category})</span>
+                <span style="color:${t.status === 'answered' ? '#10b981' : '#fbbf24'};">${t.status === 'answered' ? 'Yanıtlandı' : 'Açık'}</span>
+              </div>
+              <div style="font-size:12px; color:#cbd5e1; margin-bottom:8px;">${t.message}</div>
+              ${t.admin_reply ? `<div style="font-size:12px; color:#6ee7b7; margin-bottom:8px;"><b>Yanıtınız:</b> ${t.admin_reply}</div>` : ''}
+              <div style="display:flex; gap:8px;">
+                <input type="text" id="ticket-reply-${t.id}" class="form-control" placeholder="Yanıt yazın..." value="${t.admin_reply || ''}">
+                <button class="btn btn-success" style="white-space:nowrap;" onclick="replyTicket(${t.id})">Yanıtla</button>
+              </div>
+            </div>
+          `).join('') || '<div style="font-size:12px; color:#94a3b8;">Henüz destek talebi yok.</div>';
+        }
+      } catch (e) {}
+    }
+
+    async function replyTicket(ticketId) {
+      const reply = document.getElementById('ticket-reply-' + ticketId)?.value?.trim();
+      if (!reply) return showToast('Lütfen bir yanıt yazın.', 'error');
+      const res = await adminFetch('/api/admin/tickets/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticketId, reply, status: 'answered' })
+      });
+      const d = await res.json();
+      if (d.success) {
+        showToast('Destek talebi yanıtlandı!');
+        loadAdminTickets();
+      }
+    }
+
+    // ==========================================
+    // GLOBAL YOUTUBE / CANLI RADYO YÖNETİMİ
+    // ==========================================
+    let currentAdminMediaState = null;
+
+    function fmtSec(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m < 10 ? '0' : ''}${m}:${r < 10 ? '0' : ''}${r}`;
+    }
+
+    async function loadAdminYoutube() {
+      try {
+        const res = await adminFetch('/api/media/global');
+        const d = await res.json();
+        if (d.success) {
+          currentAdminMediaState = d.media;
+          renderAdminYoutube(d.media, d.listeners || 0);
+        }
+      } catch (e) {}
+    }
+
+    async function sendAdminYtAction(action, extra = {}) {
+      try {
+        const res = await adminFetch('/api/admin/media', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, ...extra })
+        });
+        const d = await res.json();
+        if (!d.success) {
+          showToast(d.reason || 'YouTube işlemi başarısız!', 'error');
+          return;
+        }
+        currentAdminMediaState = d.media;
+        renderAdminYoutube(d.media, d.listeners || 0);
+        showToast('Global YouTube yayını tüm oyunculara senkronize edildi! 📺');
+      } catch (e) {
+        showToast('Sunucu bağlantı hatası!', 'error');
+      }
+    }
+
+    async function adminAddYoutubeTrack() {
+      const inp = document.getElementById('admin-yt-url-input');
+      const urlOrId = (inp?.value || '').trim();
+      if (!urlOrId) return showToast('Lütfen geçerli bir YouTube linki yapıştırın.', 'error');
+      await sendAdminYtAction('yt_add', { urlOrId });
+      if (inp) inp.value = '';
+    }
+
+    function adminSeekYoutubeRelative(deltaSec) {
+      const cur = currentAdminMediaState?.currentTime || 0;
+      const next = Math.max(0, Math.floor(cur + deltaSec));
+      sendAdminYtAction('yt_seek', { time: next });
+    }
+
+    function renderAdminYoutube(media, listeners) {
+      const lEl = document.getElementById('admin-yt-listeners');
+      if (lEl) lEl.textContent = `🟢 ${listeners} Aktif Dinleyici`;
+
+      const titleEl = document.getElementById('admin-yt-now-title');
+      const metaEl = document.getElementById('admin-yt-now-meta');
+      const listEl = document.getElementById('admin-yt-playlist');
+
+      if (!media || !media.videoId) {
+        if (titleEl) titleEl.textContent = 'Henüz parça eklenmedi';
+        if (metaEl) metaEl.textContent = 'Durum: Beklemede • Süre: 00:00';
+      } else {
+        if (titleEl) titleEl.textContent = media.title || `YouTube Video (${media.videoId})`;
+        if (metaEl) metaEl.textContent = `Durum: ${media.isPlaying ? '🟢 Yayında (Çalıyor)' : '⏸ Duraklatıldı'} • Süre: ${fmtSec(media.currentTime)}`;
+      }
+
+      if (listEl) {
+        const pl = media?.playlist || [];
+        if (pl.length === 0) {
+          listEl.innerHTML = '<div style="font-size: 12px; color: #94a3b8;">Oynatma listesi boş. Yukarıdan YouTube linki ekleyerek tüm sitede ortak yayını başlatabilirsiniz.</div>';
+        } else {
+          listEl.innerHTML = pl.map((item, idx) => {
+            const isCur = idx === media.currentIndex;
+            return `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border-radius:10px; background:${isCur ? 'rgba(56,189,248,0.14)' : 'rgba(255,255,255,0.04)'}; border:1px solid ${isCur ? 'rgba(56,189,248,0.45)' : 'rgba(255,255,255,0.08)'};">
+                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                  <span style="font-size:12px; font-weight:800; color:${isCur ? '#38bdf8' : '#94a3b8'};">${isCur ? '▶' : (idx + 1) + '.'}</span>
+                  <div style="min-width:0;">
+                    <div style="font-size:13px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.title || item.videoId}</div>
+                    <div style="font-size:11px; color:#94a3b8;">ID: ${item.videoId} • Ekleyen: ${item.addedBy || 'Admin'}</div>
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; flex-shrink:0;">
+                  <button type="button" class="btn btn-primary" style="padding:4px 10px; font-size:11px;" onclick="sendAdminYtAction('yt_skip', { index: ${idx} })">▶ Çal</button>
+                  <button type="button" class="btn btn-danger" style="padding:4px 10px; font-size:11px;" onclick="sendAdminYtAction('yt_remove', { index: ${idx}, id: '${item.id}' })">Sil</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    // Başlangıç
+    window.addEventListener('DOMContentLoaded', () => {
+      checkAdminAuth();
+    });
+  </script>
+</body>
+</html>

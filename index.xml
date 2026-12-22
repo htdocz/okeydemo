@@ -1,0 +1,23 @@
+<Application>
+	<Head>
+		<meta name="id" value="okey"/>
+		<meta name="title" value="Okey 101" version="1.0"/>
+		<meta name="author" value="Hakan Bilgin" namespace="ant"/>
+		<meta name="license" value="AGPL-3.0"/>
+		<meta name="repository" value="https://github.com/Defiant-System/okey"/>
+		<meta name="width" value="1080"/>
+		<meta name="height" value="705"/>
+		<meta name="top" value="165"/>
+		<meta name="left" value="165"/>
+		<meta name="minimize"/>
+		<meta name="maximize" value="disabled"/>
+		<meta name="resize" value="disabled"/>
+		<meta name="script" value="src/js/main.js"/>
+		<meta name="style" value="src/css/main.less"/>
+		<meta name="icons" value="src/svg/icons.svg"/>
+		<meta name="content" value="src/partials/content.htm"/>
+		<meta name="xsl" value="src/partials/templates.xsl"/>
+
+		@import "src/partials/menubar.xml"
+	</Head>
+</Application>

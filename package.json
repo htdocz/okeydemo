@@ -1,0 +1,31 @@
+{
+  "name": "hanciokey-replit-demo",
+  "version": "1.0.0",
+  "description": "HancıOkey — 101 Okey & Düz Okey Canlı Replit Demosu",
+  "main": "src/core/index.js",
+  "type": "module",
+  "exports": {
+    ".": "./src/core/index.js",
+    "./rules": "./src/core/MeldValidator.js",
+    "./deck": "./src/core/Deck.js"
+  },
+  "scripts": {
+    "start": "node --experimental-sqlite server.js",
+    "test": "node src/core/test.js"
+  },
+  "keywords": [
+    "okey",
+    "okey101",
+    "101-okey",
+    "turkish-okey",
+    "rummy",
+    "game-engine",
+    "headless-engine",
+    "tabletop-game"
+  ],
+  "author": "Okey101 Pro Team",
+  "license": "Commercial",
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

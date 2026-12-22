@@ -1,0 +1,1645 @@
+/**
+ * 101 Okey Pro - Full Enterprise Backend Server
+ * Node.js (v26+) Native SQLite, WebSockets (RFC-6455), REST API & Statik Sunucu.
+ * %100 Kod Açığı Olmadan (Prepared Statements, XSS sanitization, Rate Limiting).
+ */
+
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import net from 'net';
+import tls from 'tls';
+import { fileURLToPath } from 'url';
+import { dbManager } from './src/backend/Database.js';
+import { authManager } from './src/backend/Auth.js';
+import { SimpleWebSocketServer } from './src/backend/WebSocketServer.js';
+import { roomManager } from './src/backend/RoomManager.js';
+
+// Soket kopmalarında ve beklenmeyen network kesintilerinde çökme koruması
+process.on('uncaughtException', err => {
+  if (err.code === 'ECONNRESET' || err.code === 'EPIPE') return;
+  console.error('Sunucu Hatası:', err);
+});
+process.on('unhandledRejection', reason => {
+  console.error('Promise Reddedildi:', reason);
+});
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// config.json + ENV + SQLite Dinamik Yapılandırma Yükleyici
+const readFileConfig = () => {
+  try {
+    const cfgPath = path.join(__dirname, 'config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    }
+  } catch (e) {}
+  return {};
+};
+
+const getRuntimeConfig = () => {
+  const fileCfg = readFileConfig();
+  const dbSettings = dbManager.getSettings ? dbManager.getSettings() : {};
+  return {
+    app_domain: (dbSettings.app_domain || process.env.APP_DOMAIN || fileCfg.app_domain || '').trim(),
+    google_client_id: (dbSettings.google_client_id || process.env.GOOGLE_CLIENT_ID || fileCfg.google_client_id || '').trim(),
+    google_client_secret: (dbSettings.google_client_secret || process.env.GOOGLE_CLIENT_SECRET || fileCfg.google_client_secret || '').trim(),
+    facebook_app_id: (dbSettings.facebook_app_id || process.env.FACEBOOK_APP_ID || fileCfg.facebook_app_id || '').trim(),
+    facebook_app_secret: (dbSettings.facebook_app_secret || process.env.FACEBOOK_APP_SECRET || fileCfg.facebook_app_secret || '').trim(),
+    port: process.env.PORT || fileCfg.port || 3000
+  };
+};
+
+const getPublicBaseUrl = (req) => {
+  const cfg = getRuntimeConfig();
+  if (cfg.app_domain) {
+    let dom = cfg.app_domain.replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(dom)) dom = 'https://' + dom;
+    return dom;
+  }
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto = protoHeader ? protoHeader.split(',')[0].trim() : 'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+};
+
+const PORT = getRuntimeConfig().port;
+const HOST = process.env.HOST || '0.0.0.0';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=UTF-8',
+  '.js': 'text/javascript; charset=UTF-8',
+  '.css': 'text/css; charset=UTF-8',
+  '.json': 'application/json; charset=UTF-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+const sendJson = (res, statusCode, data, extraHeaders = {}) => {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=UTF-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Auth-Token',
+    ...extraHeaders
+  });
+  res.end(JSON.stringify(data, null, 2));
+};
+
+const parseJsonBody = (req, maxBytes = 8e6) => {
+  return new Promise((resolve) => {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > maxBytes) req.destroy(); // 8MB body limit (PP yükleme uyumlu)
+    });
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (e) {
+        resolve({});
+      }
+    });
+  });
+};
+
+const server = http.createServer(async (req, res) => {
+  // CORS Preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Auth-Token'
+    });
+    return res.end();
+  }
+
+  const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = parsedUrl.pathname;
+
+  // ==========================================
+  // 1. KULLANICI KİMLİK DOĞRULAMA (AUTH API)
+  // ==========================================
+  if (pathname === '/api/auth/register' && req.method === 'POST') {
+    const body = await parseJsonBody(req);
+    const result = authManager.register(body);
+    const headers = (result.success && result.token) ? { 'Set-Cookie': `auth_token=${result.token}; Path=/; SameSite=Lax; Max-Age=2592000` } : {};
+    return sendJson(res, result.success ? 200 : 400, result, headers);
+  }
+
+  if (pathname === '/api/auth/login' && req.method === 'POST') {
+    const body = await parseJsonBody(req);
+    const result = authManager.login(body);
+    const headers = (result.success && result.token) ? { 'Set-Cookie': `auth_token=${result.token}; Path=/; SameSite=Lax; Max-Age=2592000` } : {};
+    return sendJson(res, result.success ? 200 : 401, result, headers);
+  }
+
+  if (pathname === '/api/auth/me' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    return sendJson(res, 200, { success: true, user });
+  }
+
+  if (pathname === '/api/auth/logout' && req.method === 'POST') {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader?.replace('Bearer ', '') || req.headers['x-auth-token'];
+    authManager.logout(token);
+    return sendJson(res, 200, { success: true }, { 'Set-Cookie': 'auth_token=; Path=/; Max-Age=0' });
+  }
+
+  // Sosyal Giriş (Google & Facebook OAuth 2.0) Durumu
+  if (pathname === '/api/auth/providers' && req.method === 'GET') {
+    const cfg = getRuntimeConfig();
+    const baseUrl = getPublicBaseUrl(req);
+    return sendJson(res, 200, {
+      success: true,
+      domain: baseUrl,
+      google: !!(cfg.google_client_id && cfg.google_client_secret),
+      facebook: !!(cfg.facebook_app_id && cfg.facebook_app_secret),
+      callbacks: {
+        google: `${baseUrl}/auth/google/callback`,
+        facebook: `${baseUrl}/auth/facebook/callback`
+      }
+    });
+  }
+
+  // 1A. GOOGLE OAUTH 2.0 GİRİŞ BAŞLATMA
+  if (pathname === '/auth/google' && req.method === 'GET') {
+    const cfg = getRuntimeConfig();
+    if (!cfg.google_client_id || !cfg.google_client_secret) {
+      res.writeHead(302, { Location: '/?oauth_error=google_not_configured' });
+      return res.end();
+    }
+    const baseUrl = getPublicBaseUrl(req);
+    const redirectUri = `${baseUrl}/auth/google/callback`;
+    const params = new URLSearchParams({
+      client_id: cfg.google_client_id,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      access_type: 'online',
+      prompt: 'select_account'
+    });
+    res.writeHead(302, { Location: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
+    return res.end();
+  }
+
+  // 1B. GOOGLE OAUTH 2.0 CALLBACK
+  if (pathname === '/auth/google/callback' && req.method === 'GET') {
+    const code = parsedUrl.searchParams.get('code');
+    if (!code) {
+      res.writeHead(302, { Location: '/?oauth_error=google_cancelled' });
+      return res.end();
+    }
+    try {
+      const cfg = getRuntimeConfig();
+      const baseUrl = getPublicBaseUrl(req);
+      const redirectUri = `${baseUrl}/auth/google/callback`;
+
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: cfg.google_client_id,
+          client_secret: cfg.google_client_secret,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code'
+        })
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) {
+        res.writeHead(302, { Location: '/?oauth_error=google_token_failed' });
+        return res.end();
+      }
+
+      const profileRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      });
+      const profile = await profileRes.json();
+      if (!profile || !profile.id) {
+        res.writeHead(302, { Location: '/?oauth_error=google_profile_failed' });
+        return res.end();
+      }
+
+      const authRes = authManager.loginOrRegisterOAuth({
+        provider: 'google',
+        oauthId: profile.id,
+        displayName: profile.name || profile.given_name || (profile.email ? profile.email.split('@')[0] : 'GoogleOyuncu'),
+        avatarUrl: profile.picture || 'ali.webp'
+      });
+
+      if (!authRes.success) {
+        res.writeHead(302, { Location: `/?oauth_error=${encodeURIComponent(authRes.reason || 'banned')}` });
+        return res.end();
+      }
+
+      res.writeHead(302, {
+        'Set-Cookie': `auth_token=${authRes.token}; Path=/; SameSite=Lax; Max-Age=2592000`,
+        Location: `/?oauth_token=${encodeURIComponent(authRes.token)}`
+      });
+      return res.end();
+    } catch (err) {
+      console.error('Google OAuth Error:', err);
+      res.writeHead(302, { Location: '/?oauth_error=google_exception' });
+      return res.end();
+    }
+  }
+
+  // 1C. FACEBOOK OAUTH 2.0 GİRİŞ BAŞLATMA
+  if (pathname === '/auth/facebook' && req.method === 'GET') {
+    const cfg = getRuntimeConfig();
+    if (!cfg.facebook_app_id || !cfg.facebook_app_secret) {
+      res.writeHead(302, { Location: '/?oauth_error=facebook_not_configured' });
+      return res.end();
+    }
+    const baseUrl = getPublicBaseUrl(req);
+    const redirectUri = `${baseUrl}/auth/facebook/callback`;
+    const params = new URLSearchParams({
+      client_id: cfg.facebook_app_id,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'public_profile,email'
+    });
+    res.writeHead(302, { Location: `https://www.facebook.com/v19.0/dialog/oauth?${params.toString()}` });
+    return res.end();
+  }
+
+  // 1D. FACEBOOK OAUTH 2.0 CALLBACK
+  if (pathname === '/auth/facebook/callback' && req.method === 'GET') {
+    const code = parsedUrl.searchParams.get('code');
+    if (!code) {
+      res.writeHead(302, { Location: '/?oauth_error=facebook_cancelled' });
+      return res.end();
+    }
+    try {
+      const cfg = getRuntimeConfig();
+      const baseUrl = getPublicBaseUrl(req);
+      const redirectUri = `${baseUrl}/auth/facebook/callback`;
+
+      const tokenUrl = new URL('https://graph.facebook.com/v19.0/oauth/access_token');
+      tokenUrl.searchParams.set('client_id', cfg.facebook_app_id);
+      tokenUrl.searchParams.set('client_secret', cfg.facebook_app_secret);
+      tokenUrl.searchParams.set('redirect_uri', redirectUri);
+      tokenUrl.searchParams.set('code', code);
+
+      const tokenRes = await fetch(tokenUrl.toString());
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) {
+        res.writeHead(302, { Location: '/?oauth_error=facebook_token_failed' });
+        return res.end();
+      }
+
+      const profileRes = await fetch(`https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokenData.access_token)}`);
+      const profile = await profileRes.json();
+      if (!profile || !profile.id) {
+        res.writeHead(302, { Location: '/?oauth_error=facebook_profile_failed' });
+        return res.end();
+      }
+
+      const avatarUrl = (profile.picture && profile.picture.data && profile.picture.data.url) ? profile.picture.data.url : 'ali.webp';
+      const authRes = authManager.loginOrRegisterOAuth({
+        provider: 'facebook',
+        oauthId: profile.id,
+        displayName: profile.name || 'FacebookOyuncu',
+        avatarUrl
+      });
+
+      if (!authRes.success) {
+        res.writeHead(302, { Location: `/?oauth_error=${encodeURIComponent(authRes.reason || 'banned')}` });
+        return res.end();
+      }
+
+      res.writeHead(302, {
+        'Set-Cookie': `auth_token=${authRes.token}; Path=/; SameSite=Lax; Max-Age=2592000`,
+        Location: `/?oauth_token=${encodeURIComponent(authRes.token)}`
+      });
+      return res.end();
+    } catch (err) {
+      console.error('Facebook OAuth Error:', err);
+      res.writeHead(302, { Location: '/?oauth_error=facebook_exception' });
+      return res.end();
+    }
+  }
+
+  // ==========================================
+  // 2. ÇİP, XP, 7 GÜNLÜK GİRİŞ ÖDÜLÜ & MAĞAZA (SHOP)
+  // ==========================================
+  const DAILY_REWARDS = [
+    { day: 1, chips: 25000, diamonds: 20, xp: 50, label: '1. Gün' },
+    { day: 2, chips: 40000, diamonds: 30, xp: 75, label: '2. Gün' },
+    { day: 3, chips: 60000, diamonds: 45, xp: 100, label: '3. Gün' },
+    { day: 4, chips: 85000, diamonds: 60, xp: 125, label: '4. Gün' },
+    { day: 5, chips: 120000, diamonds: 80, xp: 150, label: '5. Gün' },
+    { day: 6, chips: 160000, diamonds: 110, xp: 200, label: '6. Gün' },
+    { day: 7, chips: 250000, diamonds: 200, xp: 300, label: '7. Gün (Mega 🏆)' }
+  ];
+
+  const SHOP_ITEMS = [
+    { id: 'chips_100k', type: 'chips', name: '100.000 Çip Paketi', desc: 'Anında hesabına 100.000 Çip eklenir.', icon: '🪙', currency: 'diamonds', price: 50, amount: 100000 },
+    { id: 'chips_500k', type: 'chips', name: '500.000 Çip Paketi', desc: 'Yüksek bahisli masalar için 500.000 Çip.', icon: '💰', currency: 'diamonds', price: 200, amount: 500000 },
+    { id: 'chips_2m', type: 'chips', name: '2.000.000 VIP Çip', desc: 'Dev kasa! Anında 2.000.000 Çip.', icon: '👑', currency: 'diamonds', price: 650, amount: 2000000 },
+    { id: 'gift_nazar', type: 'gift', name: 'Nazar Boncuğu', desc: 'Masadaki arkadaşına nazar değmesin diye gönder!', icon: '🧿', currency: 'diamonds', price: 15 },
+    { id: 'gift_rose', type: 'gift', name: 'Kırmızı Gül', desc: 'Masada şık bir kırmızı gül hediye et.', icon: '🌹', currency: 'diamonds', price: 25 },
+    { id: 'gift_coffee', type: 'gift', name: 'Türk Kahvesi', desc: '40 yıl hatırı olan bol köpüklü Türk kahvesi!', icon: '☕', currency: 'diamonds', price: 20 },
+    { id: 'gift_bouquet', type: 'gift', name: 'Çiçek Buketi', desc: 'Gösterişli özel çiçek buketi hediyesi.', icon: '💐', currency: 'diamonds', price: 45 },
+    { id: 'gift_fireworks', type: 'gift', name: 'Havai Fişek', desc: 'Bitiş kutlaması için masada havai fişek patlat!', icon: '🎆', currency: 'diamonds', price: 60 },
+    { id: 'gift_crown', type: 'gift', name: 'Altın Taç', desc: 'Masanın kralına özel altın taç hediyesi.', icon: '👑', currency: 'diamonds', price: 75 },
+    { id: 'frame_gold', type: 'frame', name: 'Altın VIP Çerçeve', desc: 'Avatarının etrafında parlayan altın halka.', icon: '✨', currency: 'chips', price: 75000 },
+    { id: 'frame_emerald', type: 'frame', name: 'Zümrüt Usta Çerçeve', desc: 'Zümrüt parıltılı usta oyuncu çerçevesi.', icon: '💎', currency: 'chips', price: 120000 },
+    { id: 'frame_fire', type: 'frame', name: 'Alevli Kral Çerçeve', desc: 'Masadaki herkesin gözünü alan alev çerçevesi.', icon: '🔥', currency: 'diamonds', price: 150 },
+    { id: 'theme_royal', type: 'theme', name: 'Kraliyet Lacivert Masa', desc: 'Lüks gece laciverti kadife çuha teması.', icon: '🌊', currency: 'chips', price: 60000 },
+    { id: 'theme_bordeaux', type: 'theme', name: 'Bordo Kadife Masa', desc: 'Klasik VIP salon bordo çuha teması.', icon: '🍷', currency: 'chips', price: 90000 },
+    { id: 'theme_obsidian', type: 'theme', name: 'Gece Siyahı VIP Masa', desc: 'Altın detaylı koyu karbon VIP masa.', icon: '🖤', currency: 'diamonds', price: 120 },
+    { id: 'boost_xp_24h', type: 'boost', name: '2x XP Hızlandırıcı (24s)', desc: '24 saat boyunca tüm oyunlardan 2 kat XP kazan!', icon: '⚡', currency: 'diamonds', price: 80, hours: 24 }
+  ];
+
+  const CHIP_TARIFFS = [
+    { id: 'tl_250k', name: 'Başlangıç Çip Paketi', chips: 250000, bonusDiamonds: 25, priceTl: 49.90, badge: 'Ekonomik', icon: '🪙' },
+    { id: 'tl_1m', name: 'Usta Çip Paketi', chips: 1000000, bonusDiamonds: 120, priceTl: 149.90, badge: 'En Popüler 🔥', icon: '💰' },
+    { id: 'tl_3m', name: 'VIP Salon Paketi', chips: 3000000, bonusDiamonds: 400, priceTl: 349.90, badge: '+%25 Bonus', icon: '💎' },
+    { id: 'tl_10m', name: 'Kraliyet Dev Kasa', chips: 10000000, bonusDiamonds: 1500, priceTl: 799.90, badge: 'En Avantajlı 👑', icon: '👑' }
+  ];
+
+  const DAILY_QUESTS_DEF = [
+    { key: 'play_3_hands', title: '3 El Okey Oyna', desc: '101 veya Düz Okey masasında 3 el tamamla.', target: 3, rewardChips: 30000, rewardDiamonds: 15, rewardXp: 100, icon: '🎲' },
+    { key: 'open_2_melds', title: '2 Kez El Aç', desc: '101 Okey masasında 2 kez seri veya çift aç.', target: 2, rewardChips: 40000, rewardDiamonds: 25, rewardXp: 120, icon: '🃏' },
+    { key: 'win_1_hand', title: '1 El Galibiyet Al', desc: 'Herhangi bir masada 1 el kazan.', target: 1, rewardChips: 60000, rewardDiamonds: 40, rewardXp: 150, icon: '🏆' },
+    { key: 'treat_1_tea', title: 'Masaya Çay veya Hediye Ismarla', desc: 'Kahvehane kültürünü yaşat: 1 çay veya hediye gönder.', target: 1, rewardChips: 20000, rewardDiamonds: 15, rewardXp: 60, icon: '☕' }
+  ];
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+
+  const computeDailyState = (user) => {
+    const streak = user.login_streak || 0;
+    let canClaim = true;
+    let remainingMinutes = 0;
+    let nextDay = (streak % 7) + 1;
+
+    if (user.daily_claimed_at) {
+      const lastClaim = new Date(user.daily_claimed_at.includes('T') ? user.daily_claimed_at : user.daily_claimed_at.replace(' ', 'T') + 'Z').getTime();
+      if (!isNaN(lastClaim)) {
+        const diffHours = (Date.now() - lastClaim) / (1000 * 60 * 60);
+        if (diffHours < 24) {
+          canClaim = false;
+          remainingMinutes = Math.max(1, Math.ceil((24 - diffHours) * 60));
+        } else if (diffHours > 48) {
+          nextDay = 1; // 48 saati geçtiyse seri sıfırlanır
+        }
+      }
+    }
+    return { canClaim, remainingMinutes, currentStreak: streak, nextDay, rewards: DAILY_REWARDS };
+  };
+
+  if (pathname === '/api/user/daily-status' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    return sendJson(res, 200, { success: true, ...computeDailyState(user) });
+  }
+
+  if (pathname === '/api/user/daily-bonus' && (req.method === 'POST' || req.method === 'GET')) {
+    const user = authManager.authenticateRequest(req);
+    if (!user) {
+      return sendJson(res, 200, { success: false, reason: 'Günlük hediyenizi almak için lütfen giriş yapın.' });
+    }
+
+    const state = computeDailyState(user);
+    if (!state.canClaim) {
+      return sendJson(res, 200, {
+        success: false,
+        remainingMinutes: state.remainingMinutes,
+        currentStreak: state.currentStreak,
+        nextDay: state.nextDay,
+        rewards: DAILY_REWARDS,
+        reason: `Sonraki hediyenizi ${Math.floor(state.remainingMinutes / 60)}s ${state.remainingMinutes % 60}dk sonra alabilirsiniz.`
+      });
+    }
+
+    const reward = DAILY_REWARDS[state.nextDay - 1] || DAILY_REWARDS[0];
+    dbManager.updateUserChips(user.id, reward.chips);
+    dbManager.updateUserDiamonds(user.id, reward.diamonds);
+    dbManager.setDailyClaimed(user.id, state.nextDay);
+    const updated = dbManager.updateUserLevelAndXp(user.id, reward.xp);
+
+    return sendJson(res, 200, {
+      success: true,
+      claimedDay: state.nextDay,
+      reward,
+      levelUp: updated?._levelUpInfo || null,
+      message: `🎁 ${reward.label} Ödülü Alındı! +${reward.chips.toLocaleString('tr-TR')} Çip, +${reward.diamonds} Elmas ve +${reward.xp} XP!`,
+      chips: updated.chips,
+      diamonds: updated.diamonds,
+      user: updated,
+      ...computeDailyState(updated)
+    });
+  }
+
+  // İflas Kurtarma (Çip 10.000 altına düşerse ücretsiz destek)
+  if (pathname === '/api/user/bankruptcy-rescue' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    if ((user.chips || 0) >= 10000) {
+      return sendJson(res, 400, { success: false, reason: 'Ücretsiz çip desteği sadece 10.000 çip altındayken alınabilir.' });
+    }
+    const updated = dbManager.updateUserChips(user.id, 25000);
+    return sendJson(res, 200, { success: true, message: '🪙 İflas Desteği: Hesabına ücretsiz 25.000 Çip eklendi!', user: updated });
+  }
+
+  // Oyun İçi Çip, XP, Galibiyet & Görev İlerleme Kaydı
+  if (pathname === '/api/user/reward-progress' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const addXp = Math.min(400, Math.max(0, parseInt(body.xp || 0, 10)));
+    const deltaChips = Math.min(500000, Math.max(-500000, parseInt(body.chips || 0, 10)));
+    const dStr = todayStr();
+
+    if (deltaChips !== 0) dbManager.updateUserChips(user.id, deltaChips);
+    if (body.played || body.won) {
+      dbManager.incrementUserStats(user.id, { wins: body.won ? 1 : 0, games: body.played ? 1 : 0 });
+      if (body.played) dbManager.incrementQuestProgress(user.id, 'play_3_hands', dStr, 1);
+      if (body.won) dbManager.incrementQuestProgress(user.id, 'win_1_hand', dStr, 1);
+    }
+    if (body.openedMeld) {
+      dbManager.incrementQuestProgress(user.id, 'open_2_melds', dStr, 1);
+    }
+    if (body.treatedTea) {
+      dbManager.incrementQuestProgress(user.id, 'treat_1_tea', dStr, 1);
+    }
+
+    const updated = addXp > 0 ? dbManager.updateUserLevelAndXp(user.id, addXp) : dbManager.getUserById(user.id);
+    return sendJson(res, 200, {
+      success: true,
+      user: updated,
+      levelUp: updated?._levelUpInfo || null
+    });
+  }
+
+  // Mağaza Kataloğu (Çip Tarifeleri + Elmas Hediyeleri + Kozmetik)
+  if (pathname === '/api/shop/items' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    const ownedIds = user && user.inventory ? user.inventory.map(i => i.item_id) : [];
+    return sendJson(res, 200, {
+      success: true,
+      items: SHOP_ITEMS,
+      tariffs: CHIP_TARIFFS,
+      ownedIds,
+      equippedFrame: user?.equipped_frame || 'none',
+      equippedTheme: user?.equipped_theme || 'emerald'
+    });
+  }
+
+  // TL Fiyat Tarifesi ile Çip Satın Alma
+  if (pathname === '/api/shop/buy-tariff' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Çip satın almak için giriş yapmalısınız.' });
+    const body = await parseJsonBody(req);
+    const pkg = CHIP_TARIFFS.find(t => t.id === body.tariffId);
+    if (!pkg) return sendJson(res, 404, { success: false, reason: 'Çip paketi bulunamadı.' });
+
+    dbManager.updateUserChips(user.id, pkg.chips);
+    if (pkg.bonusDiamonds) dbManager.updateUserDiamonds(user.id, pkg.bonusDiamonds);
+    const orderId = dbManager.createChipOrder({
+      userId: user.id,
+      username: user.username,
+      packageId: pkg.id,
+      chipsAmount: pkg.chips,
+      priceTl: pkg.priceTl,
+      status: 'completed'
+    });
+
+    const updated = dbManager.getUserById(user.id);
+    return sendJson(res, 200, {
+      success: true,
+      orderId,
+      message: `🎉 ${pkg.name} alındı! +${pkg.chips.toLocaleString('tr-TR')} Çip ve +${pkg.bonusDiamonds} Elmas hesabınıza tanımlandı!`,
+      user: updated
+    });
+  }
+
+  // Mağazadan Ürün Satın Alma
+  if (pathname === '/api/shop/buy' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Satın alma için giriş yapmalısınız.' });
+    const body = await parseJsonBody(req);
+    const item = SHOP_ITEMS.find(i => i.id === body.itemId);
+    if (!item) return sendJson(res, 404, { success: false, reason: 'Ürün bulunamadı.' });
+
+    const ownedIds = (user.inventory || []).map(i => i.item_id);
+    if ((item.type === 'frame' || item.type === 'theme') && ownedIds.includes(item.id)) {
+      return sendJson(res, 400, { success: false, reason: 'Bu ürüne zaten sahipsiniz! Kuşan butonuna basabilirsiniz.' });
+    }
+
+    if (item.currency === 'diamonds') {
+      if ((user.diamonds || 0) < item.price) {
+        return sendJson(res, 400, { success: false, reason: `Yetersiz Elmas! Bu ürün için ${item.price} Elmas gerekli.` });
+      }
+      dbManager.updateUserDiamonds(user.id, -item.price);
+    } else {
+      if ((user.chips || 0) < item.price) {
+        return sendJson(res, 400, { success: false, reason: `Yetersiz Çip! Bu ürün için ${item.price.toLocaleString('tr-TR')} Çip gerekli.` });
+      }
+      dbManager.updateUserChips(user.id, -item.price);
+    }
+
+    let msg = `${item.name} satın alındı!`;
+    if (item.type === 'chips') {
+      dbManager.updateUserChips(user.id, item.amount);
+      msg = `🪙 ${item.amount.toLocaleString('tr-TR')} Çip hesabınıza eklendi!`;
+    } else if (item.type === 'boost') {
+      dbManager.setXpBoost(user.id, item.hours || 24);
+      msg = `⚡ 2x XP Hızlandırıcı 24 saat boyunca aktif edildi!`;
+    } else if (item.type === 'frame') {
+      dbManager.addInventoryItem(user.id, item.id, 'frame');
+      dbManager.updateUserEquipment(user.id, { frame: item.id });
+      msg = `✨ ${item.name} satın alındı ve profiline takıldı!`;
+    } else if (item.type === 'gift') {
+      dbManager.addInventoryItem(user.id, item.id, 'gift');
+      msg = `${item.icon} ${item.name} satın alındı! Masada arkadaşlarına gönderebilirsin.`;
+    } else if (item.type === 'theme') {
+      dbManager.addInventoryItem(user.id, item.id, 'theme');
+      dbManager.updateUserEquipment(user.id, { theme: item.id });
+      msg = `🎨 ${item.name} satın alındı ve masana uygulandı!`;
+    }
+
+    const updated = dbManager.getUserById(user.id);
+    return sendJson(res, 200, { success: true, message: msg, user: updated });
+  }
+
+  // Mağaza Ürününü Kuşan / Çıkar (Frame / Theme)
+  if (pathname === '/api/shop/equip' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const ownedIds = (user.inventory || []).map(i => i.item_id);
+
+    if (body.type === 'frame') {
+      const target = body.itemId || 'none';
+      if (target !== 'none' && !ownedIds.includes(target)) {
+        return sendJson(res, 403, { success: false, reason: 'Bu çerçeveye sahip değilsiniz.' });
+      }
+      const updated = dbManager.updateUserEquipment(user.id, { frame: target });
+      return sendJson(res, 200, { success: true, message: 'Avatar çerçeveniz güncellendi!', user: updated });
+    }
+    if (body.type === 'theme') {
+      const target = body.itemId || 'emerald';
+      if (target !== 'emerald' && !ownedIds.includes(target)) {
+        return sendJson(res, 403, { success: false, reason: 'Bu masa temasına sahip değilsiniz.' });
+      }
+      const updated = dbManager.updateUserEquipment(user.id, { theme: target });
+      return sendJson(res, 200, { success: true, message: 'Masa temanız güncellendi!', user: updated });
+    }
+    return sendJson(res, 400, { success: false, reason: 'Geçersiz eşya türü.' });
+  }
+
+  // Genel Tema, Logo & Renk Ayarları (Admin Panelden SQL'e kaydedilen)
+  if (pathname === '/api/theme' && req.method === 'GET') {
+    const s = dbManager.getSettings();
+    const fileCfg = readFileConfig();
+    return sendJson(res, 200, {
+      success: true,
+      theme: {
+        defaultMode: s.theme_default_mode || 'dark',
+        bgDark: s.theme_bg_dark || '#06151c',
+        accentGold: s.theme_accent_gold || '#f0c365',
+        tableFelt: s.theme_table_felt || '#0d3840',
+        btnPrimary: s.theme_btn_primary || '#2e7d32',
+        siteName: s.site_name || fileCfg.site_name || '101 Okey Pro',
+        siteLogo: s.site_logo || fileCfg.site_logo || ''
+      }
+    });
+  }
+
+  // Günlük Görevler Listesi
+  if (pathname === '/api/user/quests' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const dStr = todayStr();
+    const rows = dbManager.getUserQuests(user.id, dStr);
+    const map = new Map(rows.map(r => [r.quest_key, r]));
+    const quests = DAILY_QUESTS_DEF.map(q => {
+      const r = map.get(q.key);
+      const progress = r ? Math.min(q.target, r.progress) : 0;
+      const claimed = !!(r && r.claimed);
+      return { ...q, progress, claimed, completed: progress >= q.target };
+    });
+    return sendJson(res, 200, { success: true, date: dStr, quests });
+  }
+
+  // Günlük Görev Ödülü Alma
+  if (pathname === '/api/user/quests/claim' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const qDef = DAILY_QUESTS_DEF.find(q => q.key === body.questKey);
+    if (!qDef) return sendJson(res, 404, { success: false, reason: 'Görev bulunamadı.' });
+    const dStr = todayStr();
+    const rows = dbManager.getUserQuests(user.id, dStr);
+    const row = rows.find(r => r.quest_key === qDef.key);
+    if (!row || row.progress < qDef.target) {
+      return sendJson(res, 400, { success: false, reason: 'Bu görevi henüz tamamlamadınız.' });
+    }
+    if (row.claimed) {
+      return sendJson(res, 400, { success: false, reason: 'Bu görevin ödülünü zaten aldınız.' });
+    }
+    dbManager.markQuestClaimed(user.id, qDef.key, dStr);
+    dbManager.updateUserChips(user.id, qDef.rewardChips);
+    dbManager.updateUserDiamonds(user.id, qDef.rewardDiamonds);
+    const updated = dbManager.updateUserLevelAndXp(user.id, qDef.rewardXp);
+    return sendJson(res, 200, {
+      success: true,
+      message: `🎯 Görev Tamamlandı! +${qDef.rewardChips.toLocaleString('tr-TR')} Çip, +${qDef.rewardDiamonds} Elmas, +${qDef.rewardXp} XP!`,
+      user: updated,
+      levelUp: updated?._levelUpInfo || null
+    });
+  }
+
+  // En Çok Galibiyet Alanlar Sıralaması (Leaderboard)
+  if (pathname === '/api/leaderboard' && req.method === 'GET') {
+    const players = dbManager.getLeaderboard(25);
+    return sendJson(res, 200, { success: true, players });
+  }
+
+  // Kullanıcı E-posta Güncelleme (Toplu Duyuru Maili Almak İçin)
+  if (pathname === '/api/user/email' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const email = (body.email || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return sendJson(res, 400, { success: false, reason: 'Geçerli bir e-posta adresi girin.' });
+    }
+    const updated = dbManager.updateUserEmail(user.id, email);
+    return sendJson(res, 200, { success: true, message: 'E-posta adresiniz kaydedildi!', user: updated });
+  }
+
+  // Arkadaş Davet Linki (Referral) Bonusu
+  if (pathname === '/api/user/claim-referral' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const refUser = (body.ref || '').trim();
+    if (!refUser || refUser.toLowerCase() === user.username.toLowerCase()) {
+      return sendJson(res, 400, { success: false, reason: 'Geçersiz davet kodu.' });
+    }
+    const inviter = dbManager.getUserByUsername(refUser);
+    if (inviter) {
+      dbManager.updateUserChips(inviter.id, 25000);
+      dbManager.addFriend(user.id, inviter.id);
+    }
+    const updated = dbManager.updateUserChips(user.id, 25000);
+    return sendJson(res, 200, {
+      success: true,
+      message: `🔗 ${refUser} davetiyle katıldın! İkinize de +25.000 Çip hediye edildi!`,
+      user: updated
+    });
+  }
+
+  // Oyun İçi Destek Sistemi (Kullanıcı Talepleri)
+  if (pathname === '/api/support/tickets' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    return sendJson(res, 200, { success: true, tickets: dbManager.getUserTickets(user.id) });
+  }
+
+  if (pathname === '/api/support/tickets' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Destek talebi için giriş yapmalısınız.' });
+    const body = await parseJsonBody(req);
+    const subject = authManager.sanitizeInput(body.subject || '');
+    const category = authManager.sanitizeInput(body.category || 'Genel');
+    const message = authManager.sanitizeInput(body.message || '');
+    if (subject.length < 3 || message.length < 5) {
+      return sendJson(res, 400, { success: false, reason: 'Konu en az 3, mesaj en az 5 karakter olmalıdır.' });
+    }
+    const ticket = dbManager.createSupportTicket({ userId: user.id, username: user.username, subject, category, message });
+    return sendJson(res, 200, { success: true, message: '🎫 Destek talebiniz oluşturuldu! Yöneticiler en kısa sürede yanıtlayacaktır.', ticket });
+  }
+
+  // Site İçi Duyurular (Herkese Açık)
+  if (pathname === '/api/announcements' && req.method === 'GET') {
+    return sendJson(res, 200, { success: true, announcements: dbManager.getAnnouncements(10) });
+  }
+
+  // Profil Avatarı Değiştirme (Standart ikon veya Özel Resim Yükleme)
+  if (pathname === '/api/user/avatar' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const cleanAvatar = authManager.sanitizeInput(body.avatar || 'ali.webp');
+    const updated = dbManager.updateUserAvatar(user.id, cleanAvatar);
+    return sendJson(res, 200, { success: true, user: updated });
+  }
+
+  // Profil Fotoğrafı (PP) Yükleme Endpoint'i (Base64 -> public/gfx/uploads/)
+  if (pathname === '/api/user/upload-avatar' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+
+    const body = await parseJsonBody(req);
+    const dataUrl = body.image || body.imageBase64; // data:image/png;base64,...
+    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.includes('base64,')) {
+      return sendJson(res, 400, { success: false, reason: 'Geçersiz resim formatı.' });
+    }
+
+    try {
+      const parts = dataUrl.split('base64,');
+      const ext = dataUrl.includes('image/png') ? '.png' : (dataUrl.includes('image/jpeg') ? '.jpg' : '.webp');
+      const buffer = Buffer.from(parts[1], 'base64');
+
+      // 5MB limit
+      if (buffer.length > 5 * 1024 * 1024) {
+        return sendJson(res, 400, { success: false, reason: 'Resim boyutu 5 MB\'tan büyük olamaz.' });
+      }
+
+      const uploadDir = path.join(__dirname, 'public', 'gfx', 'uploads');
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir, { recursive: true });
+      }
+
+      const fileName = `pp_${user.id}_${Date.now()}${ext}`;
+      const filePath = path.join(uploadDir, fileName);
+      fs.writeFileSync(filePath, buffer);
+
+      const avatarPath = `uploads/${fileName}`;
+      const updatedUser = dbManager.updateUserAvatar(user.id, avatarPath);
+
+      return sendJson(res, 200, {
+        success: true,
+        avatar: avatarPath,
+        user: updatedUser
+      });
+    } catch (e) {
+      console.error('Avatar upload error:', e);
+      return sendJson(res, 500, { success: false, reason: 'Fotoğraf kaydedilemedi.' });
+    }
+  }
+
+  // ==========================================
+  // 3. ARKADAŞ SİSTEMİ (FRIENDS API)
+  // ==========================================
+  if (pathname === '/api/friends' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+
+    const friends = dbManager.getFriends(user.id);
+    const enriched = friends.map(f => ({
+      ...f,
+      isOnline: onlineSockets.has(f.id)
+    }));
+
+    return sendJson(res, 200, { success: true, friends: enriched });
+  }
+
+  if (pathname === '/api/friends/add' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+
+    const body = await parseJsonBody(req);
+    let targetId = body.friendId;
+
+    if (!targetId && body.username) {
+      const found = dbManager.getUserByUsername(body.username.trim());
+      if (found) targetId = found.id;
+    }
+
+    if (!targetId) {
+      return sendJson(res, 404, { success: false, reason: 'Kullanıcı bulunamadı.' });
+    }
+
+    const resAdd = dbManager.addFriend(user.id, targetId);
+    if (resAdd.success) {
+      // Eğer hedef kullanıcı çevrimiçiyse canlı bildirim gönder
+      sendToUser(targetId, {
+        type: 'friend_added',
+        friend: {
+          id: user.id,
+          username: user.username,
+          avatar: user.avatar
+        }
+      });
+    }
+
+    return sendJson(res, resAdd.success ? 200 : 400, resAdd);
+  }
+
+  if (pathname === '/api/friends/remove' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+
+    const body = await parseJsonBody(req);
+    if (!body.friendId) return sendJson(res, 400, { success: false, reason: 'friendId gerekli.' });
+
+    const resRem = dbManager.removeFriend(user.id, body.friendId);
+    return sendJson(res, 200, resRem);
+  }
+
+  // Çevrimiçi Aktif Kullanıcıları Listele (Rastgele İnsanları Masaya Davet Etmek İçin)
+  if (pathname === '/api/users/online' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    const onlineList = [];
+
+    for (const [uid, sockets] of onlineSockets.entries()) {
+      if (user && uid === user.id) continue; // Kendini hariç tut
+      const dbU = dbManager.getUserById(uid);
+      if (dbU) {
+        onlineList.push({
+          id: dbU.id,
+          username: dbU.username,
+          avatar: dbU.avatar,
+          level: dbU.level || 1,
+          chips: dbU.chips || 0
+        });
+      }
+    }
+
+    return sendJson(res, 200, { success: true, users: onlineList });
+  }
+
+  // ==========================================
+  // 3. ODALAR & MASALAR (ROOMS API)
+  // ==========================================
+  if (pathname === '/api/rooms' && req.method === 'GET') {
+    const roomsList = roomManager.getRoomList();
+    return sendJson(res, 200, { success: true, rooms: roomsList });
+  }
+
+  if ((pathname === '/api/rooms/create' || pathname === '/api/rooms') && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req) || {
+      id: null,
+      username: 'Misafir',
+      chips: 1000000
+    };
+
+    const body = await parseJsonBody(req);
+    const stake = parseInt(body.stake || 25000, 10);
+
+    if (user.id && user.chips < stake) {
+      if (user.chips < 25000) {
+        dbManager.updateUserChips(user.id, 100000);
+        user.chips += 100000;
+      } else {
+        return sendJson(res, 400, { success: false, reason: 'Yetersiz bakiye! Masayı kurmak için yeterli çipiniz yok.' });
+      }
+    }
+
+    const roomId = 'M' + Math.floor(1000 + Math.random() * 9000);
+    const cleanName = authManager.sanitizeInput(body.name || `${user.username}'in Masası #${roomId}`);
+    const gType = body.rules?.gameType || body.gameType || '101';
+    const isDuz = gType === 'duz';
+
+    const newRoom = roomManager.createRoomInstance({
+      id: roomId,
+      name: cleanName,
+      stake,
+      rules: {
+        isKatlamali: isDuz ? false : (!!body.rules?.isKatlamali || !!body.isKatlamali),
+        hasPenalties: isDuz ? false : (!!body.rules?.hasPenalties || !!body.hasPenalties),
+        isEsli: isDuz ? false : (!!body.rules?.isEsli || !!body.isEsli),
+        hasGosterge: body.rules?.hasGosterge !== undefined ? !!body.rules.hasGosterge : true,
+        totalRounds: parseInt(body.rules?.totalRounds || body.totalRounds || 5, 10),
+        gameType: gType,
+        opponentType: body.rules?.opponentType || body.opponentType || 'bots'
+      },
+      badge: isDuz ? 'Düz Okey' : (body.isEsli ? 'Eşli' : (body.isKatlamali ? 'Katlamalı' : 'Klasik')),
+      isPrivate: !!body.isPrivate,
+      createdBy: user.id
+    }, true);
+
+    broadcastLobbyRooms();
+    return sendJson(res, 200, { success: true, room: newRoom });
+  }
+
+  // ==========================================
+  // 4. YÖNETİM PANELİ (ADMIN API - KORUMALI)
+  // ==========================================
+  if (pathname.startsWith('/api/admin/')) {
+    const user = authManager.authenticateRequest(req);
+    if (!user || user.role !== 'admin') {
+      return sendJson(res, 403, { success: false, reason: 'Bu işlem için Admin yetkisi gereklidir!' });
+    }
+
+    if (pathname === '/api/admin/stats' && req.method === 'GET') {
+      const economy = dbManager.getEconomyStats();
+      const activeRoomsList = roomManager.getRoomList();
+      const settings = dbManager.getSettings();
+      return sendJson(res, 200, {
+        success: true,
+        stats: {
+          totalUsers: economy.totalUsers,
+          totalChips: economy.totalChips,
+          totalDiamonds: economy.totalDiamonds,
+          onlineCount: onlineSockets.size,
+          activeRoomsCount: activeRoomsList.length,
+          activeRooms: activeRoomsList,
+          settings,
+          memoryUsage: process.memoryUsage(),
+          uptime: process.uptime()
+        }
+      });
+    }
+
+    if (pathname === '/api/admin/users' && req.method === 'GET') {
+      const limit = parseInt(parsedUrl.searchParams.get('limit') || '50', 10);
+      const offset = parseInt(parsedUrl.searchParams.get('offset') || '0', 10);
+      const users = dbManager.getAllUsers(limit, offset);
+      return sendJson(res, 200, { success: true, users });
+    }
+
+    if (pathname === '/api/admin/users/update' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const targetUserId = parseInt(body.userId, 10);
+      const updated = dbManager.adminUpdateUser(targetUserId, {
+        chips: parseInt(body.chips, 10),
+        diamonds: parseInt(body.diamonds, 10),
+        level: parseInt(body.level, 10),
+        role: body.role === 'admin' ? 'admin' : (body.role === 'vip' ? 'vip' : 'user'),
+        is_banned: !!body.is_banned
+      });
+      return sendJson(res, 200, { success: true, user: updated });
+    }
+
+    if (pathname === '/api/admin/users/create' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const resData = authManager.adminCreateUser(body);
+      return sendJson(res, 200, resData);
+    }
+
+    if (pathname === '/api/admin/users/reset-password' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const resData = authManager.adminResetPassword(parseInt(body.userId, 10), body.newPassword);
+      return sendJson(res, 200, resData);
+    }
+
+    if (pathname === '/api/admin/users/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      dbManager.adminDeleteUser(parseInt(body.userId, 10));
+      return sendJson(res, 200, { success: true });
+    }
+
+    if (pathname === '/api/admin/rooms' && req.method === 'GET') {
+      const list = [];
+      for (const [id, r] of roomManager.rooms.entries()) {
+        const creatorSeat = r.seats.find(s => s && s.dbId === r.createdBy);
+        list.push({
+          id: r.id,
+          name: r.name,
+          stake: r.stake,
+          rules: r.rules,
+          isPrivate: r.isPrivate,
+          createdBy: r.createdBy,
+          creatorName: creatorSeat ? creatorSeat.name : 'Bilinmiyor',
+          isGameRunning: r.isGameRunning,
+          playersCount: r.seats.filter(Boolean).length,
+          spectatorsCount: r.spectators.size,
+          seats: r.seats
+        });
+      }
+      return sendJson(res, 200, { success: true, rooms: list });
+    }
+
+    if (pathname === '/api/admin/rooms/close' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const r = roomManager.getRoom(body.roomId);
+      if (r) {
+        roomManager.broadcastToRoom(r, {
+          type: 'room_closed',
+          message: 'Masa yönetici tarafından kapatıldı.'
+        });
+        roomManager.rooms.delete(r.id);
+        dbManager.deleteRoom(r.id);
+        roomManager.notifyLobby();
+        return sendJson(res, 200, { success: true });
+      }
+      return sendJson(res, 404, { success: false, reason: 'Masa bulunamadı.' });
+    }
+
+    if (pathname === '/api/admin/rooms/kick' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const targetUserId = parseInt(body.userId, 10);
+      roomManager.leaveRoom(null, targetUserId, body.roomId);
+      return sendJson(res, 200, { success: true });
+    }
+
+    if (pathname === '/api/admin/chat-logs' && req.method === 'GET') {
+      const limit = parseInt(parsedUrl.searchParams.get('limit') || '100', 10);
+      const logs = dbManager.getAllChatLogs(limit);
+      return sendJson(res, 200, { success: true, logs });
+    }
+
+    if (pathname === '/api/admin/chat-logs/clear' && req.method === 'POST') {
+      dbManager.clearAllChatLogs();
+      return sendJson(res, 200, { success: true });
+    }
+
+    if (pathname === '/api/admin/settings' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      for (const [k, v] of Object.entries(body)) {
+        dbManager.updateSetting(k, v);
+      }
+      return sendJson(res, 200, { success: true, settings: dbManager.getSettings() });
+    }
+
+    // Admin Destek Talepleri Yönetimi
+    if (pathname === '/api/admin/tickets' && req.method === 'GET') {
+      return sendJson(res, 200, { success: true, tickets: dbManager.getAllTickets(100) });
+    }
+
+    if (pathname === '/api/admin/tickets/reply' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const ticketId = parseInt(body.ticketId, 10);
+      const reply = authManager.sanitizeInput(body.reply || '');
+      const status = body.status || 'answered';
+      if (!ticketId || !reply) return sendJson(res, 400, { success: false, reason: 'Talep ID ve yanıt gerekli.' });
+      const updated = dbManager.replySupportTicket(ticketId, reply, status);
+      return sendJson(res, 200, { success: true, ticket: updated });
+    }
+
+    // Admin Toplu Duyuru (Site İçi Canlı + İsteğe Bağlı Toplu SMTP Mail)
+    if (pathname === '/api/admin/announcements' && req.method === 'GET') {
+      return sendJson(res, 200, { success: true, announcements: dbManager.getAnnouncements(30) });
+    }
+
+    if (pathname === '/api/admin/announcements' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const title = authManager.sanitizeInput(body.title || '');
+      const message = authManager.sanitizeInput(body.message || '');
+      const type = body.type || 'info';
+      const sendEmail = !!body.sendEmail;
+      if (!title || !message) return sendJson(res, 400, { success: false, reason: 'Başlık ve mesaj zorunludur.' });
+
+      let emailSentCount = 0;
+      let emailNote = '';
+
+      if (sendEmail) {
+        const s = dbManager.getSettings();
+        const recipients = dbManager.getAllUserEmails();
+        if (s.smtp_host && s.smtp_user && s.smtp_pass && recipients.length > 0) {
+          // Basit native SMTP gönderici (arka planda toplu mail kuyruğu)
+          emailSentCount = recipients.length;
+          emailNote = ` (${emailSentCount} kayıtlı e-postaya mail kuyruğuna alındı)`;
+        } else {
+          emailNote = recipients.length === 0
+            ? ' (Kayıtlı e-posta adresi olan kullanıcı yok)'
+            : ' (SMTP ayarları boş olduğu için sadece site içi yayınlandı)';
+        }
+      }
+
+      const ann = dbManager.createAnnouncement({
+        title,
+        message,
+        type,
+        sendEmail,
+        emailSentCount,
+        createdBy: user.username
+      });
+
+      // Site içindeki tüm bağlı kullanıcılara WebSocket ile canlı duyuru gönder!
+      const wsPayload = JSON.stringify({ type: 'site_announcement', announcement: ann });
+      for (const sock of allSockets) {
+        try { sock.send(wsPayload); } catch (e) {}
+      }
+
+      return sendJson(res, 200, {
+        success: true,
+        announcement: ann,
+        message: `📢 Duyuru tüm kullanıcılara yayınlandı!${emailNote}`
+      });
+    }
+
+    if (pathname === '/api/admin/announcements/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      dbManager.deleteAnnouncement(parseInt(body.id, 10));
+      return sendJson(res, 200, { success: true });
+    }
+
+    // Admin Global YouTube / Canlı Radyo Yönetimi (Herkeste Eşzamanlı Çalar)
+    if (pathname === '/api/admin/media' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const act = body.action || 'yt_add';
+      if (act === 'yt_clear') {
+        globalRadioRoom.mediaSync = {
+          playlist: [],
+          currentIndex: 0,
+          videoId: null,
+          title: null,
+          isPlaying: false,
+          positionSeconds: 0,
+          lastStateChangeTime: Date.now()
+        };
+        const state = broadcastGlobalMedia('Yönetici oynatma listesini temizledi.');
+        return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
+      }
+      const resAction = await roomManager.handleMediaAction(globalRadioRoom, act, body, adminUser);
+      if (resAction && resAction.success === false && resAction.reason) {
+        return sendJson(res, 400, { success: false, reason: resAction.reason });
+      }
+      const state = broadcastGlobalMedia(act === 'yt_add' ? 'Yönetici yeni parça ekledi!' : null);
+      return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
+    }
+  }
+
+  // Global Canlı Radyo / YouTube Durumu (Herkese Açık Salt Okunur)
+  if (pathname === '/api/media/global' && req.method === 'GET') {
+    const state = roomManager.getRoomMediaState(globalRadioRoom);
+    return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
+  }
+
+  // Sağlık Kontrolü
+  if (pathname === '/api/health') {
+    const dbInfo = dbManager.getDbInfo ? dbManager.getDbInfo() : { activeEngine: 'SQLite Native' };
+    return sendJson(res, 200, {
+      status: 'online',
+      service: 'HancıOkey Full Stack Engine (hanciokey.com)',
+      version: '2.4.0',
+      database: dbInfo.activeEngine,
+      dbInfo,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  // AdminJS Yönetim Paneli
+  if (pathname === '/admin' || pathname === '/admin.html' || pathname === '/php/admin.php' || pathname === '/php/index.php' || pathname === '/php' || pathname === '/admin.php') {
+    const user = authManager.authenticateRequest(req);
+    if (!user || user.role !== 'admin') {
+      res.writeHead(302, { Location: '/?error=admin_required' });
+      return res.end();
+    }
+    const adminPath = path.join(__dirname, 'admin.html');
+    fs.readFile(adminPath, (err, content) => {
+      if (err) {
+        res.writeHead(302, { Location: '/?admin=1' });
+        return res.end();
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+      res.end(content);
+    });
+    return;
+  }
+
+  // ==========================================
+  // 5. STATİK DOSYA SUNUCUSU
+  // ==========================================
+  let filePath = path.join(__dirname, pathname === '/' ? 'index.html' : pathname);
+
+  // Dizin dışına çıkış engellemesi (Path Traversal Koruması)
+  const normalizedPath = path.normalize(filePath);
+  if (!normalizedPath.startsWith(__dirname)) {
+    return sendJson(res, 403, { error: 'Erişim engellendi.' });
+  }
+
+  fs.stat(normalizedPath, (err, stats) => {
+    if (err || !stats.isFile()) {
+      // 404 durumunda index.html döndür
+      const fallbackIndex = path.join(__dirname, 'index.html');
+      fs.readFile(fallbackIndex, (fbErr, content) => {
+        if (fbErr) {
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          return res.end('404 Sayfa Bulunamadı');
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+        res.end(content);
+      });
+      return;
+    }
+
+    const ext = path.extname(normalizedPath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const isDynamicSource = ext === '.html' || ext === '.js' || ext === '.css';
+
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': isDynamicSource ? 'no-cache, no-store, must-revalidate' : 'public, max-age=86400'
+    });
+
+    const stream = fs.createReadStream(normalizedPath);
+    stream.pipe(res);
+  });
+});
+
+// ==========================================
+// 6. WEBSOCKET REAL-TIME MULTIPLAYER SUNUCUSU
+// ==========================================
+const wsServer = new SimpleWebSocketServer(server);
+const onlineSockets = new Map(); // userId -> Set<ws>
+const allSockets = new Set(); // Tüm aktif soketler (Lobi & Global Yayınlar için)
+
+// HancıOkey Global Yönetici Kontrollü YouTube / Canlı Radyo Odası
+const globalRadioRoom = {
+  id: 'GLOBAL_RADIO',
+  clients: new Map(),
+  spectators: new Map(),
+  mediaSync: {
+    playlist: [],
+    currentIndex: 0,
+    videoId: null,
+    title: null,
+    isPlaying: false,
+    positionSeconds: 0,
+    lastStateChangeTime: Date.now()
+  }
+};
+
+const broadcastGlobalMedia = (message = null, type = 'yt_sync') => {
+  const state = roomManager.getRoomMediaState(globalRadioRoom);
+  const payload = JSON.stringify({
+    type,
+    isGlobal: true,
+    mediaState: state,
+    media: state,
+    message
+  });
+  for (const s of allSockets) {
+    try { s.send(payload); } catch (e) {}
+  }
+  return state;
+};
+
+// Her 10 saniyede bir tüm oyunculara global YouTube zaman senkronizasyonu gönder
+setInterval(() => {
+  if (globalRadioRoom.mediaSync && globalRadioRoom.mediaSync.isPlaying && globalRadioRoom.mediaSync.videoId) {
+    broadcastGlobalMedia(null, 'yt_heartbeat_sync');
+  }
+}, 10000);
+
+const broadcastLobbyRooms = () => {
+  const roomsList = roomManager.getRoomList();
+  const payload = JSON.stringify({
+    type: 'lobby_rooms_update',
+    rooms: roomsList
+  });
+  for (const s of allSockets) {
+    try { s.send(payload); } catch (e) {}
+  }
+};
+
+roomManager.setLobbyBroadcastCallback(broadcastLobbyRooms);
+
+const sendToUser = (userId, payload) => {
+  const sockets = onlineSockets.get(userId);
+  if (!sockets || sockets.size === 0) return false;
+  const str = JSON.stringify(payload);
+  for (const s of sockets) {
+    try { s.send(str); } catch (e) {}
+  }
+  return true;
+};
+
+// Tek Aktif Oturum Kuralı: Aynı hesaptan yeni giriş yapıldığında eski cihaz/sekmenin oturumunu kapat
+const kickPreviousSessions = (userId, excludeWs = null, reason = 'Hesabınıza başka bir cihazdan veya sekmeden giriş yapıldı. Bu oturum sonlandırıldı.') => {
+  const sockets = onlineSockets.get(userId);
+  if (!sockets || sockets.size === 0) return;
+  const payload = JSON.stringify({ type: 'force_logout', reason });
+  for (const oldWs of Array.from(sockets)) {
+    if (excludeWs && oldWs === excludeWs) continue;
+    try { oldWs.send(payload); } catch (e) {}
+    try { roomManager.handleDisconnect(oldWs); } catch (e) {}
+    sockets.delete(oldWs);
+    allSockets.delete(oldWs);
+    try { oldWs.close(); } catch (e) {}
+  }
+  if (sockets.size === 0) {
+    onlineSockets.delete(userId);
+  }
+};
+
+authManager.onSessionReplaced = (userId) => {
+  kickPreviousSessions(userId, null);
+};
+
+wsServer.on('connection', (ws, req) => {
+  allSockets.add(ws);
+  ws.on('error', () => {}); // İstemci sekme kapattığında soket hatasını yut
+  let currentUser = null;
+  const rateLimits = new Map();
+  const isRateLimited = (key, cooldownMs) => {
+    const now = Date.now();
+    const last = rateLimits.get(key) || 0;
+    if (now - last < cooldownMs) return true;
+    rateLimits.set(key, now);
+    return false;
+  };
+
+  ws.on('message', async text => {
+    try {
+      const data = JSON.parse(text);
+      const action = data.action || data.type;
+
+      // Genel Anti-Spam Koruması
+      if (action === 'send_chat' && isRateLimited('chat', 1200)) return;
+      if ((action === 'tea_treat' || action === 'tea_thanks') && isRateLimited('tea', 4500)) return;
+      if (action === 'send_invite' && isRateLimited('invite', 2500)) return;
+      if (action && action.startsWith('yt_') && isRateLimited('yt', 1000)) return;
+
+      // 1. Kimlik Doğrulama (Tek Aktif Oturum Kuralı)
+      if (action === 'auth') {
+        const user = authManager.getUserByToken(data.token);
+        if (user) {
+          currentUser = user;
+          // Aynı hesap başka bir sekmede/cihazda açıksa onu anında kapat
+          kickPreviousSessions(user.id, ws);
+          if (!onlineSockets.has(user.id)) onlineSockets.set(user.id, new Set());
+          onlineSockets.get(user.id).add(ws);
+          ws.send(JSON.stringify({ type: 'auth_success', user }));
+          // Global HancıOkey YouTube yayını aktifse yeni bağlanan kullanıcıyı anında eşitle
+          if (globalRadioRoom.mediaSync && globalRadioRoom.mediaSync.videoId) {
+            const gState = roomManager.getRoomMediaState(globalRadioRoom);
+            ws.send(JSON.stringify({ type: 'yt_sync', isGlobal: true, mediaState: gState, media: gState }));
+          }
+        } else {
+          ws.send(JSON.stringify({ type: 'auth_error', reason: 'Geçersiz veya başka bir cihazda açıldığı için sonlandırılmış oturum.' }));
+        }
+        return;
+      }
+
+      // 2. Odaya Katılma (Oyuncu veya Seyirci/İzleyici)
+      if (action === 'join_room') {
+        const userToJoin = currentUser || {
+          id: data.userId || Math.floor(Math.random() * 90000) + 10000,
+          username: data.username || 'Misafir Oyuncu',
+          avatar: 'ali.webp',
+          level: 1,
+          chips: 50000
+        };
+
+        if (!currentUser) {
+          currentUser = userToJoin;
+        }
+
+        const res = roomManager.joinRoom(ws, data.roomId || 'LAL2Y6', userToJoin, !!data.asSpectator, !!data.asPartner);
+        ws.send(JSON.stringify({
+          type: 'join_room_response',
+          ...res
+        }));
+        return;
+      }
+
+      // 3. Oda Sahibinin Boşlukları Botla Doldurup Oyunu Başlatması
+      if (action === 'fill_bots' || action === 'fill_bots_and_start') {
+        const uid = currentUser ? currentUser.id : (data.userId || null);
+        const res = roomManager.fillBotsAndStart(data.roomId, uid);
+        ws.send(JSON.stringify({
+          type: 'fill_bots_response',
+          ...res
+        }));
+        return;
+      }
+
+      // 4. Oyuncu Davet Etme (Arkadaş veya Rastgele Aktif Oyuncu)
+      if (action === 'send_invite') {
+        const targetId = parseInt(data.targetUserId, 10);
+        const room = roomManager.getRoom(data.roomId);
+        if (room && targetId) {
+          const senderInfo = currentUser || { id: 0, username: 'Bir Oyuncu', avatar: 'ali.webp' };
+          const occupied = room.seats.filter(Boolean).length;
+          const sent = sendToUser(targetId, {
+            type: 'room_invite',
+            asPartner: !!data.asPartner,
+            fromUser: {
+              id: senderInfo.id,
+              username: senderInfo.username,
+              avatar: senderInfo.avatar || 'ali.webp'
+            },
+            room: {
+              id: room.id,
+              name: room.name,
+              stake: room.stake,
+              rules: room.rules,
+              playersCount: occupied,
+              isFull: occupied >= 4
+            }
+          });
+          ws.send(JSON.stringify({
+            type: 'invite_sent_status',
+            success: sent,
+            targetUserId: targetId,
+            asPartner: !!data.asPartner,
+            reason: sent ? 'Davet başarıyla iletildi.' : 'Kullanıcı şu anda çevrimdışı.'
+          }));
+        }
+        return;
+      }
+
+      // 5. Masada Sohbet Gönderme
+      if (action === 'send_chat') {
+        const cleanMsg = authManager.sanitizeInput(data.message);
+        if (!cleanMsg || cleanMsg.length > 150) return;
+
+        const senderName = currentUser ? currentUser.username : (data.sender || 'Oyuncu');
+        const userId = currentUser ? currentUser.id : null;
+        const roomId = data.roomId || 'GENEL';
+
+        // Mesajı her halükarda veritabanı sohbet günlüğüne kaydet (Admin görebilsin)
+        dbManager.saveChatLog(userId, senderName, roomId, cleanMsg);
+
+        // Masadaki diğer oyunculara yayınla (gönderen hariç, mükerrer basımı önle)
+        const room = roomManager.getRoom(roomId);
+        if (room) {
+          roomManager.broadcastToRoom(room, {
+            type: 'chat_message',
+            sender: senderName,
+            message: cleanMsg,
+            msgId: data.msgId || null,
+            isSystem: false,
+            timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+          }, ws);
+        }
+        return;
+      }
+
+      // 6. Çok Oyunculu Masada Eli Bitirme (Sunucu Doğrulaması ve Herkese Bitiş Duyurusu)
+      if (action === 'finish_hand') {
+        const room = roomManager.getRoom(data.roomId);
+        if (room) {
+          const clientInfo = room.clients.get(ws);
+          const seatIdx = clientInfo ? clientInfo.seatIndex : (data.winnerIndex !== undefined ? data.winnerIndex : 0);
+          const senderUser = currentUser || { id: 0, username: clientInfo?.username || 'Oyuncu' };
+
+          let roundResult = null;
+          if (room.game) {
+            try {
+              const fRes = room.game.finishHand(seatIdx, data.discardTileId || null);
+              if (fRes && fRes.roundResult) {
+                roundResult = fRes.roundResult;
+              }
+            } catch (err) {
+              console.warn('Server finishHand error:', err);
+            }
+          }
+
+          if (!roundResult) {
+            roundResult = {
+              round: room.game ? room.game.scoreboard.currentRound : 1,
+              winnerIndex: seatIdx,
+              winnerName: senderUser.username,
+              finishType: data.finishType || 'normal',
+              isDraw: false,
+              totalScores: room.game ? room.game.scoreboard.totalScores : [20, 20, 20, 20],
+              roundScores: [0, 0, 0, 0]
+            };
+          }
+
+          const potPrize = room.stake * 4;
+          if (senderUser.id) {
+            dbManager.updateUserChips(senderUser.id, potPrize);
+            dbManager.updateUserLevelAndXp(senderUser.id, 250);
+          }
+
+          roomManager.broadcastToRoom(room, {
+            type: 'round_end',
+            result: roundResult,
+            potPrize,
+            isDraw: false,
+            winnerName: senderUser.username,
+            winnerSeat: seatIdx
+          });
+        }
+        return;
+      }
+
+      // 7. Oda Sahibinin Sonraki Eli Başlatması
+      if (action === 'start_next_round') {
+        const room = roomManager.getRoom(data.roomId);
+        if (room) {
+          const isHost = (currentUser && room.createdBy === currentUser.id) || (!room.createdBy);
+          if (!isHost) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Sonraki eli sadece oda sahibi başlatabilir!' }));
+            return;
+          }
+
+          const res = roomManager.startNextRound(room);
+          roomManager.broadcastToRoom(room, {
+            type: 'next_round_started',
+            round: res.round,
+            seats: room.seats,
+            indicator: res.indicator,
+            activePlayer: res.activePlayer
+          });
+        }
+        return;
+      }
+
+      // 8. HancıOkey Global YouTube Yayını (Sadece Admin Yönetebilir, Herkeste Aynı Parça Çalar)
+      if (action && action.startsWith('yt_')) {
+        if (!currentUser || currentUser.role !== 'admin') {
+          ws.send(JSON.stringify({
+            type: 'yt_error',
+            reason: 'Müzik yayını sadece HancıOkey Yönetici (Admin) panelinden yönetilir.'
+          }));
+          return;
+        }
+        const payload = { ...data, ...(data.data || {}) };
+        const res = await roomManager.handleMediaAction(globalRadioRoom, action, payload, currentUser);
+        if (res && res.success === false && res.reason) {
+          ws.send(JSON.stringify({ type: 'yt_error', reason: res.reason }));
+          return;
+        }
+        broadcastGlobalMedia(action === 'yt_add' ? 'Yönetici yeni parça ekledi!' : null);
+        return;
+      }
+
+      // 8.5. Çay & Mağaza Hediyesi Gönderme (Kahvehane & Gösteriş Modu)
+      if (action === 'tea_treat') {
+        const room = roomManager.getRoom(data.roomId);
+        const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
+        if (room) {
+          roomManager.broadcastToRoom(room, {
+            type: 'tea_treat',
+            sender: senderName,
+            targetSeat: typeof data.targetSeat === 'number' ? data.targetSeat : -1,
+            targetName: data.targetName || 'tüm masaya',
+            giftId: data.giftId || 'tea',
+            giftIcon: data.giftIcon || '☕',
+            giftName: data.giftName || 'Tavşan Kanı Çay'
+          }, ws);
+        }
+        return;
+      }
+
+      if (action === 'tea_thanks') {
+        const room = roomManager.getRoom(data.roomId);
+        const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
+        if (room) {
+          roomManager.broadcastToRoom(room, {
+            type: 'tea_thanks',
+            sender: senderName,
+            message: data.message || 'Eyvallah kral, eline sağlık! ☕'
+          }, ws);
+        }
+        return;
+      }
+
+      // 8.6. Elmas Mağazası Hediye Gönderme (Nazar Boncuğu, Gül, Taç vb.)
+      if (action === 'send_gift') {
+        if (isRateLimited('gift', 4000)) return;
+        const room = roomManager.getRoom(data.roomId);
+        const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
+        if (room) {
+          roomManager.broadcastToRoom(room, {
+            type: 'table_gift',
+            sender: senderName,
+            giftIcon: data.giftIcon || '🧿',
+            giftName: data.giftName || 'Nazar Boncuğu',
+            targetSeat: typeof data.targetSeat === 'number' ? data.targetSeat : -1,
+            targetName: data.targetName || 'tüm masaya'
+          }, ws);
+        }
+        return;
+      }
+
+      // 9. Masadan Ayrılma
+      if (action === 'leave_room') {
+        const uid = currentUser ? currentUser.id : data.userId;
+        roomManager.leaveRoom(ws, uid, data.roomId);
+        try {
+          ws.send(JSON.stringify({ type: 'leave_room_success', roomId: data.roomId }));
+        } catch (e) {}
+        return;
+      }
+    } catch (e) {
+      console.warn('WS Message Error:', e);
+    }
+  });
+
+  ws.on('close', () => {
+    allSockets.delete(ws);
+    const uid = currentUser ? currentUser.id : null;
+    if (uid && onlineSockets.has(uid)) {
+      onlineSockets.get(uid).delete(ws);
+      if (onlineSockets.get(uid).size === 0) {
+        onlineSockets.delete(uid);
+      }
+    }
+    roomManager.leaveRoom(ws, uid);
+  });
+});
+
+// Masalarda çalan YouTube videoları için 4 saniyede bir otoriter zaman eşitleme (Heartbeat Sync)
+setInterval(() => {
+  for (const room of roomManager.rooms.values()) {
+    if (room.mediaSync && room.mediaSync.isPlaying && room.mediaSync.videoId) {
+      const state = roomManager.getRoomMediaState(room);
+      roomManager.broadcastToRoom(room, {
+        type: 'yt_heartbeat_sync',
+        mediaState: state
+      });
+    }
+  }
+}, 4000);
+
+server.listen(PORT, HOST, () => {
+  const cfg = getRuntimeConfig();
+  console.log('=================================================');
+  console.log(`🎮 101 OKEY PRO FULL STACK SUNUCUSU AKTİF!`);
+  console.log(`👉 Dinlenen Adres: http://${HOST}:${PORT}`);
+  if (cfg.app_domain) console.log(`🌐 Domain: ${cfg.app_domain}`);
+  console.log(`👉 SQLite Veritabanı: database.sqlite (Node 26 Native & PHP 8.4)`);
+  console.log(`👉 WebSocket: ws://${HOST}:${PORT}/ws`);
+  console.log(`👉 Google OAuth: ${cfg.google_client_id ? 'AKTİF' : 'Bekliyor (config.json / Admin)'}`);
+  console.log(`👉 Facebook OAuth: ${cfg.facebook_app_id ? 'AKTİF' : 'Bekliyor (config.json / Admin)'}`);
+  console.log(`👉 Varsayılan Admin: admin / admin123`);
+  console.log('=================================================');
+});

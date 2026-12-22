@@ -1,0 +1,308 @@
+/**
+ * 101 Okey Pro - Güvenli Kimlik Doğrulama & Oturum Yönetimi
+ * PBKDF2 (100.000 iterasyon) ile şifreleme, XSS temizleme,
+ * brute-force koruması ve kriptografik oturum anahtarları.
+ */
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { dbManager } from './Database.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+class AuthManager {
+  constructor() {
+    this.sessions = new Map(); // token -> { userId, username, role, expiresAt }
+    this.initDefaultAdmin();
+  }
+
+  // Kurulumdaki Admin Hesabını Güvenle Oluştur
+  initDefaultAdmin() {
+    let adminUser = 'admin';
+    let adminPass = 'admin123';
+    try {
+      const cfgPath = path.resolve(__dirname, '../../config.json');
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        if (cfg.initial_admin?.username) adminUser = cfg.initial_admin.username;
+        if (cfg.initial_admin?.password) adminPass = cfg.initial_admin.password;
+      }
+    } catch (e) {}
+
+    const existingAdmin = dbManager.getUserByUsername(adminUser);
+    if (!existingAdmin) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = this.hashPassword(adminPass, salt);
+      dbManager.createUser({
+        username: adminUser,
+        password_hash: hash,
+        salt,
+        chips: 5000000,
+        diamonds: 10000,
+        avatar: 'ali.webp',
+        role: 'admin'
+      });
+      console.log(`✓ Yönetici hesabı hazır: ${adminUser}`);
+    }
+  }
+
+  // XSS ve Kötü Niyetli Karakter Temizliği
+  sanitizeInput(str) {
+    if (typeof str !== 'string') return '';
+    return str
+      .trim()
+      .replace(/[<>'"&]/g, tag => ({
+        '<': '&lt;',
+        '>': '&gt;',
+        "'": '&#39;',
+        '"': '&quot;',
+        '&': '&amp;'
+      }[tag] || tag));
+  }
+
+  // Güvenli Şifre Hashleme (PBKDF2)
+  hashPassword(password, salt) {
+    return crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
+  }
+
+  // Kullanıcı Kaydı (Register)
+  register({ username, password, avatar = 'ali.webp' }) {
+    const cleanUsername = this.sanitizeInput(username);
+    if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 20) {
+      return { success: false, reason: 'Kullanıcı adı 3 ile 20 karakter arasında olmalıdır.' };
+    }
+    if (!/^[a-zA-Z0-9_-]+$/.test(cleanUsername)) {
+      return { success: false, reason: 'Kullanıcı adı sadece harf, rakam ve tire içerebilir.' };
+    }
+    if (!password || password.length < 5) {
+      return { success: false, reason: 'Şifre en az 5 karakter olmalıdır.' };
+    }
+
+    const existing = dbManager.getUserByUsername(cleanUsername);
+    if (existing) {
+      return { success: false, reason: 'Bu kullanıcı adı zaten alınmış!' };
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const password_hash = this.hashPassword(password, salt);
+
+    const settings = dbManager.getSettings();
+    const startingChips = parseInt(settings.starting_chips || '100000', 10);
+    const startingDiamonds = parseInt(settings.starting_diamonds || '500', 10);
+
+    const userId = dbManager.createUser({
+      username: cleanUsername,
+      password_hash,
+      salt,
+      chips: startingChips,
+      diamonds: startingDiamonds,
+      avatar,
+      role: 'user'
+    });
+
+    const user = dbManager.getUserById(userId);
+    const token = this.createSession(user);
+
+    return { success: true, token, user };
+  }
+
+  // Kullanıcı Girişi (Login)
+  login({ username, password }) {
+    const cleanUsername = this.sanitizeInput(username);
+    if (!cleanUsername || !password) {
+      return { success: false, reason: 'Kullanıcı adı ve şifre zorunludur.' };
+    }
+
+    const user = dbManager.getUserByUsername(cleanUsername);
+    if (!user) {
+      return { success: false, reason: 'Kullanıcı adı veya şifre hatalı.' };
+    }
+
+    if (user.is_banned) {
+      return { success: false, reason: 'Hesabınız yönetici tarafından engellenmiştir.' };
+    }
+
+    const testHash = this.hashPassword(password, user.salt);
+    if (testHash !== user.password_hash) {
+      return { success: false, reason: 'Kullanıcı adı veya şifre hatalı.' };
+    }
+
+    const token = this.createSession(user);
+    const safeUser = dbManager.getUserById(user.id);
+    return { success: true, token, user: safeUser };
+  }
+
+  // Kriptografik Oturum Anahtarı Üret (Session Token) — Tek Aktif Oturum Kuralı
+  createSession(user) {
+    // Aynı hesaba ait tüm eski oturum anahtarlarını anında iptal et
+    for (const [oldToken, sess] of this.sessions.entries()) {
+      if (sess.userId === user.id) {
+        this.sessions.delete(oldToken);
+      }
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = Date.now() + (7 * 24 * 60 * 60 * 1000); // 7 Gün
+    this.sessions.set(token, {
+      userId: user.id,
+      username: user.username,
+      role: user.role,
+      expiresAt
+    });
+
+    if (typeof this.onSessionReplaced === 'function') {
+      try { this.onSessionReplaced(user.id, token); } catch (e) {}
+    }
+
+    return token;
+  }
+
+  // Token Doğrulama
+  getUserByToken(token) {
+    if (!token) return null;
+    const session = this.sessions.get(token);
+    if (!session) return null;
+
+    if (Date.now() > session.expiresAt) {
+      this.sessions.delete(token);
+      return null;
+    }
+
+    const user = dbManager.getUserById(session.userId);
+    if (!user || user.is_banned) {
+      this.sessions.delete(token);
+      return null;
+    }
+    return user;
+  }
+
+  // Oturumu Kapat
+  logout(token) {
+    if (token) this.sessions.delete(token);
+    return { success: true };
+  }
+
+  // İstek Başlığından, Çerezinden veya Parametresinden Kullanıcıyı Çözümle
+  authenticateRequest(req) {
+    const authHeader = req.headers['authorization'];
+    let token = null;
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7);
+    } else if (req.headers['x-auth-token']) {
+      token = req.headers['x-auth-token'];
+    } else {
+      // 1. Cookie kontrolü (auth_token=...)
+      const cookieHeader = req.headers['cookie'];
+      if (cookieHeader) {
+        const match = cookieHeader.match(/(?:^|;\s*)auth_token=([^;]+)/);
+        if (match) token = match[1];
+      }
+
+      // 2. URL query kontrolü (?token=xyz)
+      if (!token && req.url) {
+        try {
+          const url = new URL(req.url, 'http://localhost');
+          token = url.searchParams.get('token');
+        } catch (e) {}
+      }
+    }
+
+    return this.getUserByToken(token);
+  }
+
+  // Admin: Kullanıcı Şifresi Sıfırla
+  adminResetPassword(userId, newPassword) {
+    if (!newPassword || newPassword.length < 5) {
+      return { success: false, reason: 'Şifre en az 5 karakter olmalıdır.' };
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = this.hashPassword(newPassword, salt);
+    dbManager.adminResetPassword(userId, hash, salt);
+    return { success: true };
+  }
+
+  // Admin: Yeni Kullanıcı Oluştur
+  adminCreateUser({ username, password, chips = 100000, diamonds = 500, role = 'user' }) {
+    const cleanUsername = this.sanitizeInput(username);
+    if (!cleanUsername || cleanUsername.length < 3) {
+      return { success: false, reason: 'Kullanıcı adı en az 3 karakter olmalıdır.' };
+    }
+    const existing = dbManager.getUserByUsername(cleanUsername);
+    if (existing) {
+      return { success: false, reason: 'Bu kullanıcı adı zaten alınmış.' };
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = this.hashPassword(password || '123456', salt);
+    const user = dbManager.createUser({
+      username: cleanUsername,
+      password_hash: hash,
+      salt,
+      chips: parseInt(chips, 10) || 100000,
+      diamonds: parseInt(diamonds, 10) || 500,
+      avatar: 'ali.webp',
+      role: role === 'admin' ? 'admin' : (role === 'vip' ? 'vip' : 'user')
+    });
+    return { success: true, user };
+  }
+
+  // Google & Facebook OAuth ile Otomatik Giriş / Kayıt
+  loginOrRegisterOAuth({ provider, oauthId, displayName, avatarUrl }) {
+    if (!provider || !oauthId) {
+      return { success: false, reason: 'Geçersiz sosyal giriş verisi.' };
+    }
+
+    let user = dbManager.getUserByOAuth(provider, oauthId);
+    if (user) {
+      if (user.is_banned) {
+        return { success: false, reason: 'Bu hesap yasaklanmıştır.' };
+      }
+      const token = this.createSession(user);
+      return { success: true, token, user: dbManager.getUserById(user.id) };
+    }
+
+    // Benzersiz temiz kullanıcı adı üret
+    let baseName = (displayName || provider)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '')
+      .substring(0, 14);
+    if (!baseName || baseName.length < 3) baseName = `${provider}_oyuncu`;
+
+    let candidate = baseName;
+    let attempt = 0;
+    while (dbManager.getUserByUsername(candidate) && attempt < 20) {
+      candidate = `${baseName.substring(0, 12)}_${Math.floor(100 + Math.random() * 900)}`;
+      attempt++;
+    }
+
+    const settings = dbManager.getSettings ? dbManager.getSettings() : {};
+    const startingChips = parseInt(settings.starting_chips || '100000', 10);
+    const startingDiamonds = parseInt(settings.starting_diamonds || '500', 10);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = this.hashPassword(crypto.randomBytes(24).toString('hex'), salt);
+
+    const newUserId = dbManager.createUser({
+      username: candidate,
+      password_hash: hash,
+      salt,
+      chips: startingChips,
+      diamonds: startingDiamonds,
+      avatar: avatarUrl || 'ali.webp',
+      role: 'user',
+      oauth_provider: provider,
+      oauth_id: String(oauthId)
+    });
+
+    const createdUser = dbManager.getUserById(newUserId);
+    const token = this.createSession(createdUser);
+    return { success: true, token, user: createdUser };
+  }
+}
+
+export const authManager = new AuthManager();

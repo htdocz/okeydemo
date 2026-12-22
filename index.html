@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>HancıOkey — Canlı 101 & Düz Okey</title>
+  <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.3.5">
+</head>
+<body>
+
+  <!-- Mobil Cihaz Yatay Döndürme İpucu Bandı -->
+  <div id="rotate-prompt" class="rotate-prompt rotate-prompt-strong">
+    <div class="rotate-card">
+      <div class="rotate-icon-anim">
+        <svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="5" y="2" width="14" height="20" rx="2.5"/>
+          <path d="M12 18h.01"/>
+        </svg>
+      </div>
+      <div class="rotate-title">Telefonunuzu Yan Çevirin!</div>
+      <div class="rotate-desc">
+        101 Okey ve Düz Okey masası <b>yatay ekran</b> için tasarlanmıştır. Dikey ekranda taşlar sığmayabilir ve rahat oynanmaz. En iyi oyun deneyimi için lütfen cihazınızı yan çevirin.
+      </div>
+      <button class="btn btn-gold btn-lg" id="btn-force-landscape" style="width: 100%; margin-top: 12px;">📱 Yatay Tam Ekrana Geç</button>
+      <button class="btn-link-subtle" id="btn-dismiss-rotate">Yine de dikey devam et</button>
+    </div>
+  </div>
+
+  <!-- ========================================================
+       0. GİRİŞ VE KAYIT ZORUNLU GİRİŞ KAPISI (AUTH GATEWAY VIEW)
+       ======================================================== -->
+  <div id="auth-view" class="view auth-gateway-view">
+    <div class="auth-gateway-container">
+      <div class="auth-gateway-brand">
+        <div class="brand-chip-glow" id="auth-logo-wrap">
+          <img id="auth-site-logo" class="site-custom-logo" src="./public/gfx/hanciokey-logo.png" style="display: block; max-width: 112px; max-height: 112px;" alt="HancıOkey">
+          <span class="logo-chip-icon icon-chip-slot" id="auth-default-logo-icon" style="display: none;"></span>
+        </div>
+        <h1 class="brand-title" id="auth-site-title">HancıOkey</h1>
+        <p class="brand-tagline">hanciokey.com — Canlı Multiplayer 101 Okey & Klasik Düz Okey Platformu</p>
+        <div class="auth-feature-pills">
+          <span>🎲 101 & Düz Okey</span>
+          <span>🏆 Lig & Sıralama</span>
+          <span>🎵 Canlı Masa</span>
+        </div>
+      </div>
+
+      <div class="auth-card-main">
+        <div class="auth-card-tabs">
+          <button class="auth-tab-btn active" id="gate-tab-login-btn">GİRİŞ YAP</button>
+          <button class="auth-tab-btn" id="gate-tab-register-btn">KAYIT OL</button>
+        </div>
+
+        <!-- Giriş Formu -->
+        <div class="gate-pane active" id="gate-login-pane">
+          <div class="auth-error-box" id="gate-login-error" style="display:none;"></div>
+          <form id="gate-form-login">
+            <div class="form-group">
+              <label>Kullanıcı Adı</label>
+              <input type="text" id="gate-login-username" class="form-control" placeholder="Kullanıcı adınız" required autocomplete="username">
+            </div>
+            <div class="form-group">
+              <label>Şifre</label>
+              <input type="password" id="gate-login-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+            </div>
+            <button type="submit" class="btn btn-gold btn-block-auth">
+              <span class="icon-play-slot"></span> OYUNA GİRİŞ YAP
+            </button>
+            <div class="social-auth-divider"><span>veya hızlı giriş yap</span></div>
+            <div class="social-auth-row">
+              <a href="/auth/google" class="btn-social-auth btn-google-auth">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="#EA4335" d="M12 5.04c1.94 0 3.51.68 4.75 1.81l3.48-3.48C18.14 1.38 15.33 0 12 0 7.31 0 3.25 2.69 1.28 6.6l4.06 3.15C6.31 6.95 8.93 5.04 12 5.04z"/><path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44c-.28 1.49-1.12 2.75-2.39 3.6l3.87 3c2.26-2.08 3.57-5.15 3.57-8.81z"/><path fill="#FBBC05" d="M5.34 14.25c-.24-.71-.38-1.47-.38-2.25s.14-1.54.38-2.25L1.28 6.6C.46 8.23 0 10.06 0 12s.46 3.77 1.28 5.4l4.06-3.15z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3c-1.08.72-2.45 1.15-4.08 1.15-3.07 0-5.69-1.91-6.66-4.71L1.28 17.4C3.25 21.31 7.31 24 12 24z"/></svg>
+                <span>Google ile Giriş</span>
+              </a>
+              <a href="/auth/facebook" class="btn-social-auth btn-facebook-auth">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="#FFFFFF" d="M24 12.07C24 5.41 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.04V9.41c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.95.93-1.95 1.89v2.26h3.32l-.53 3.49h-2.8V24C19.62 23.1 24 18.1 24 12.07z"/></svg>
+                <span>Facebook ile Giriş</span>
+              </a>
+            </div>
+          </form>
+        </div>
+
+        <!-- Kayıt Formu -->
+        <div class="gate-pane hidden" id="gate-register-pane" style="display:none;">
+          <div class="auth-error-box" id="gate-reg-error" style="display:none;"></div>
+          <form id="gate-form-register">
+            <div class="form-group">
+              <label>Kullanıcı Adı (3-20 karakter)</label>
+              <input type="text" id="gate-reg-username" class="form-control" placeholder="Örn: usta_oyuncu" required autocomplete="username">
+            </div>
+            <div class="form-group">
+              <label>Şifre (En az 5 karakter)</label>
+              <input type="password" id="gate-reg-password" class="form-control" placeholder="••••••••" required autocomplete="new-password">
+            </div>
+            <div class="form-group">
+              <label>Avatarınızı Seçin</label>
+              <div class="avatar-picker-grid">
+                <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="ali.webp" checked><img src="./public/gfx/ali.webp" alt="Ali"></label>
+                <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="denise.webp"><img src="./public/gfx/denise.webp" alt="Denise"></label>
+                <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="yasmin.webp"><img src="./public/gfx/yasmin.webp" alt="Yasmin"></label>
+                <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="adam.webp"><img src="./public/gfx/adam.webp" alt="Adam"></label>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-success btn-block-auth">
+              <span class="icon-plus-slot"></span> KAYIT OL & 100.000 ÇİP AL
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================
+       1. LOBİ GÖRÜNÜMÜ (MODERN LOBBY)
+       ======================================================== -->
+  <div id="lobby-view" class="view hidden">
+    <header class="lobby-header">
+      <div class="lobby-logo">
+        <img id="lobby-site-logo" class="lobby-custom-logo" src="./public/gfx/hanciokey-logo.png" style="display: inline-block; max-height: 40px;" alt="HancıOkey">
+        <span class="logo-chip-icon" id="logo-icon-slot" style="display: none;"></span>
+        <h1 id="lobby-site-title">HancıOkey</h1>
+      </div>
+
+      <!-- Kullanıcı Profil & Bakiye Kartı -->
+      <div class="lobby-user-bar">
+        <div class="balance-widget chips-widget" id="lobby-chips-wrap" title="Çip Bakiyesi">
+          <span class="icon-chip-slot"></span>
+          <span class="balance-num" id="lobby-chips-count">100.000</span>
+        </div>
+
+        <div class="balance-widget diamonds-widget" id="lobby-diamonds-wrap" title="Elmas Bakiyesi">
+          <span class="icon-diamond-slot"></span>
+          <span class="balance-num" id="lobby-diamonds-count">500</span>
+        </div>
+
+        <div class="gift-widget" id="btn-lobby-gift" title="Ücretsiz Günlük Hediye">
+          <span class="icon-gift-slot"></span>
+          <span class="gift-countdown" id="lobby-gift-timer">Hediye Al</span>
+        </div>
+
+        <div class="user-profile-badge" id="btn-open-profile" title="Profilimi Görüntüle">
+          <div class="user-avatar-mini">
+            <img src="./public/gfx/ali.webp" id="lobby-user-avatar" alt="Avatar">
+          </div>
+          <div class="user-text-info">
+            <span class="user-name" id="lobby-user-name">Giriş Yapılmadı</span>
+            <span class="user-lvl-tag" id="lobby-user-level">Seviye 1</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lobi Üst Butonları (Sade & Rahat Tıklanabilir) -->
+      <div class="lobby-controls">
+        <button class="btn btn-gold" id="btn-open-shop" title="Tam Sayfa Mağaza: Çip Tarifeleri, Elmas Hediyeleri & Temalar">🛒 Mağaza</button>
+        <button class="btn btn-secondary" id="btn-open-auth"><span class="icon-user-slot"></span> Giriş / Kayıt</button>
+        <button class="btn btn-secondary" id="btn-open-admin-modal" style="display: none;" title="Yönetici Paneli"><span class="icon-shield-slot"></span> Admin</button>
+        <button class="btn btn-secondary" id="btn-fullscreen-lobby" title="Tam Ekran"><span class="icon-fs-slot"></span></button>
+      </div>
+    </header>
+
+    <!-- Site İçi Canlı Duyuru Çubuğu -->
+    <div class="site-announcement-bar" id="site-announcement-bar" style="display: none;">
+      <span class="ann-badge">📢 DUYURU</span>
+      <span class="ann-text" id="site-announcement-text"></span>
+      <button class="ann-close" id="btn-close-announcement" title="Kapat">✕</button>
+    </div>
+
+    <main class="lobby-content lobby-layout-grid">
+      <!-- Sol Dikey Haberler & Duyurular Paneli -->
+      <aside class="lobby-news-sidebar" id="lobby-news-sidebar">
+        <div class="news-sidebar-head">
+          <span>📰 Haberler & Duyurular</span>
+        </div>
+        <div class="news-sidebar-list" id="lobby-news-list">
+          <div class="news-empty-state">Henüz yeni bir haber veya duyuru bulunmuyor.</div>
+        </div>
+      </aside>
+
+      <!-- Sağ Ana Lobi İçeriği -->
+      <div class="lobby-main-column">
+        <!-- Hızlı Oyna Hero Banner -->
+        <section class="quick-play-banner">
+          <div class="quick-play-info">
+            <h2>Masa Seç & Anında Başla</h2>
+            <p>Gerçek oyuncular ve zeki botlarla canlı 101 & Düz Okey masalarına katıl.</p>
+          </div>
+          <button class="btn-hero" id="btn-quick-play"><span class="icon-play-slot"></span> HEMEN OYNA</button>
+        </section>
+
+        <!-- Büyük & Dokunmatik Uyumlu Hızlı Erişim Kartları (Mobilde ve Masaüstünde Rahat Tıklama) -->
+        <section class="lobby-quick-bar">
+          <button class="lobby-quick-tile" id="btn-open-quests" title="Günlük Görevler & Ödüller">
+            <span class="qt-icon">🎯</span><span class="qt-label">Görevler</span>
+          </button>
+          <button class="lobby-quick-tile" id="btn-open-leaderboard" title="En Çok Galibiyet Alanlar">
+            <span class="qt-icon">🏆</span><span class="qt-label">Sıralama</span>
+          </button>
+          <button class="lobby-quick-tile" id="btn-open-friends" title="Arkadaş Listesi">
+            <span class="qt-icon">👥</span><span class="qt-label">Arkadaşlarım</span>
+          </button>
+          <button class="lobby-quick-tile" id="btn-copy-invite-link" title="Davet Linki Kopyala (+25.000 Çip)">
+            <span class="qt-icon">🔗</span><span class="qt-label">Davet Linki</span>
+          </button>
+          <button class="lobby-quick-tile" id="btn-open-support" title="Oyun İçi Destek Talebi">
+            <span class="qt-icon">🎫</span><span class="qt-label">Destek</span>
+          </button>
+          <button class="lobby-quick-tile" id="btn-toggle-theme" title="Açık / Koyu Tema Değiştir">
+            <span class="qt-icon">🌙</span><span class="qt-label">Tema</span>
+          </button>
+        </section>
+
+        <!-- Masalar Listesi -->
+        <section>
+          <div class="lobby-section-header">
+            <h3>Canlı Oyun Masaları</h3>
+            <button class="btn btn-success" id="btn-open-create-room"><span class="icon-plus-slot"></span> Özel Masa Kur</button>
+          </div>
+          <div class="rooms-grid" id="rooms-grid" style="margin-top: 15px;"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ========================================================
+       2. MASA GÖRÜNÜMÜ (3D YALLA / MASTER 101 STYLE TABLETOP)
+       ======================================================== -->
+  <div id="table-view" class="view hidden">
+    <!-- Masa Üst Başlık Çubuğu -->
+    <header class="table-top-bar">
+      <!-- Sol: Bakiye & Hediye Paneli -->
+      <div class="table-balance-strip">
+        <div class="balance-pill chips-pill" title="Çip Bakiyesi">
+          <span class="icon-chip-slot"></span>
+          <span id="table-chips-val">2.000.000</span>
+        </div>
+        <div class="balance-pill diamonds-pill" title="Elmas Bakiyesi">
+          <span class="icon-diamond-slot"></span>
+          <span id="table-diamonds-val">96.050</span>
+        </div>
+        <div class="gift-box-pill" id="table-gift-box" title="Günlük Hediye Çip Al">
+          <span class="icon-gift-slot"></span>
+          <span id="table-gift-timer">18:27</span>
+        </div>
+      </div>
+
+      <!-- ORTA: Masa Bilgi Plaketi (#LAL2Y6 | Klasik | Tek | Cezalı | El 1/1) -->
+      <div class="table-info-pill-bar" id="table-info-box">
+        <span class="room-code-tag" id="table-room-code">#LAL2Y6</span>
+        <span class="info-sep">•</span>
+        <span class="table-info-row" id="table-mode-tag">Klasik</span>
+        <span class="info-sep info-sep-101">•</span>
+        <span class="table-info-row" id="table-esli-tag">Tek</span>
+        <span class="info-sep info-sep-101">•</span>
+        <span class="table-info-row" id="table-ceza-tag">Cezalı</span>
+        <span class="info-sep">•</span>
+        <span class="table-info-el" id="table-round-tag">El 1/1</span>
+      </div>
+
+      <!-- Sağ: Sade & Minimalist Masa Kontrol Çubuğu (Diğer Araçlar Menü İçinde) -->
+      <div class="table-actions-strip">
+        <button class="btn btn-top-nav btn-host-start" id="btn-host-fill-bots" style="display: none;" title="Boşlukları botla doldur ve oyunu hemen başlat"><span class="icon-play-slot"></span> BAŞLAT</button>
+        <button class="btn btn-top-nav btn-tea-nav" id="btn-open-tea-menu" title="Çay veya Hediye Ismarla"><span>☕</span> ÇAY</button>
+        <button class="btn btn-top-nav" id="btn-top-chat" title="Masa Sohbeti"><span class="icon-chat-slot"></span> SOHBET</button>
+        <button class="btn btn-top-nav" id="btn-table-menu" title="Mağaza, Müzik, Davet, Görevler, Skor, Destek, Tema"><span class="icon-menu-slot"></span> MENÜ</button>
+        <button class="btn btn-top-nav" id="btn-quick-leave-table" style="background: rgba(229, 57, 53, 0.85); border-color: #ef5350;" title="Masadan Ayrıl ve Lobiye Dön">✕ LOBİ</button>
+      </div>
+    </header>
+
+    <!-- Eşzamanlı YouTube Müzik & Video Oynatıcı Penceresi (Hafif, Gizle/Göster, Katlanabilir) -->
+    <div id="yt-sync-widget" class="yt-sync-widget minimized" style="display: none;">
+      <div class="yt-widget-header" id="yt-widget-header">
+        <div class="yt-header-left">
+          <span class="yt-live-indicator"></span>
+          <span class="yt-title-badge">📻 HancıOkey Radyo</span>
+          <span class="yt-track-name" id="yt-header-track-name">Yayın Bekleniyor</span>
+        </div>
+        <div class="yt-header-controls">
+          <button class="yt-hdr-btn" id="btn-yt-local-mute" title="Sesi Kapat / Aç">🔊</button>
+          <button class="yt-hdr-btn yt-admin-only" id="btn-yt-quick-play" title="Hızlı Oynat / Durdur" style="display:none;">▶</button>
+          <button class="yt-hdr-btn" id="btn-yt-minimize" title="Genişlet / Daralt">⤢</button>
+          <button class="yt-hdr-btn" id="btn-yt-close" title="Pencereyi Gizle">✕</button>
+        </div>
+      </div>
+
+      <div class="yt-widget-body" id="yt-widget-body">
+        <!-- YouTube Video Çerçevesi (Kompakt 160px) -->
+        <div class="yt-video-box">
+          <div id="yt-player-target"></div>
+        </div>
+
+        <!-- Parça ve Zaman Bilgisi -->
+        <div class="yt-meta-row">
+          <div class="yt-playing-info">
+            <span class="yt-song-title" id="yt-current-title">Oynatma listesi boş</span>
+            <div class="yt-time-display">
+              <span id="yt-time-current">00:00</span> / <span id="yt-time-duration">00:00</span>
+              <span class="yt-sync-status-pill" id="yt-sync-pill">🟢 Sunucuyla Senkron</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tıklanabilir İlerleme Barı (Seek Slider) -->
+        <div class="yt-progress-track" id="yt-progress-track">
+          <div class="yt-progress-fill" id="yt-progress-fill" style="width: 0%;"></div>
+        </div>
+
+        <!-- Kontrol Butonları (Yönetici Kontrollü Global Yayın) -->
+        <div class="yt-controls-bar">
+          <button class="yt-ctrl-btn yt-admin-only" id="btn-yt-prev" title="Önceki / Başa Sar" style="display:none;">⏮</button>
+          <button class="yt-ctrl-btn yt-play-btn yt-admin-only" id="btn-yt-toggle-play" title="Oynat / Duraklat" style="display:none;">▶</button>
+          <button class="yt-ctrl-btn yt-admin-only" id="btn-yt-next" title="Sonraki Parça" style="display:none;">⏭</button>
+          <span class="yt-player-readonly-note" style="font-size:11px; color:#94a3b8; font-weight:700;">🛡️ Yönetici Kontrollü Ortak Yayın</span>
+          <button class="yt-ctrl-btn" id="btn-yt-toggle-playlist" title="Çalma Listesini Göster/Gizle">📋 Liste (<span id="yt-queue-count">0</span>)</button>
+        </div>
+
+        <!-- YouTube Linki / URL Ekleme Kutusu (Sadece Admin) -->
+        <form class="yt-add-row yt-admin-only" id="yt-add-form" style="display:none;">
+          <input type="text" id="yt-url-input" class="yt-url-input" placeholder="YouTube linki yapıştır (örn: youtu.be/...)" autocomplete="off">
+          <button type="submit" class="btn btn-gold btn-sm" id="btn-yt-add-submit">Ekle</button>
+        </form>
+
+        <!-- Çalma Listesi Çekmecesi (Playlist Drawer) -->
+        <div class="yt-playlist-panel" id="yt-playlist-panel" style="display: none;">
+          <div class="yt-playlist-head">
+            <span>Sıradaki Parçalar</span>
+            <span class="yt-playlist-counter" id="yt-playlist-counter">0 parça</span>
+          </div>
+          <div class="yt-playlist-list" id="yt-playlist-list">
+            <div class="yt-empty-list">Oynatma listesinde henüz parça yok.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gerçekçi Zümrüt/Teal Çuha Masa (Gold Beveled Rail) -->
+    <main class="table-surface">
+      <div id="animation-layer" class="animation-layer"></div>
+      <div id="toast-banner" class="toast-banner">Yeni El Başladı!</div>
+      <div id="spectator-badge" class="spectator-badge" style="display: none;">👁️ İZLEYİCİ MODU (Sadece İzleme ve Sohbet)</div>
+
+      <!-- 3D Açılış Başarı Başlığı (SERİ 102 / ÇİFT 5) -->
+      <div id="meld-3d-banner" class="meld-3d-banner">SERİ 102</div>
+
+      <!-- 1. Üst Rakip (Nur Kaya - Seat 2) -->
+      <div class="seat seat-top" id="seat-2">
+        <div class="speech-bubble" id="speech-bubble-2">Merhaba!</div>
+        <div class="action-float-badge" id="seat-float-2"></div>
+        <div class="avatar-wrap">
+          <img src="./public/gfx/denise.webp" alt="Nur Kaya">
+          <div class="turn-avatar-glow"></div>
+          <div class="turn-timer-gauge" id="turn-timer-2">50</div>
+        </div>
+        <div class="player-info">
+          <div class="player-name">Nur Kaya</div>
+          <div class="player-lvl">Seviye 2</div>
+          <div class="player-meld-status not-opened" id="meld-status-2">Açmadı</div>
+          <div class="seat-turn-pill" id="seat-turn-2">Sırada</div>
+        </div>
+        <div class="opponent-rack-preview"></div>
+      </div>
+
+      <!-- 2. Sol Rakip (Ebru Uçar - Seat 3) -->
+      <div class="seat seat-left" id="seat-3">
+        <div class="speech-bubble" id="speech-bubble-3">İyi oyunlar!</div>
+        <div class="action-float-badge" id="seat-float-3"></div>
+        <div class="avatar-wrap">
+          <img src="./public/gfx/yasmin.webp" alt="Ebru Uçar">
+          <div class="turn-avatar-glow"></div>
+          <div class="turn-timer-gauge" id="turn-timer-3">50</div>
+        </div>
+        <div class="player-info">
+          <div class="player-name">Ebru Uçar</div>
+          <div class="player-lvl">Seviye 2</div>
+          <div class="player-meld-status not-opened" id="meld-status-3">ÇİFT 5</div>
+          <div class="seat-turn-pill" id="seat-turn-3">Sırada</div>
+        </div>
+        <div class="opponent-rack-preview"></div>
+      </div>
+
+      <!-- 3. Sağ Rakip (Doğan Yıldız - Seat 1) -->
+      <div class="seat seat-right" id="seat-1">
+        <div class="speech-bubble" id="speech-bubble-1">Hadi başlayalım!</div>
+        <div class="action-float-badge" id="seat-float-1"></div>
+        <div class="avatar-wrap">
+          <img src="./public/gfx/adam.webp" alt="Doğan Yıldız">
+          <div class="turn-avatar-glow"></div>
+          <div class="turn-timer-gauge" id="turn-timer-1">50</div>
+        </div>
+        <div class="player-info">
+          <div class="player-name">Doğan Yıldız</div>
+          <div class="player-lvl">Seviye 2</div>
+          <div class="player-meld-status not-opened" id="meld-status-1">SERİ 102</div>
+          <div class="seat-turn-pill" id="seat-turn-1">Sırada</div>
+        </div>
+        <div class="opponent-rack-preview"></div>
+      </div>
+
+      <!-- 4 Köşe Sağa Taş Atma Tepsileri (Gerçek Masadaki Gibi Her Oyuncunun Sağ Tarafında) -->
+      <!-- 1. Nur'un Sağı (Üst-Sol Köşe: Ebru'nun Üstü) -->
+      <div class="discard-tray corner-tray tray-top-left" id="discard-tray-2" title="Nur sağ tarafına atar">
+        <div class="discard-slot" id="discard-slot-2"></div>
+        <div class="discard-tray-label">Nur'un Sağı</div>
+      </div>
+
+      <!-- 2. Ebru'nun Sağı (Alt-Sol Köşe: Sizin Solunuz - Buradan taş çekebilirsiniz) -->
+      <div class="discard-tray corner-tray tray-bottom-left" id="discard-tray-3" title="Ebru'nun attığı taş (Soldan çekebilirsiniz)">
+        <div class="discard-slot" id="discard-slot-3"></div>
+        <div class="discard-tray-label">Ebru'nun Sağı (Solunuz)</div>
+      </div>
+
+      <!-- 3. Sizin Sağınız (Alt-Sağ Köşe: Buraya taş atarsınız - Doğan buradan çekebilir) -->
+      <div class="discard-tray corner-tray tray-bottom-right" id="discard-tray-0" title="Sizin attığınız taş (Sağ tarafınıza)">
+        <div class="discard-slot" id="discard-slot-0"></div>
+        <div class="discard-tray-label">Sizin Sağınız</div>
+      </div>
+
+      <!-- 4. Doğan'ın Sağı (Üst-Sağ Köşe: Doğan buraya atar - Nur buradan çekebilir) -->
+      <div class="discard-tray corner-tray tray-top-right" id="discard-tray-1" title="Doğan sağ tarafına atar">
+        <div class="discard-slot" id="discard-slot-1"></div>
+        <div class="discard-tray-label">Doğan'ın Sağı</div>
+      </div>
+
+      <!-- Masanın Ortası (Herkesin Önündeki Açılmış Seriler, Deste ve Gösterge) -->
+      <section class="center-board">
+        <!-- Masa Sıra Çubuğu (Turn Compass Bar) -->
+        <div class="turn-bar" id="turn-bar">
+          <div class="turn-slot dir-left" id="turn-dir-3" title="Sol Rakip">
+            <span class="dir-icon">◀</span>
+            <span class="dir-name">Ebru</span>
+          </div>
+
+          <div class="turn-slot dir-top" id="turn-dir-2" title="Üst Rakip">
+            <span class="dir-icon">▲</span>
+            <span class="dir-name">Nur</span>
+          </div>
+
+          <div class="turn-center-pill" id="turn-center-pill">
+            <span class="turn-pulse-indicator"></span>
+            <div class="turn-texts">
+              <span class="turn-title" id="turn-title">SIRA SİZDE</span>
+              <span class="turn-subtitle" id="turn-subtitle">Desteden veya soldan taş çekin</span>
+            </div>
+          </div>
+
+          <div class="turn-slot dir-right" id="turn-dir-1" title="Sağ Rakip">
+            <span class="dir-name">Doğan</span>
+            <span class="dir-icon">▶</span>
+          </div>
+
+          <div class="turn-slot dir-bottom" id="turn-dir-0" title="Siz">
+            <span class="dir-name">Siz</span>
+            <span class="dir-icon">▼</span>
+          </div>
+        </div>
+
+        <!-- 4 Oyuncunun Önüne Açılan Kişisel Per Alanları & Masa Ortası Deste -->
+        <div class="table-melds-container" id="table-melds-container">
+          <div class="player-melds-zone zone-top" id="player-melds-zone-2">
+            <div class="zone-header"><span class="zone-badge">Nur</span></div>
+            <div class="zone-melds" id="zone-melds-2"></div>
+          </div>
+
+          <div class="player-melds-zone zone-left" id="player-melds-zone-3">
+            <div class="zone-header"><span class="zone-badge">Ebru</span></div>
+            <div class="zone-melds" id="zone-melds-3"></div>
+          </div>
+
+          <!-- Merkez: Masa Ortası Deste, Gösterge, Okey ve Açma Barajı -->
+          <div class="deck-and-indicator" id="table-deck-center">
+            <div class="draw-pile-wrap" id="draw-pile" title="Desteden Taş Çek">
+              <div class="tile-back"></div>
+              <div class="draw-count" id="deck-count">48 Taş</div>
+            </div>
+            <div class="indicator-wrap">
+              <div id="indicator-tile-slot"></div>
+              <div class="indicator-label">Gösterge</div>
+            </div>
+            <div class="okey-preview-wrap" id="okey-preview-wrap" title="Bu Elin Okey Taşı">
+              <div id="okey-tile-slot"></div>
+              <div class="indicator-label okey-label">Okey</div>
+            </div>
+            <div class="threshold-wrap btn-101-only" id="table-threshold-wrap" title="El Açmak İçin Gereken Puan / Çift Barajı">
+              <div class="threshold-box">
+                <span class="threshold-score" id="table-threshold-score">101</span>
+                <span class="threshold-pairs" id="table-threshold-pairs">5 Çift</span>
+              </div>
+              <div class="indicator-label threshold-label">Açma</div>
+            </div>
+          </div>
+
+          <div class="player-melds-zone zone-right" id="player-melds-zone-1">
+            <div class="zone-header"><span class="zone-badge">Doğan</span></div>
+            <div class="zone-melds" id="zone-melds-1"></div>
+          </div>
+
+          <div class="player-melds-zone zone-bottom" id="player-melds-zone-0">
+            <div class="zone-header"><span class="zone-badge">Sizin Önünüz</span></div>
+            <div class="zone-melds" id="zone-melds-0"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Oto Çek & Oto Oyna Anahtarları -->
+      <div class="auto-play-toggles" id="auto-play-toggles">
+        <label class="auto-toggle-pill" title="Sıra size gelince desteden otomatik taş çeker">
+          <input type="checkbox" id="toggle-auto-draw">
+          <span class="auto-toggle-dot"></span>
+          <span>Oto Çek</span>
+        </label>
+        <label class="auto-toggle-pill" title="Sıra size gelince yapay zeka sizin yerinize oynar">
+          <input type="checkbox" id="toggle-auto-play">
+          <span class="auto-toggle-dot"></span>
+          <span>Oto Oyna</span>
+        </label>
+      </div>
+
+      <!-- Çay Ismarla (Kahvehane Modu) Menüsü & Gelen Çay Bildirimi -->
+      <div class="tea-popover" id="tea-treat-popover" style="display: none;">
+        <div class="tea-popover-head">
+          <span>☕ Çay Ismarla</span>
+          <button class="tea-close-btn" id="btn-close-tea-popover">✕</button>
+        </div>
+        <div class="tea-popover-list" id="tea-popover-list"></div>
+        <button class="btn btn-gold btn-sm tea-all-btn" id="btn-tea-all">☕ Tüm Masaya Çay Ismarla!</button>
+      </div>
+
+      <div class="tea-incoming-banner" id="tea-incoming-banner" style="display: none;">
+        <span class="tea-steam-icon">☕</span>
+        <span class="tea-incoming-text" id="tea-incoming-text">Birisi size çay ısmarladı!</span>
+        <button class="btn btn-gold btn-sm" id="btn-tea-eyvallah">Eyvallah! ☕</button>
+      </div>
+
+      <!-- Oyuncunun Canlı El Puanı & Kalan Taş Sayaçları (101 Okey Per, Çift & Kalan Puan) -->
+      <div class="hand-summary-badges" id="hand-summary-badges">
+        <div class="hand-badge-item hand-meld-pill" id="hand-meld-badge" title="Geçerli Perlerin Puan Toplamı (Açma Barajı: 101)">
+          <span class="badge-label">PERLER:</span>
+          <span class="badge-val" id="hand-meld-score">0 / 101</span>
+        </div>
+        <div class="hand-badge-item hand-pair-pill" id="hand-pair-badge" title="Eldeki Çift Sayısı (Açma Barajı: 5 Çift)">
+          <span class="badge-label">ÇİFT:</span>
+          <span class="badge-val" id="hand-pair-score">0 / 5</span>
+        </div>
+        <div class="hand-badge-item hand-select-pill" id="hand-select-badge" style="display: none;" title="Seçilen Taşların Puanı">
+          <span class="badge-label">SEÇİLİ:</span>
+          <span class="badge-val" id="hand-select-score">0</span>
+        </div>
+        <div class="hand-badge-item hand-penalty-pill" id="hand-penalty-badge" style="display: none;" title="Açtıktan Sonra Elde Kalan Ceza Puanı">
+          <span class="badge-label">KALAN CEZA:</span>
+          <span class="badge-val" id="hand-penalty-score">0</span>
+        </div>
+        <div class="hand-badge-item hand-count-pill" id="hand-count-badge">
+          <span id="hand-count-val">21 TAŞ</span>
+        </div>
+      </div>
+
+      <!-- Oyuncunun Istakası & Butonları (ALTA SABİTLENMİŞ - SEAT 0) -->
+      <footer class="player-station-bottom" id="seat-0">
+        <!-- Oyuncu Profil Rozeti & Dağıtıcı İbaresi -->
+        <div class="player-identity-strip">
+          <div class="speech-bubble speech-bubble-bottom" id="speech-bubble-0"></div>
+          <div class="player-avatar-small">
+            <img src="./public/gfx/ali.webp" id="table-user-avatar" alt="Siz">
+            <span class="dealer-badge" id="table-dealer-badge" title="Dağıtıcı">D</span>
+          </div>
+          <div class="player-meta">
+            <span class="player-user-name" id="table-user-name">L51VS96JCI</span>
+            <span class="player-user-lvl" id="table-user-lvl">Seviye 1</span>
+          </div>
+        </div>
+
+        <div class="player-turn-banner" id="player-turn-banner">
+          <span class="turn-dot"></span>
+          <span id="player-turn-hint">SIRA SİZDE! Desteden veya soldan taş çekin</span>
+        </div>
+
+        <!-- 3D Ahşap Istaka (Metal Vidalar & Yan Butonlar) -->
+        <div class="rack-container">
+          <!-- Sol Aksiyon Butonları (Seri Diz / Çift Diz / Geri Al) -->
+          <div class="rack-left-controls">
+            <button class="btn btn-rack-action" id="btn-sort-series" title="Eldeki taşları renge ve sıraya göre per per dizer">Seri Diz</button>
+            <button class="btn btn-rack-action" id="btn-sort-doubles" title="Eldeki çiftleri yan yana dizer">Çift Diz</button>
+            <button class="btn btn-rack-action" id="btn-revert-melds" title="Açtığınız taşları geri toplayın">Geri Al</button>
+          </div>
+
+          <!-- Gerçekçi Ahşap Istaka Yuvaları -->
+          <div class="rack">
+            <div class="rack-screw rack-screw-left"></div>
+            <div class="rack-screw rack-screw-right"></div>
+            <div class="rack-row" id="rack-row-1"></div>
+            <div class="rack-row" id="rack-row-2"></div>
+          </div>
+
+          <!-- Sağ: Hızlı Taş Atma Peron Yuvası -->
+          <div class="rack-right-discard" id="rack-discard-perch" title="Taşı buraya sürükleyerek veya tıklayarak sağa atın">
+            <div class="discard-perch-slot" id="discard-perch-slot">
+              <span class="perch-label">At</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Alt Aksiyon Çubuğu (Düz Okey & 101 Okey) -->
+        <div class="action-bar">
+          <button class="btn btn-gold btn-duz-only" id="btn-finish-duz" style="display: none;" title="14 taşınızı perleyip 15. taşı atarak oyunu bitirin"><span class="icon-trophy-slot"></span> <span class="btn-text-full">🏆 ELİ BİTİR</span><span class="btn-text-mobile">BİTİR</span></button>
+          <button class="btn btn-secondary btn-duz-only" id="btn-claim-gosterge" style="display: none;" title="Başlangıçta elinizdeki gösterge taşını gösterin"><span class="icon-star-slot"></span> <span class="btn-text-full">⭐ Gösterge Yap</span><span class="btn-text-mobile">Gösterge</span></button>
+          <button class="btn btn-success btn-101-only" id="btn-open-series" disabled><span class="icon-play-slot"></span> <span class="btn-text-full">El Aç (Seri)</span><span class="btn-text-mobile">Seri Aç</span></button>
+          <button class="btn btn-success btn-101-only" id="btn-open-doubles" disabled><span class="icon-sortdouble-slot"></span> <span class="btn-text-full">El Aç (Çift)</span><span class="btn-text-mobile">Çift Aç</span></button>
+          <button class="btn btn-101-only" id="btn-lay-off" disabled><span class="icon-plus-slot"></span> <span class="btn-text-full">Taş İşle</span><span class="btn-text-mobile">İşle</span></button>
+          <button class="btn btn-auto-layoff btn-101-only" id="btn-auto-layoff" disabled title="El açtıktan sonra işlenecek tüm taşları tek tıkla masaya işler"><span>⚡</span> <span class="btn-text-full">Oto İşle</span><span class="btn-text-mobile">Oto İşle</span></button>
+          <button class="btn btn-101-only" id="btn-steal-okey" disabled><span class="icon-star-slot"></span> <span class="btn-text-full">Okeyi Al</span><span class="btn-text-mobile">Okey Al</span></button>
+          <button class="btn btn-gold btn-101-only" id="btn-return-side-tile" style="display: none;" title="Yandan aldığınız taşı cezasız geri koyup desteden çekin"><span>↩️</span> <span class="btn-text-full">Yandan Geri Ver</span><span class="btn-text-mobile">Geri Ver</span></button>
+          <button class="btn btn-danger" id="btn-discard" disabled><span class="icon-discard-slot"></span> <span class="btn-text-full">Sağa Taş At</span><span class="btn-text-mobile">Taş At</span></button>
+        </div>
+      </footer>
+
+      <!-- Canlı Masa Hızlı Sohbet Butonları (Köşeye Sabitlenmiş - Istakayı Asla Örtmez) -->
+      <div class="table-chat-trigger" id="table-chat-trigger">
+        <button class="btn btn-secondary btn-chat-toggle" id="btn-toggle-chat" title="Sohbet ve Hızlı Mesajlar">
+          <span class="icon-chat-slot"></span>
+          <span class="chat-btn-label">Sohbet</span>
+        </button>
+        <div class="quick-phrases-popup" id="quick-phrases-popup">
+          <button class="quick-phrase-btn">İyi oyunlar!</button>
+          <button class="quick-phrase-btn">Hadi seri oyna</button>
+          <button class="quick-phrase-btn">Okey bende :)</button>
+          <button class="quick-phrase-btn">Tebrikler!</button>
+        </div>
+      </div>
+
+      <!-- Açılır Sohbet Çekmecesi -->
+      <div class="chat-drawer" id="chat-drawer">
+        <div class="chat-drawer-header">
+          <h4>Masa Sohbeti</h4>
+          <button class="modal-close" id="btn-close-chat"></button>
+        </div>
+        <div class="chat-drawer-quick-bar">
+          <button class="quick-phrase-btn">İyi oyunlar!</button>
+          <button class="quick-phrase-btn">Hadi seri oyna</button>
+          <button class="quick-phrase-btn">Okey bende :)</button>
+          <button class="quick-phrase-btn">Tebrikler!</button>
+        </div>
+        <div class="chat-messages" id="chat-messages">
+          <div class="chat-msg system">Masaya hoş geldiniz! İyi oyunlar.</div>
+        </div>
+        <form class="chat-input-bar" id="chat-form">
+          <input type="text" id="chat-input" placeholder="Mesajınızı yazın..." maxlength="150" autocomplete="off">
+          <button type="submit" class="btn btn-success btn-sm">Gönder</button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <!-- ========================================================
+       MODALLAR (KULLANICI, YÖNETİM, SKOR, AYARLAR)
+       ======================================================== -->
+
+  <!-- 1. Giriş & Kayıt Modalı -->
+  <div class="modal-overlay" id="modal-auth">
+    <div class="modal-card modal-auth-card">
+      <div class="modal-header">
+        <div class="auth-tabs">
+          <button class="auth-tab-btn active" id="tab-login-btn">Giriş Yap</button>
+          <button class="auth-tab-btn" id="tab-register-btn">Kayıt Ol</button>
+        </div>
+        <button class="modal-close" id="btn-close-auth"></button>
+      </div>
+
+      <div class="auth-tab-content active" id="auth-login-pane" style="display: block;">
+        <div class="auth-error-box" id="login-error-msg" style="display:none; color: #ff5252; background: rgba(255, 82, 82, 0.1); padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 12px; font-weight: 700; border: 1px solid rgba(255, 82, 82, 0.3);"></div>
+        <form id="form-login">
+          <div class="form-group">
+            <label>Kullanıcı Adı</label>
+            <input type="text" id="login-username" class="form-control" placeholder="Kullanıcı adınız" required>
+          </div>
+          <div class="form-group">
+            <label>Şifre</label>
+            <input type="password" id="login-password" class="form-control" placeholder="••••••" required>
+          </div>
+          <button type="submit" class="btn btn-success" style="width: 100%; padding: 10px; margin-top: 10px;">GİRİŞ YAP</button>
+        </form>
+        <div class="social-auth-divider"><span>veya hızlı giriş yap</span></div>
+        <div class="social-auth-row">
+          <a href="/auth/google" class="btn-social-auth btn-google-auth">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#EA4335" d="M12 5.04c1.94 0 3.51.68 4.75 1.81l3.48-3.48C18.14 1.38 15.33 0 12 0 7.31 0 3.25 2.69 1.28 6.6l4.06 3.15C6.31 6.95 8.93 5.04 12 5.04z"/><path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44c-.28 1.49-1.12 2.75-2.39 3.6l3.87 3c2.26-2.08 3.57-5.15 3.57-8.81z"/><path fill="#FBBC05" d="M5.34 14.25c-.24-.71-.38-1.47-.38-2.25s.14-1.54.38-2.25L1.28 6.6C.46 8.23 0 10.06 0 12s.46 3.77 1.28 5.4l4.06-3.15z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.95-2.91l-3.87-3c-1.08.72-2.45 1.15-4.08 1.15-3.07 0-5.69-1.91-6.66-4.71L1.28 17.4C3.25 21.31 7.31 24 12 24z"/></svg>
+            <span>Google</span>
+          </a>
+          <a href="/auth/facebook" class="btn-social-auth btn-facebook-auth">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#FFFFFF" d="M24 12.07C24 5.41 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.04V9.41c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.95.93-1.95 1.89v2.26h3.32l-.53 3.49h-2.8V24C19.62 23.1 24 18.1 24 12.07z"/></svg>
+            <span>Facebook</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="auth-tab-content hidden" id="auth-register-pane" style="display: none;">
+        <div class="auth-error-box" id="reg-error-msg" style="display:none; color: #ff5252; background: rgba(255, 82, 82, 0.1); padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 12px; font-weight: 700; border: 1px solid rgba(255, 82, 82, 0.3);"></div>
+        <form id="form-register">
+          <div class="form-group">
+            <label>Kullanıcı Adı (3-20 karakter)</label>
+            <input type="text" id="reg-username" class="form-control" placeholder="Örn: usta_oyuncu" required>
+          </div>
+          <div class="form-group">
+            <label>Şifre (En az 5 karakter)</label>
+            <input type="password" id="reg-password" class="form-control" placeholder="••••••••" required>
+          </div>
+          <div class="form-group">
+            <label>Avatar Seçin</label>
+            <div class="avatar-picker-grid">
+              <label class="avatar-choice"><input type="radio" name="reg-avatar" value="ali.webp" checked><img src="./public/gfx/ali.webp" alt="Ali"></label>
+              <label class="avatar-choice"><input type="radio" name="reg-avatar" value="denise.webp"><img src="./public/gfx/denise.webp" alt="Denise"></label>
+              <label class="avatar-choice"><input type="radio" name="reg-avatar" value="yasmin.webp"><img src="./public/gfx/yasmin.webp" alt="Yasmin"></label>
+              <label class="avatar-choice"><input type="radio" name="reg-avatar" value="adam.webp"><img src="./public/gfx/adam.webp" alt="Adam"></label>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success" style="width: 100%; padding: 10px; margin-top: 10px;">KAYIT OL & 100.000 ÇİP AL</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Profil Detay Modalı -->
+  <div class="modal-overlay" id="modal-profile">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Oyuncu Profili</h2>
+        <button class="modal-close" id="btn-close-profile"></button>
+      </div>
+      <div class="profile-details-card">
+        <div class="profile-avatar-large">
+          <img src="./public/gfx/ali.webp" id="prof-avatar-img" alt="Avatar">
+        </div>
+        <div class="profile-info-block">
+          <h3 id="prof-username-title">Oyuncu</h3>
+          <span class="role-badge" id="prof-role-badge">Oyuncu</span>
+          <div class="xp-bar-wrap">
+            <div class="xp-bar-fill" id="prof-xp-fill" style="width: 35%;"></div>
+            <span class="xp-text" id="prof-xp-text">350 / 1000 XP</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Profil Fotoğrafı (PP) Yükleme & Hazır Avatar Seçimi -->
+      <div class="profile-pp-upload-card">
+        <input type="file" id="input-pp-upload" accept="image/*" style="display: none;">
+        <button class="btn btn-secondary btn-upload-pp" id="btn-trigger-pp">
+          <span class="icon-camera-slot"></span> Fotoğraf Yükle (PP Değiştir)
+        </button>
+        <span class="pp-upload-desc">Kendi resminizi yükleyin veya aşağıdan hazır avatar seçin:</span>
+        <div class="prof-quick-avatars" id="prof-quick-avatars">
+          <button type="button" class="quick-av-btn" data-avatar="ali.webp"><img src="./public/gfx/ali.webp" alt="Ali"></button>
+          <button type="button" class="quick-av-btn" data-avatar="denise.webp"><img src="./public/gfx/denise.webp" alt="Denise"></button>
+          <button type="button" class="quick-av-btn" data-avatar="yasmin.webp"><img src="./public/gfx/yasmin.webp" alt="Yasmin"></button>
+          <button type="button" class="quick-av-btn" data-avatar="adam.webp"><img src="./public/gfx/adam.webp" alt="Adam"></button>
+        </div>
+        <button type="button" class="btn btn-gold btn-sm" id="btn-bankruptcy-rescue" style="display: none; margin-top: 8px;">🪙 Ücretsiz İflas Desteği Al (+25.000 Çip)</button>
+      </div>
+
+      <div class="profile-stats-grid">
+        <div class="profile-stat-box">
+          <span class="pstat-val" id="prof-chips-val">100.000</span>
+          <span class="pstat-lbl">Çip Bakiyesi</span>
+        </div>
+        <div class="profile-stat-box">
+          <span class="pstat-val" id="prof-diamonds-val">500</span>
+          <span class="pstat-lbl">Elmas</span>
+        </div>
+        <div class="profile-stat-box">
+          <span class="pstat-val" id="prof-level-val">1</span>
+          <span class="pstat-lbl">Seviye</span>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-top: 12px;">
+        <label style="font-size: 11px; color: #94a3b8;">E-posta Adresi (Duyurular & Hesap Kurtarma)</label>
+        <div style="display: flex; gap: 6px;">
+          <input type="email" id="prof-email-input" class="form-control" placeholder="ornek@mail.com">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-save-prof-email">Kaydet</button>
+        </div>
+      </div>
+
+      <div style="margin-top: 18px; display: flex; justify-content: space-between;">
+        <button class="btn btn-secondary" id="btn-logout-user">Çıkış Yap</button>
+        <button class="btn btn-success" id="btn-close-profile-ok">Tamam</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Masa İçi Menü Çekmecesi -->
+  <div class="modal-overlay" id="modal-table-menu">
+    <div class="modal-card modal-menu-card">
+      <div class="modal-header">
+        <h2>Masa Menüsü</h2>
+        <button class="modal-close" id="btn-close-table-menu"></button>
+      </div>
+      <div class="menu-action-list">
+        <button class="menu-btn" id="btn-table-shop"><span>🛒</span> Mağaza (Çip & Elmas)</button>
+        <button class="menu-btn" id="btn-table-invite"><span class="icon-plus-slot"></span> Oyuncu / Link Davet Et</button>
+        <button class="menu-btn" id="btn-toggle-yt-player"><span>📺</span> Ortak Müzik / YouTube</button>
+        <button class="menu-btn" id="btn-menu-scoreboard"><span class="icon-stats-slot"></span> Skor Tablosu</button>
+        <button class="menu-btn" id="btn-menu-rewards"><span class="icon-trophy-slot"></span> 7 Günlük Ödüller</button>
+        <button class="menu-btn" id="btn-menu-quests"><span>🎯</span> Günlük Görevler</button>
+        <button class="menu-btn" id="btn-menu-leaderboard"><span>🏆</span> Galibiyet Sıralaması</button>
+        <button class="menu-btn" id="btn-menu-support"><span>🎫</span> Destek Talebi</button>
+        <button class="menu-btn" id="btn-menu-theme"><span>🌙</span> Açık / Koyu Tema</button>
+        <button class="menu-btn" id="btn-menu-sound"><span class="icon-sound-slot"></span> Sesleri Aç / Kapat</button>
+        <button class="menu-btn" id="btn-menu-fullscreen"><span class="icon-fs-slot"></span> Tam Ekran</button>
+        <button class="menu-btn" id="btn-menu-rules"><span class="icon-target-slot"></span> Oyun Kuralları</button>
+        <button class="menu-btn" id="link-admin-panel" style="display: none;"><span class="icon-shield-slot"></span> Yönetim Paneli (Admin)</button>
+        <button class="menu-btn danger" id="btn-menu-leave"><span class="icon-back-slot"></span> Masadan Ayrıl</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Çetele Modalı (Scoreboard) -->
+  <div class="modal-overlay" id="modal-scoreboard">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>101 Okey Çetele (Puan Durumu)</h2>
+        <button class="modal-close" id="btn-close-scoreboard"></button>
+      </div>
+      <p id="round-end-winner-text" style="color: #f0c365; font-weight: 700; margin-bottom: 12px;"></p>
+      <table class="scoreboard-table">
+        <thead>
+          <tr>
+            <th>El</th>
+            <th id="th-seat-0">Siz</th>
+            <th id="th-seat-1">Oyuncu 2</th>
+            <th id="th-seat-2">Oyuncu 3</th>
+            <th id="th-seat-3">Oyuncu 4</th>
+            <th>Bitiş / Ceza</th>
+          </tr>
+        </thead>
+        <tbody id="scoreboard-table-body"></tbody>
+      </table>
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
+        <button class="btn btn-secondary" id="btn-modal-leave-lobby">Lobiye Dön</button>
+        <button class="btn btn-success" id="btn-next-round">Devam Et (Sonraki El)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Yeni Masa Kur Modalı -->
+  <div class="modal-overlay" id="modal-create-room">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Yeni Masa Kur</h2>
+        <button class="modal-close" id="btn-close-create-room"></button>
+      </div>
+      <div class="form-group">
+        <label>Masa Adı</label>
+        <input type="text" id="create-room-name" class="form-control" value="Dostlar Masası">
+      </div>
+      <div class="form-group">
+        <label>Oyun Türü</label>
+        <select id="create-room-game-type" class="form-control">
+          <option value="101" selected>101 Okey (21/22 Taş - Seri/Çift Açmalı)</option>
+          <option value="duz">Düz Okey (14/15 Taş - Klasik Elden Bitiş)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Rakip Modu</label>
+        <select id="create-room-opponent-type" class="form-control">
+          <option value="bots" selected>Yapay Zeka (Zeki Botlar)</option>
+          <option value="humans">Gerçek Oyuncular (Canlı Çok Oyunculu)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Masa Bahsi (Çip)</label>
+        <select id="create-room-stake" class="form-control">
+          <option value="5000">5,000 Çip (Acemi)</option>
+          <option value="25000" selected>25,000 Çip (Standart)</option>
+          <option value="100000">100,000 Çip (Usta)</option>
+          <option value="500000">500,000 Çip (VIP)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>El Sayısı</label>
+        <select id="create-room-rounds" class="form-control">
+          <option value="3">3 El (Hızlı)</option>
+          <option value="5" selected>5 El (Standart)</option>
+          <option value="7">7 El (Usta)</option>
+          <option value="11">11 El (Turnuva)</option>
+        </select>
+      </div>
+      <div id="create-room-101-options">
+        <div class="setting-row">
+          <div class="setting-label"><h4>Katlamalı Oyun</h4></div>
+          <label class="switch"><input type="checkbox" id="create-room-katlamali" checked><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label"><h4>Cezalı Oyun</h4></div>
+          <label class="switch"><input type="checkbox" id="create-room-penalties" checked><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label"><h4>Eşli (Ortaklı)</h4></div>
+          <label class="switch"><input type="checkbox" id="create-room-esli"><span class="slider"></span></label>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+        <button class="btn btn-secondary" id="btn-cancel-create-room">İptal</button>
+        <button class="btn btn-success" id="btn-submit-create-room">Masayı Başlat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. In-App Yönetim Paneli Modalı (PHP Olmadan Çalışan Native Admin Dashboard) -->
+  <div class="modal-overlay" id="modal-admin">
+    <div class="modal-card modal-admin-card" style="width: 820px; max-width: 95%;">
+      <div class="modal-header">
+        <h2><span class="icon-shield-slot"></span> 101 Okey Pro Yönetim Paneli</h2>
+        <button class="modal-close" id="btn-close-admin-dash"></button>
+      </div>
+
+      <!-- Üst Özet İstatistik Kartları -->
+      <div class="admin-stats-row">
+        <div class="astat-card">
+          <span class="astat-val" id="admin-stat-users">0</span>
+          <span class="astat-lbl">Kayıtlı Oyuncu</span>
+        </div>
+        <div class="astat-card">
+          <span class="astat-val" id="admin-stat-rooms">0</span>
+          <span class="astat-lbl">Aktif Masalar</span>
+        </div>
+        <div class="astat-card">
+          <span class="astat-val" id="admin-stat-chips">0</span>
+          <span class="astat-lbl">Toplam Çip Havuzu</span>
+        </div>
+        <div class="astat-card">
+          <span class="astat-val" id="admin-stat-status" style="color: #69f0ae;">Çevrimiçi</span>
+          <span class="astat-lbl">Sunucu Durumu</span>
+        </div>
+      </div>
+
+      <!-- Oyuncu Yönetimi ve Arama -->
+      <div class="admin-section-header-wrap">
+        <h4>Oyuncu Yönetimi (Bakiye, Ban & Yetki)</h4>
+        <input type="text" id="admin-user-search" placeholder="Kullanıcı ara..." class="admin-search-input">
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-users-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Kullanıcı Adı</th>
+              <th>Çip</th>
+              <th>Elmas</th>
+              <th>Seviye</th>
+              <th>Rol</th>
+              <th>Durum</th>
+              <th>İşlemler</th>
+            </tr>
+          </thead>
+          <tbody id="admin-users-table-body">
+            <!-- Dinamik doldurulacak -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Ekonomi & Sistem Ayarları -->
+      <div class="admin-section-header-wrap" style="margin-top: 15px;">
+        <h4>Ekonomi & Başlangıç Ayarları</h4>
+      </div>
+      <div class="admin-settings-grid">
+        <div class="form-group">
+          <label>Başlangıç Çipi (Kayıt Olanlara)</label>
+          <input type="number" id="setting-start-chips" class="form-control" value="100000">
+        </div>
+        <div class="form-group">
+          <label>Günlük Hediye Çipi</label>
+          <input type="number" id="setting-daily-chips" class="form-control" value="50000">
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+        <button class="btn btn-success" id="btn-save-admin-settings">Ayarları Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Arkadaşlarım ve Arkadaş Ekleme Modalı (Friends System) -->
+  <div class="modal-overlay" id="modal-friends">
+    <div class="modal-card modal-friends-card" style="width: 480px; max-width: 95%;">
+      <div class="modal-header">
+        <div class="auth-tabs">
+          <button class="auth-tab-btn active" id="tab-friends-list-btn">Arkadaşlarım (<span id="friends-count-badge">0</span>)</button>
+          <button class="auth-tab-btn" id="tab-add-friend-btn">Arkadaş Ekle</button>
+        </div>
+        <button class="modal-close" id="btn-close-friends"></button>
+      </div>
+
+      <!-- Arkadaşlar Listesi Paneli -->
+      <div class="friends-pane" id="friends-list-pane">
+        <div class="friends-list-container" id="friends-list-body">
+          <!-- Dinamik doldurulacak -->
+        </div>
+      </div>
+
+      <!-- Yeni Arkadaş Ekle Paneli -->
+      <div class="friends-pane hidden" id="friends-add-pane" style="display: none;">
+        <div class="form-group">
+          <label>Kullanıcı Adı ile Arkadaş Ekle</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="input-search-friend" class="form-control" placeholder="Örn: ahmet101">
+            <button class="btn btn-success" id="btn-search-friend">Ekle</button>
+          </div>
+        </div>
+        <div id="friend-add-msg" class="auth-error-box" style="display: none;"></div>
+        <div class="friends-suggestions-list" id="friends-suggestions-list" style="margin-top: 15px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. Masaya Oyuncu Davet Et Modalı (Invite Players) -->
+  <div class="modal-overlay" id="modal-invite">
+    <div class="modal-card modal-invite-card" style="width: 480px; max-width: 95%;">
+      <div class="modal-header">
+        <h2><span class="icon-plus-slot"></span> Masaya Oyuncu Davet Et</h2>
+        <button class="modal-close" id="btn-close-invite"></button>
+      </div>
+      <div class="auth-tabs" style="margin-bottom: 14px;">
+        <button class="auth-tab-btn active" id="tab-invite-friends-btn">Çevrimiçi Arkadaşlar</button>
+        <button class="auth-tab-btn" id="tab-invite-online-btn">Aktif Oyuncular (Rastgele)</button>
+      </div>
+      <div class="invite-users-list" id="invite-users-list">
+        <!-- Dinamik doldurulacak -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. Masa 4/4 Dolu - İzleyici Olarak Katılma Modalı (Spectate Modal) -->
+  <div class="modal-overlay" id="modal-spectate">
+    <div class="modal-card modal-spectate-card" style="max-width: 420px; text-align: center;">
+      <div class="modal-header" style="justify-content: center; border-bottom: none; padding-bottom: 0;">
+        <h2 style="color: #ffb74d; font-size: 20px;">Masa 4/4 Dolu</h2>
+      </div>
+      <p style="color: #cfd8dc; font-size: 14px; margin: 15px 0 24px 0; line-height: 1.5;">
+        Bu masadaki tüm oyuncu koltukları dolu durumda. Masaya <b>İzleyici (Seyirci)</b> olarak katılıp oyunu canlı izlemek ve sohbete katılmak ister misiniz?
+      </p>
+      <div style="display: flex; justify-content: center; gap: 12px;">
+        <button class="btn btn-secondary" id="btn-cancel-spectate" style="padding: 10px 20px;">Vazgeç</button>
+        <button class="btn btn-success" id="btn-confirm-spectate" style="padding: 10px 24px;">👁️ Masayı İzle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 10. Koltuktan Oyuncu Profil Kartı & Arkadaş Ekleme Modalı -->
+  <div class="modal-overlay" id="modal-player-card">
+    <div class="modal-card" style="max-width: 360px; text-align: center;">
+      <div class="modal-header" style="justify-content: flex-end;">
+        <button class="modal-close" id="btn-close-player-card"></button>
+      </div>
+      <div class="target-player-avatar-wrap" style="margin: -10px auto 12px auto; width: 68px; height: 68px; border-radius: 50%; border: 3px solid #f0c365; overflow: hidden;">
+        <img src="./public/gfx/ali.webp" id="target-player-avatar" style="width: 100%; height: 100%; object-fit: cover;">
+      </div>
+      <h3 id="target-player-name" style="color: #fff; font-size: 17px; margin-bottom: 4px;">Oyuncu Adı</h3>
+      <p id="target-player-meta" style="color: #90a4ae; font-size: 12px; margin-bottom: 16px;">Seviye 1 • 100.000 Çip</p>
+      <div style="display: flex; justify-content: center; gap: 10px;">
+        <button class="btn btn-success" id="btn-target-add-friend"><span class="icon-plus-slot"></span> Arkadaş Ekle</button>
+        <button class="btn btn-secondary" id="btn-target-close">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 11. Modern Özel Bildirim / Popup Modalı (alert yerine) -->
+  <div class="modal-overlay" id="modal-alert-popup" style="z-index: 999999;">
+    <div class="modal-card modal-alert-card" style="max-width: 420px; text-align: center; border: 1.5px solid #f0c365; background: #0c1825; box-shadow: 0 16px 40px rgba(0,0,0,0.85);">
+      <div class="modal-alert-icon" id="alert-popup-icon" style="font-size: 42px; margin-bottom: 12px;">🔔</div>
+      <h3 class="modal-alert-title" id="alert-popup-title" style="color: #ffca28; margin-bottom: 10px; font-size: 18px; font-weight: 800;">Bildirim</h3>
+      <p class="modal-alert-message" id="alert-popup-message" style="color: #cfd8dc; font-size: 14px; line-height: 1.5; margin-bottom: 22px; word-break: break-word;"></p>
+      <div class="modal-alert-actions" style="display: flex; justify-content: center;">
+        <button class="btn btn-gold" id="btn-alert-popup-ok" style="min-width: 130px; font-weight: 800; padding: 10px 24px; font-size: 14px;">Tamam</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Canlı Gelen Davet Bildirimi Popup Kartı -->
+  <div id="incoming-invite-card" class="incoming-invite-card" style="display: none;">
+    <div class="invite-card-avatar">
+      <img src="./public/gfx/ali.webp" id="invite-from-avatar" alt="Davet Eden">
+    </div>
+    <div class="invite-card-content">
+      <div class="invite-card-title"><span id="invite-from-username">Ahmet</span> seni masaya davet etti!</div>
+      <div class="invite-card-desc"><b id="invite-room-name">Dostlar Masası</b> • <span id="invite-room-stake">25.000</span> Çip (<span id="invite-room-players">1/4</span>)</div>
+    </div>
+    <div class="invite-card-actions">
+      <button class="btn btn-success btn-sm" id="btn-accept-invite">Katıl</button>
+      <button class="btn btn-secondary btn-sm" id="btn-decline-invite">Reddet</button>
+    </div>
+  </div>
+
+  <!-- 12. Büyük Zafer & Şampiyon Kutlama Modalı (Victory Celebration Modal) -->
+  <div class="modal-overlay celebration-overlay" id="modal-victory-celebration">
+    <canvas id="celebration-confetti-canvas" class="confetti-canvas"></canvas>
+    <div class="modal-card celebration-card">
+      <div class="celebration-trophy-wrap">
+        <div class="celebration-trophy-slot">🏆</div>
+        <div class="celebration-stars">✦ ✦ ✦</div>
+      </div>
+      <div class="celebration-ribbon" id="celebration-ribbon">TEBRİKLER!</div>
+      <h2 class="celebration-title" id="celebration-winner-title">Şampiyon Sizsiniz!</h2>
+      <div class="celebration-type-badge" id="celebration-finish-badge">Okey Atarak Bitiş (-101 Puan x2)</div>
+      <div class="celebration-score-box" id="celebration-score-box">
+        <span class="score-label">Kazanılan Ödül:</span>
+        <span class="score-val" id="celebration-reward-val">+50.000 Çip</span>
+      </div>
+      <div class="celebration-actions">
+        <button class="btn btn-gold btn-lg" id="btn-celebration-continue">Sonraki El</button>
+        <button class="btn btn-secondary" id="btn-celebration-scores">Skor Tablosu</button>
+        <button class="btn btn-secondary" id="btn-celebration-lobby">Lobiye Dön</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 12. TAM SAYFA MAĞAZA GÖRÜNÜMÜ (SHOP PAGE - POPUP DEĞİL!) -->
+  <div id="shop-view" class="view hidden shop-page-view" style="display: none;">
+    <header class="shop-page-header">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <button class="btn btn-secondary" id="btn-close-shop-page">← Geri Dön / Kapat</button>
+        <h2 style="margin: 0; color: #ffd54f;">🛒 101 Okey Pro Mağazası</h2>
+      </div>
+      <div class="shop-balance-bar" style="margin: 0;">
+        <span class="shop-bal-pill">🪙 Çip: <b id="shop-chips-val">0</b></span>
+        <span class="shop-bal-pill">💎 Elmas: <b id="shop-diamonds-val">0</b></span>
+        <span class="shop-bal-pill" id="shop-boost-status" style="display: none; color: #ffd54f;">⚡ 2x XP Aktif</span>
+      </div>
+    </header>
+    <main class="shop-page-body">
+      <div class="shop-tabs" id="shop-tabs">
+        <button class="auth-tab-btn active" data-shop-cat="tariffs">💳 Çip Satın Al (TL Tarifeleri)</button>
+        <button class="auth-tab-btn" data-shop-cat="gift">💎 Elmas Mağazası (Hediyeler)</button>
+        <button class="auth-tab-btn" data-shop-cat="chips">🪙 Elmas → Çip</button>
+        <button class="auth-tab-btn" data-shop-cat="frame">✨ Çerçeveler</button>
+        <button class="auth-tab-btn" data-shop-cat="theme">🎨 Masa Temaları</button>
+        <button class="auth-tab-btn" data-shop-cat="boost">⚡ Güçlendirici</button>
+      </div>
+      <div class="shop-items-grid shop-page-grid" id="shop-items-grid">
+        <!-- Dinamik doldurulacak -->
+      </div>
+    </main>
+  </div>
+
+  <!-- 13. 7 Günlük Giriş Ödülleri Modalı -->
+  <div class="modal-overlay" id="modal-daily-rewards">
+    <div class="modal-card modal-daily-card" style="width: 620px; max-width: 96%;">
+      <div class="modal-header">
+        <h2>🎁 7 Günlük Giriş Ödülleri</h2>
+        <button class="modal-close" id="btn-close-daily">✕</button>
+      </div>
+      <p class="daily-sub-desc" id="daily-streak-info">Her gün giriş yaparak artan Çip, Elmas ve XP ödüllerini topla!</p>
+      <div class="daily-rewards-grid" id="daily-rewards-grid"></div>
+      <div style="display: flex; justify-content: center; margin-top: 16px;">
+        <button class="btn btn-gold btn-lg" id="btn-claim-daily-now">🎁 GÜNÜN ÖDÜLÜNÜ AL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 14. Günlük Görevler Modalı -->
+  <div class="modal-overlay" id="modal-quests">
+    <div class="modal-card" style="width: 560px; max-width: 96%;">
+      <div class="modal-header">
+        <h2>🎯 Günlük Görevler</h2>
+        <button class="modal-close" id="btn-close-quests">✕</button>
+      </div>
+      <div id="quests-list-body" class="quests-list-body"></div>
+    </div>
+  </div>
+
+  <!-- 15. Galibiyet Sıralaması (Leaderboard) Modalı -->
+  <div class="modal-overlay" id="modal-leaderboard">
+    <div class="modal-card" style="width: 600px; max-width: 96%;">
+      <div class="modal-header">
+        <h2>🏆 En Çok Galibiyet Alanlar</h2>
+        <button class="modal-close" id="btn-close-leaderboard">✕</button>
+      </div>
+      <div id="leaderboard-list-body" class="leaderboard-list-body"></div>
+    </div>
+  </div>
+
+  <!-- 16. Oyun İçi Destek (Ticket) Modalı -->
+  <div class="modal-overlay" id="modal-support">
+    <div class="modal-card" style="width: 580px; max-width: 96%;">
+      <div class="modal-header">
+        <h2>🎫 Oyun İçi Destek Sistemi</h2>
+        <button class="modal-close" id="btn-close-support">✕</button>
+      </div>
+      <form id="form-support-ticket" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
+        <div style="display: grid; grid-template-columns: 1fr 140px; gap: 8px;">
+          <input type="text" id="support-subject" class="form-control" placeholder="Konu (Örn: Çip yükleme / Hata bildirimi)" required>
+          <select id="support-category" class="form-control">
+            <option value="Genel">Genel</option>
+            <option value="Ödeme / Çip">Ödeme / Çip</option>
+            <option value="Teknik Hata">Teknik Hata</option>
+            <option value="Şikayet">Şikayet</option>
+          </select>
+        </div>
+        <textarea id="support-message" class="form-control" rows="3" placeholder="Sorununuzu detaylıca yazın..." required></textarea>
+        <button type="submit" class="btn btn-gold">📩 Destek Talebi Gönder</button>
+      </form>
+      <h4 style="font-size: 12px; color: #94a3b8; margin-bottom: 8px;">Önceki Taleplerim</h4>
+      <div id="support-tickets-list" class="support-tickets-list"></div>
+    </div>
+  </div>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script type="module" src="./src/ui/app.js?v=2.3.4"></script>
+</body>
+</html>
