@@ -2857,11 +2857,11 @@ class AppController {
             return;
           }
 
-          // Eğer tüm grup tek bir per değilse, içindeki ardışık alt perleri tara
+          // Eğer tüm grup tek bir per değilse, içindeki ardışık alt perleri tara (6+ taşlı uzun seriler dahil)
           let i = 0;
           while (i < group.length) {
             let matched = false;
-            for (let len = Math.min(group.length - i, 5); len >= 3; len--) {
+            for (let len = group.length - i; len >= 3; len--) {
               const sub = group.slice(i, i + len);
               const subRes = MeldValidator.validateMeld(sub, okeyInfo, isDuz);
               if (subRes && subRes.valid) {
@@ -3441,6 +3441,7 @@ class AppController {
     this.updatePlayerStatuses();
     this.updateActionButtons();
     this.calculateHandPoints();
+    this.updateActionButtons();
   }
 
   ensureRackSlots() {
@@ -3554,6 +3555,7 @@ class AppController {
     }
 
     this.calculateHandPoints();
+    this.updateActionButtons();
   }
 
   // ========================================================
@@ -4603,6 +4605,21 @@ class AppController {
       return;
     }
 
+    // Elde yere atacak en az 1 taş kalmasını garanti et (tüm taşlar perlere girdiyse en düşük per'i elde bırak)
+    let totalOpenCount = meldsToOpen.reduce((s, m) => s + m.length, 0);
+    if (hand.length - totalOpenCount < 1 && meldsToOpen.length > 1) {
+      const sortedMelds = [...meldsToOpen].sort((a, b) => {
+        const pa = MeldValidator.validateMeld(a, this.game.deck.okeyInfo, false)?.points || 0;
+        const pb = MeldValidator.validateMeld(b, this.game.deck.okeyInfo, false)?.points || 0;
+        return pb - pa;
+      });
+      const trimmed = sortedMelds.slice(0, -1);
+      const trimmedPts = trimmed.reduce((s, m) => s + (MeldValidator.validateMeld(m, this.game.deck.okeyInfo, false)?.points || 0), 0);
+      if (trimmedPts >= minScore && containsTaken(trimmed)) {
+        meldsToOpen = trimmed;
+      }
+    }
+
     const res = this.game.openSeries(0, meldsToOpen);
     if (!res.success) {
       this.showToast(res.reason, true);
@@ -4635,10 +4652,40 @@ class AppController {
 
     const hand = this.game.hands[0];
     const bot = this.botHelper;
-    const pairs = bot.findPairs(hand, this.game.deck.okeyInfo);
+    const okeyInfo = this.game.deck.okeyInfo;
+    const anyOtherPairOpener = this.game.hasOpenedDouble.some((opened, idx) => opened && idx !== 0);
+    const canLayOffPairs = !!this.game.hasOpenedDouble[0] || (!!this.game.hasOpenedSeries[0] && anyOtherPairOpener);
+    const minReqPairs = canLayOffPairs ? 1 : (this.game.currentMinPairs || 5);
 
-    if (pairs.length < 5 && !this.game.hasOpenedDouble[0]) {
-      this.showToast(`Çift açmak için en az 5 çift gereklidir (Şu an: ${pairs.length} çift)!`, true);
+    let pairs = [];
+    // 1. Oyuncu özel olarak 2+ taş seçtiyse önce seçili çiftleri dene
+    if (this.selectedTileIds.size >= 2 && this.selectedTileIds.size % 2 === 0) {
+      const selected = hand.filter(t => this.selectedTileIds.has(t.id));
+      if (selected.length === 2 && MeldValidator.validatePair(selected, okeyInfo).valid) {
+        pairs = [selected];
+      } else {
+        pairs = bot.findPairs(selected, okeyInfo);
+      }
+    } else {
+      // 2. Istakadaki dizili çiftler vs AI çift taraması (hangisi daha fazlaysa onu al)
+      const rackEval = this.evaluateRackLayout ? this.evaluateRackLayout() : null;
+      const rackPairs = (rackEval && Array.isArray(rackEval.pairs)) ? rackEval.pairs : [];
+      const botPairs = bot.findPairs(hand, okeyInfo) || [];
+      pairs = rackPairs.length >= botPairs.length ? rackPairs : botPairs;
+    }
+
+    // Elde yere atacak en az 1 taş kalmalı
+    while (pairs.length > 0 && hand.length - (pairs.length * 2) < 1) {
+      pairs = pairs.slice(0, -1);
+    }
+
+    if (pairs.length < minReqPairs) {
+      this.showToast(
+        canLayOffPairs
+          ? 'Masadaki çiftlere işlenebilecek geçerli bir çift bulunamadı!'
+          : `Çift açmak için en az ${minReqPairs} çift gereklidir (Şu an: ${pairs.length} çift)!`,
+        true
+      );
       return;
     }
 
@@ -4657,7 +4704,7 @@ class AppController {
       }
       this.syncHandsFromSlots();
       this.renderAll();
-      this.showToast('Tebrikler! Çiftleriniz masaya açıldı.');
+      this.showToast(res.laidOffOnPairOpener ? `✅ ${pairs.length} çift başarıyla işlendi!` : 'Tebrikler! Çiftleriniz masaya açıldı.');
     }
   }
 
@@ -4742,6 +4789,28 @@ class AppController {
         }
         if (changed) break;
       }
+      // 3. Masada çift açan varsa (kendisi veya rakip) eldeki geçerli çiftleri de işle!
+      const anyPairOpened = this.game.hasOpenedDouble && this.game.hasOpenedDouble.some(Boolean);
+      if (anyPairOpened && this.game.hands[0].length >= 3 && this.botHelper) {
+        let availPairs = this.botHelper.findPairs(this.game.hands[0], okeyInfo) || [];
+        while (availPairs.length > 0 && this.game.hands[0].length - (availPairs.length * 2) < 1) {
+          availPairs = availPairs.slice(0, -1);
+        }
+        if (availPairs.length > 0) {
+          const dRes = this.game.openDoubles(0, availPairs);
+          if (dRes && dRes.success) {
+            laidCount += availPairs.length * 2;
+            const laidPairIds = new Set(availPairs.flat().map(t => t.id));
+            if (this.rackSlots) {
+              for (let i = 0; i < this.rackSlots.length; i++) {
+                if (this.rackSlots[i] && laidPairIds.has(this.rackSlots[i].id)) this.rackSlots[i] = null;
+              }
+            }
+            this.syncHandsFromSlots();
+            changed = true;
+          }
+        }
+      }
     }
 
     if (laidCount > 0 || stolenCount > 0) {
@@ -4767,6 +4836,32 @@ class AppController {
 
     const hand = this.game.hands[0];
     const okeyInfo = this.game.deck.okeyInfo;
+
+    // 0. Masada çift açan varsa ve oyuncu 2 taş (çift) seçtiyse doğrudan çift işle!
+    const anyPairOpened = this.game.hasOpenedDouble && this.game.hasOpenedDouble.some(Boolean);
+    if (anyPairOpened && this.selectedTileIds.size === 2) {
+      const selPair = hand.filter(t => this.selectedTileIds.has(t.id));
+      if (selPair.length === 2 && MeldValidator.validatePair(selPair, okeyInfo).valid) {
+        const dRes = this.game.openDoubles(0, [selPair]);
+        if (dRes && dRes.success) {
+          this.selectedTileIds.clear();
+          const ids = new Set(selPair.map(t => t.id));
+          if (this.rackSlots) {
+            for (let i = 0; i < this.rackSlots.length; i++) {
+              if (this.rackSlots[i] && ids.has(this.rackSlots[i].id)) this.rackSlots[i] = null;
+            }
+          }
+          this.syncHandsFromSlots();
+          this.renderAll();
+          this.showToast('✅ Çiftiniz masaya başarıyla işlendi!');
+          return;
+        }
+        if (dRes && dRes.reason) {
+          this.showToast(dRes.reason, true);
+          return;
+        }
+      }
+    }
 
     // 1. Oyuncu hem taş hem de masadan per seçtiyse
     if (this.selectedTileIds.size === 1 && this.selectedTableMeldIndex !== null) {
@@ -4802,7 +4897,7 @@ class AppController {
       return;
     }
 
-    // 3. Oyuncu taş seçmediyse: eldeki taşlardan masaya uyabilen ilki otomatik işle
+    // 3. Oyuncu taş seçmediyse: önce serilere uyabilen taşı, yoksa masada çift açan varsa eldeki çifti işle
     if (this.botHelper) {
       const moves = this.botHelper.findLayOffMoves(hand, this.game.tableMelds, okeyInfo);
       if (moves && moves.length > 0) {
@@ -4812,6 +4907,24 @@ class AppController {
           this.showToast(`${move.tile.value} taşı masadaki pere işlendi!`);
           this.renderAll();
           return;
+        }
+      }
+      if (anyPairOpened && hand.length >= 3) {
+        const availPairs = this.botHelper.findPairs(hand, okeyInfo) || [];
+        if (availPairs.length > 0) {
+          const dRes = this.game.openDoubles(0, [availPairs[0]]);
+          if (dRes && dRes.success) {
+            const ids = new Set(availPairs[0].map(t => t.id));
+            if (this.rackSlots) {
+              for (let i = 0; i < this.rackSlots.length; i++) {
+                if (this.rackSlots[i] && ids.has(this.rackSlots[i].id)) this.rackSlots[i] = null;
+              }
+            }
+            this.syncHandsFromSlots();
+            this.renderAll();
+            this.showToast('✅ Çiftiniz masaya başarıyla işlendi!');
+            return;
+          }
         }
       }
     }
