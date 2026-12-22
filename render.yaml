@@ -1,0 +1,13 @@
+﻿services:
+  - type: web
+    name: hanciokey-demo
+    runtime: node
+    plan: free
+    buildCommand: "echo Render ready"
+    startCommand: "node --experimental-sqlite server.js"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: HOST
+        value: "0.0.0.0"
