@@ -7,7 +7,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.3.7">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.4.0">
+  <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
+  <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
 <body>
 
@@ -35,8 +37,8 @@
   <div id="auth-view" class="view auth-gateway-view">
     <div class="auth-gateway-container">
       <div class="auth-gateway-brand">
-        <div class="brand-chip-glow" id="auth-logo-wrap">
-          <img id="auth-site-logo" class="site-custom-logo" src="./public/gfx/hanciokey-logo.png" style="display: block; max-width: 112px; max-height: 112px;" alt="HancıOkey">
+        <div class="brand-chip-glow" id="auth-logo-wrap" style="width:auto; height:auto; background:transparent; box-shadow:none;">
+          <img id="auth-site-logo" class="site-custom-logo" src="./public/gfx/hanciokey-logo.png" style="display: block; max-width: 164px; max-height: 164px; filter: drop-shadow(0 8px 22px rgba(240,195,101,0.35));" alt="HancıOkey">
           <span class="logo-chip-icon icon-chip-slot" id="auth-default-logo-icon" style="display: none;"></span>
         </div>
         <h1 class="brand-title" id="auth-site-title">HancıOkey</h1>
@@ -89,8 +91,12 @@
           <div class="auth-error-box" id="gate-reg-error" style="display:none;"></div>
           <form id="gate-form-register">
             <div class="form-group">
-              <label>Kullanıcı Adı (3-20 karakter)</label>
+              <label>Kullanıcı Adı (Giriş İçin, 3-20 karakter)</label>
               <input type="text" id="gate-reg-username" class="form-control" placeholder="Örn: usta_oyuncu" required autocomplete="username">
+            </div>
+            <div class="form-group">
+              <label>E-posta Adresi</label>
+              <input type="email" id="gate-reg-email" class="form-control" placeholder="ornek@mail.com" required autocomplete="email">
             </div>
             <div class="form-group">
               <label>Şifre (En az 5 karakter)</label>
@@ -121,7 +127,7 @@
   <div id="lobby-view" class="view hidden">
     <header class="lobby-header">
       <div class="lobby-logo">
-        <img id="lobby-site-logo" class="lobby-custom-logo" src="./public/gfx/hanciokey-logo.png" style="display: inline-block; max-height: 40px;" alt="HancıOkey">
+        <img id="lobby-site-logo" class="lobby-custom-logo" src="./public/gfx/hanciokey-logo.png" style="display: inline-block; max-height: 52px; max-width: 160px;" alt="HancıOkey">
         <span class="logo-chip-icon" id="logo-icon-slot" style="display: none;"></span>
         <h1 id="lobby-site-title">HancıOkey</h1>
       </div>
@@ -870,12 +876,19 @@
           <option value="duz">Düz Okey (14/15 Taş - Klasik Elden Bitiş)</option>
         </select>
       </div>
-      <div class="form-group">
-        <label>Rakip Modu</label>
+      <div class="form-group" id="create-room-opponent-group" style="display: none;">
+        <label>Rakip Modu (Admin Test)</label>
         <select id="create-room-opponent-type" class="form-control">
-          <option value="bots" selected>Yapay Zeka (Zeki Botlar)</option>
-          <option value="humans">Gerçek Oyuncular (Canlı Çok Oyunculu)</option>
+          <option value="humans" selected>Gerçek Oyuncular (Canlı Çok Oyunculu)</option>
+          <option value="bots">Yapay Zeka (Test Botları)</option>
         </select>
+      </div>
+      <div class="setting-row" style="margin-bottom: 10px;">
+        <div class="setting-label">
+          <h4>🔒 Özel Oda (Sadece Davetle Katılım)</h4>
+          <small style="color:#94a3b8; font-size:11px;">Lobide görünmez; arkadaşlarını veya aktif oyuncuları masaya davet edebilirsin</small>
+        </div>
+        <label class="switch"><input type="checkbox" id="create-room-private"><span class="slider"></span></label>
       </div>
       <div class="form-group">
         <label>Masa Bahsi (Çip)</label>
@@ -1227,7 +1240,100 @@
     </div>
   </div>
 
+  <!-- 12. İlk Kayıt Benzersiz Görünen İsim Seçimi Modalı -->
+  <div class="modal-overlay" id="modal-display-name" style="z-index: 9500;">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <h2>🎭 Oyunda Görünecek İsminizi Seçin</h2>
+      </div>
+      <p style="font-size: 12.5px; color: #cbd5e1; margin-bottom: 12px; line-height: 1.5;">
+        Masalarda ve sıralamada görünmesini istediğiniz <b>isim soyisim veya takma adınızı</b> belirleyin. Seçtiğiniz ismi başka bir oyuncu alamaz!
+      </p>
+      <div id="display-name-error" class="auth-error-box" style="display: none;"></div>
+      <form id="form-display-name">
+        <div class="form-group">
+          <label>Görünen İsim (3-28 karakter, benzersiz)</label>
+          <input type="text" id="input-display-name" class="form-control" placeholder="Örn: Ahmet Yılmaz veya HancıKral" required minlength="3" maxlength="28">
+        </div>
+        <button type="submit" class="btn btn-gold" style="width: 100%; margin-top: 8px; padding: 11px;">✅ İsmi Onayla & Oyuna Başla</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 13. PayTR Güvenli Ödeme (iFrame) Modalı -->
+  <div class="modal-overlay" id="modal-paytr-checkout" style="z-index: 9600;">
+    <div class="modal-card" style="max-width: 580px; width: 95vw;">
+      <div class="modal-header">
+        <h2>💳 PayTR Güvenli Ödeme</h2>
+        <button class="modal-close" id="btn-close-paytr">✕</button>
+      </div>
+      <div id="paytr-step-form">
+        <div id="paytr-item-summary" style="background: rgba(240,195,101,0.12); border: 1px solid rgba(240,195,101,0.4); border-radius: 10px; padding: 12px; margin-bottom: 12px; font-size: 13px; color: #fde68a;"></div>
+        <div id="paytr-error-box" class="auth-error-box" style="display: none;"></div>
+        <form id="form-paytr-billing">
+          <div class="form-group">
+            <label>Ad Soyad</label>
+            <input type="text" id="paytr-user-name" class="form-control" required placeholder="Adınız Soyadınız">
+          </div>
+          <div class="form-group">
+            <label>E-posta Adresi</label>
+            <input type="email" id="paytr-user-email" class="form-control" required placeholder="ornek@mail.com">
+          </div>
+          <div class="form-group">
+            <label>Telefon Numarası</label>
+            <input type="tel" id="paytr-user-phone" class="form-control" required placeholder="05XX XXX XX XX">
+          </div>
+          <div class="form-group">
+            <label>Fatura Adresi</label>
+            <input type="text" id="paytr-user-address" class="form-control" required placeholder="İl / İlçe / Adres" value="İstanbul, Türkiye">
+          </div>
+          <label style="display:flex; align-items:flex-start; gap:8px; font-size:11.5px; color:#cbd5e1; margin: 10px 0 14px; cursor:pointer;">
+            <input type="checkbox" id="paytr-accept-terms" required style="margin-top:2px;">
+            <span><a href="#" class="legal-open-link" data-legal="distance" style="color:#ffd54f;">Mesafeli Satış Sözleşmesi</a>'ni ve <a href="#" class="legal-open-link" data-legal="refund" style="color:#ffd54f;">İptal/İade Şartları</a>'nı okudum, onaylıyorum.</span>
+          </label>
+          <button type="submit" class="btn btn-success" id="btn-paytr-start" style="width: 100%; padding: 11px;">🔒 PayTR Güvenli Ödeme Ekranına Geç</button>
+        </form>
+      </div>
+      <div id="paytr-step-iframe" style="display: none;">
+        <div style="font-size: 12px; color: #94a3b8; margin-bottom: 8px; text-align: center;">🔒 256-Bit SSL PayTR Güvenli Ödeme Altyapısı</div>
+        <iframe id="paytriframe" frameborder="0" scrolling="yes" style="width: 100%; min-height: 460px; border-radius: 10px; background: #fff;"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- 14. Yasal Sözleşmeler & PayTR Onay Belgeleri Modalı -->
+  <div class="modal-overlay" id="modal-legal" style="z-index: 9700;">
+    <div class="modal-card" style="max-width: 680px; width: 95vw;">
+      <div class="modal-header">
+        <h2 id="legal-modal-title">📜 Kullanıcı Sözleşmesi</h2>
+        <button class="modal-close" id="btn-close-legal">✕</button>
+      </div>
+      <div id="legal-modal-body" style="font-size: 12.5px; color: #e2e8f0; line-height: 1.65; max-height: 66dvh; overflow-y: auto; padding-right: 6px;"></div>
+    </div>
+  </div>
+
+  <!-- Yasal Footer (PayTR Onayı İçin Zorunlu Sözleşmeler, İletişim & Güvenli Ödeme Rozetleri) -->
+  <footer id="site-legal-footer" class="site-legal-footer">
+    <div class="legal-footer-links">
+      <a href="#" class="legal-open-link" data-legal="terms">Kullanıcı Sözleşmesi</a>
+      <span>•</span>
+      <a href="#" class="legal-open-link" data-legal="distance">Mesafeli Satış Sözleşmesi</a>
+      <span>•</span>
+      <a href="#" class="legal-open-link" data-legal="refund">İptal & İade Şartları</a>
+      <span>•</span>
+      <a href="#" class="legal-open-link" data-legal="privacy">Gizlilik & KVKK</a>
+      <span>•</span>
+      <a href="#" class="legal-open-link" data-legal="contact">İletişim (<span id="footer-contact-email">iletisim@hanciokey.com</span>)</a>
+    </div>
+    <div class="legal-footer-trust">
+      <span>🔒 256-Bit SSL</span>
+      <span>💳 PayTR Güvenli Ödeme</span>
+      <span>VISA / MasterCard</span>
+      <span id="footer-brand-copy">© HancıOkey — hanciokey.com</span>
+    </div>
+  </footer>
+
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.3.9"></script>
+  <script type="module" src="./src/ui/app.js?v=2.4.0"></script>
 </body>
 </html>

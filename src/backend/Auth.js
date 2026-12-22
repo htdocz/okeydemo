@@ -68,9 +68,10 @@ class AuthManager {
     return crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
   }
 
-  // Kullanıcı Kaydı (Register)
-  register({ username, password, avatar = 'ali.webp' }) {
+  // Kullanıcı Kaydı (Register — Kullanıcı Adı + Şifre + E-posta)
+  register({ username, password, email = '', avatar = 'ali.webp' }) {
     const cleanUsername = this.sanitizeInput(username);
+    const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 20) {
       return { success: false, reason: 'Kullanıcı adı 3 ile 20 karakter arasında olmalıdır.' };
     }
@@ -79,6 +80,9 @@ class AuthManager {
     }
     if (!password || password.length < 5) {
       return { success: false, reason: 'Şifre en az 5 karakter olmalıdır.' };
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { success: false, reason: 'Lütfen geçerli bir e-posta adresi girin.' };
     }
 
     const existing = dbManager.getUserByUsername(cleanUsername);
@@ -102,6 +106,10 @@ class AuthManager {
       avatar,
       role: 'user'
     });
+
+    if (cleanEmail) {
+      try { dbManager.updateUserEmail(userId, cleanEmail); } catch (e) {}
+    }
 
     const user = dbManager.getUserById(userId);
     const token = this.createSession(user);

@@ -5,6 +5,7 @@
  */
 
 import http from 'http';
+import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import net from 'net';
@@ -559,35 +560,201 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // TL Fiyat Tarifesi ile Çip Satın Alma (Dinamik DB)
-  if (pathname === '/api/shop/buy-tariff' && req.method === 'POST') {
+  // Görünen İsim (Benzersiz Ad / Soyad / Takma Ad) Kaydetme
+  if (pathname === '/api/user/display-name' && req.method === 'POST') {
     const user = authManager.authenticateRequest(req);
-    if (!user) return sendJson(res, 401, { success: false, reason: 'Çip satın almak için giriş yapmalısınız.' });
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
     const body = await parseJsonBody(req);
-    const dbPkg = dbManager.getShopItemById(body.tariffId);
-    if (!dbPkg || dbPkg.category !== 'tariff' || !dbPkg.active) {
-      return sendJson(res, 404, { success: false, reason: 'Çip paketi bulunamadı.' });
+    const cleanName = authManager.sanitizeInput(body.displayName || '').trim();
+    const resUpd = dbManager.updateUserDisplayName(user.id, cleanName);
+    return sendJson(res, resUpd.success ? 200 : 400, resUpd);
+  }
+
+  // PayTR Güvenli Ödeme Başlatma (Sunucu Tarafından Fiyat Doğrulamalı iFrame Token)
+  if (pathname === '/api/paytr/init' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Ödeme yapmak için giriş yapmalısınız.' });
+
+    const body = await parseJsonBody(req);
+    const dbItem = dbManager.getShopItemById(body.itemId);
+    if (!dbItem || !dbItem.active || dbItem.currency !== 'tl' || !(dbItem.price > 0)) {
+      return sendJson(res, 400, { success: false, reason: 'Geçersiz veya TL ile satılmayan ürün.' });
     }
 
-    const chipsAdd = dbPkg.chips_amount || 0;
-    const diaAdd = dbPkg.diamonds_amount || 0;
-    if (chipsAdd > 0) dbManager.updateUserChips(user.id, chipsAdd);
-    if (diaAdd > 0) dbManager.updateUserDiamonds(user.id, diaAdd);
-    const orderId = dbManager.createChipOrder({
+    const s = dbManager.getSettings();
+    const merchant_id = (s.paytr_merchant_id || '').trim();
+    const merchant_key = (s.paytr_merchant_key || '').trim();
+    const merchant_salt = (s.paytr_merchant_salt || '').trim();
+    if (!merchant_id || !merchant_key || !merchant_salt) {
+      return sendJson(res, 503, { success: false, reason: 'PayTR ödeme sistemi henüz yönetici tarafından yapılandırılmamış.' });
+    }
+
+    const email = String(body.email || user.email || '').trim();
+    const user_name = authManager.sanitizeInput(body.userName || user.display_name || user.username || 'Musteri').slice(0, 60);
+    const user_phone = String(body.userPhone || '05000000000').replace(/[^0-9+]/g, '').slice(0, 20) || '05000000000';
+    const user_address = authManager.sanitizeInput(body.userAddress || 'Türkiye').slice(0, 200) || 'Türkiye';
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return sendJson(res, 400, { success: false, reason: 'PayTR ödemesi için geçerli bir e-posta adresi gereklidir.' });
+    }
+
+    // Sunucu tarafında kesin fiyat (kuruş) ve benzersiz alfanümerik sipariş kodu (asla istemciden alınmaz!)
+    const payment_amount = String(Math.round(Number(dbItem.price) * 100));
+    const merchant_oid = 'HO' + Date.now() + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const user_basket = Buffer.from(JSON.stringify([
+      [dbItem.name, Number(dbItem.price).toFixed(2), 1]
+    ])).toString('base64');
+
+    const fwdIp = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    let user_ip = fwdIp || req.socket?.remoteAddress || '127.0.0.1';
+    if (user_ip.startsWith('::ffff:')) user_ip = user_ip.slice(7);
+    if (user_ip === '::1') user_ip = '127.0.0.1';
+
+    const baseUrl = getPublicBaseUrl(req);
+    const merchant_ok_url = `${baseUrl}/?payment=success&oid=${merchant_oid}`;
+    const merchant_fail_url = `${baseUrl}/?payment=fail&oid=${merchant_oid}`;
+    const no_installment = '0';
+    const max_installment = '0';
+    const currency = 'TL';
+    const test_mode = String(s.paytr_test_mode || '1') === '0' ? '0' : '1';
+    const timeout_limit = '30';
+    const debug_on = test_mode === '1' ? '1' : '0';
+
+    const hash_str = merchant_id + user_ip + merchant_oid + email + payment_amount + user_basket + no_installment + max_installment + currency + test_mode;
+    const paytr_token = crypto.createHmac('sha256', merchant_key).update(hash_str + merchant_salt).digest('base64');
+
+    // Siparişi 'pending' olarak kaydet
+    dbManager.createPaytrOrder({
+      merchantOid: merchant_oid,
       userId: user.id,
       username: user.username,
-      packageId: dbPkg.id,
-      chipsAmount: chipsAdd,
-      priceTl: dbPkg.price || 0,
-      status: 'completed'
+      itemId: dbItem.id,
+      itemName: dbItem.name,
+      itemCategory: dbItem.category,
+      amountKurus: parseInt(payment_amount, 10),
+      chipsAmount: dbItem.chips_amount || 0,
+      diamondsAmount: dbItem.diamonds_amount || 0,
+      packQty: dbItem.pack_qty || 1
     });
 
-    const updated = dbManager.getUserById(user.id);
-    return sendJson(res, 200, {
-      success: true,
-      orderId,
-      message: `🎉 ${dbPkg.name} alındı! +${chipsAdd.toLocaleString('tr-TR')} Çip ve +${diaAdd} Elmas hesabınıza tanımlandı!`,
-      user: updated
+    try {
+      const form = new URLSearchParams({
+        merchant_id, user_ip, merchant_oid, email, payment_amount, paytr_token,
+        user_basket, debug_on, no_installment, max_installment,
+        user_name, user_address, user_phone,
+        merchant_ok_url, merchant_fail_url, timeout_limit, currency, test_mode
+      });
+      const payRes = await fetch('https://www.paytr.com/odeme/api/get-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString()
+      });
+      const payData = await payRes.json();
+      if (payData.status === 'success' && payData.token) {
+        return sendJson(res, 200, {
+          success: true,
+          token: payData.token,
+          merchantOid: merchant_oid,
+          amountTl: dbItem.price,
+          itemName: dbItem.name
+        });
+      }
+      dbManager.failPaytrOrder(merchant_oid, payData.reason || 'token_error');
+      return sendJson(res, 400, { success: false, reason: 'PayTR iFrame başlatılamadı: ' + (payData.reason || 'Bilinmeyen hata') });
+    } catch (err) {
+      dbManager.failPaytrOrder(merchant_oid, err.message);
+      return sendJson(res, 502, { success: false, reason: 'PayTR sunucusuna bağlanılamadı.' });
+    }
+  }
+
+  // PayTR 2. ADIM: Sunucudan Sunucuya Bildirim URL (HMAC-SHA256 + timingSafeEqual + Atomik Çift Ödeme Koruması)
+  if ((pathname === '/api/paytr/callback' || pathname === '/paytr_bildirim.php') && req.method === 'POST') {
+    const rawBody = await new Promise((resolve) => {
+      let data = '';
+      req.on('data', chunk => {
+        data += chunk.toString();
+        if (data.length > 65536) req.destroy();
+      });
+      req.on('end', () => resolve(data));
+    });
+    const params = new URLSearchParams(rawBody);
+    const merchant_oid = params.get('merchant_oid') || '';
+    const status = params.get('status') || '';
+    const total_amount = params.get('total_amount') || '';
+    const receivedHash = params.get('hash') || '';
+
+    const s = dbManager.getSettings();
+    const merchant_key = (s.paytr_merchant_key || '').trim();
+    const merchant_salt = (s.paytr_merchant_salt || '').trim();
+    if (!merchant_key || !merchant_salt || !merchant_oid || !receivedHash) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      return res.end('PAYTR notification failed: missing config or params');
+    }
+
+    const expectedHash = crypto
+      .createHmac('sha256', merchant_key)
+      .update(merchant_oid + merchant_salt + status + total_amount)
+      .digest('base64');
+
+    const bufA = Buffer.from(expectedHash, 'utf8');
+    const bufB = Buffer.from(receivedHash, 'utf8');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      return res.end('PAYTR notification failed: bad hash');
+    }
+
+    const existingOrder = dbManager.getPaytrOrder(merchant_oid);
+    if (!existingOrder || existingOrder.status === 'paid' || existingOrder.status === 'failed') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      return res.end('OK');
+    }
+
+    if (status === 'success') {
+      // Atomik tek-seferlik onay (replay/duplicate callback'te asla 2 kez yüklemez!)
+      const paidOrder = dbManager.completePaytrOrderAtomic(merchant_oid);
+      if (paidOrder) {
+        if (paidOrder.chips_amount > 0) dbManager.updateUserChips(paidOrder.user_id, paidOrder.chips_amount);
+        if (paidOrder.diamonds_amount > 0) dbManager.updateUserDiamonds(paidOrder.user_id, paidOrder.diamonds_amount);
+        if (paidOrder.item_category === 'gift') {
+          dbManager.addInventoryItem(paidOrder.user_id, paidOrder.item_id, 'gift', paidOrder.pack_qty || 1);
+        } else if (paidOrder.item_category === 'frame') {
+          dbManager.addInventoryItem(paidOrder.user_id, paidOrder.item_id, 'frame', 1);
+          dbManager.updateUserEquipment(paidOrder.user_id, { frame: paidOrder.item_id });
+        } else if (paidOrder.item_category === 'theme') {
+          dbManager.addInventoryItem(paidOrder.user_id, paidOrder.item_id, 'theme', 1);
+          dbManager.updateUserEquipment(paidOrder.user_id, { theme: paidOrder.item_id });
+        } else if (paidOrder.item_category === 'boost') {
+          dbManager.setXpBoost(paidOrder.user_id, 24);
+        }
+        dbManager.createChipOrder({
+          userId: paidOrder.user_id,
+          username: paidOrder.username,
+          packageId: paidOrder.item_id,
+          chipsAmount: paidOrder.chips_amount || 0,
+          priceTl: Math.round((paidOrder.amount_kurus || 0) / 100),
+          status: 'paid'
+        });
+        const updatedUser = dbManager.getUserById(paidOrder.user_id);
+        sendToUser(paidOrder.user_id, {
+          type: 'payment_success',
+          user: updatedUser,
+          message: `✅ Ödemeniz onaylandı! "${paidOrder.item_name}" hesabınıza anında tanımlandı!`
+        });
+      }
+    } else {
+      const failReason = params.get('failed_reason_msg') || params.get('failed_reason_code') || 'payment_failed';
+      dbManager.failPaytrOrder(merchant_oid, failReason);
+    }
+
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    return res.end('OK');
+  }
+
+  // TL Fiyat Tarifesi: Güvenlik gereği doğrudan bedava onay KAPALI — sadece PayTR üzerinden alınır!
+  if (pathname === '/api/shop/buy-tariff' && req.method === 'POST') {
+    return sendJson(res, 400, {
+      success: false,
+      requiresPaytr: true,
+      reason: 'TL paketleri güvenlik gereği yalnızca PayTR güvenli ödeme ekranından satın alınabilir.'
     });
   }
 
@@ -598,6 +765,9 @@ const server = http.createServer(async (req, res) => {
     const body = await parseJsonBody(req);
     const dbItem = dbManager.getShopItemById(body.itemId);
     if (!dbItem || !dbItem.active) return sendJson(res, 404, { success: false, reason: 'Ürün bulunamadı.' });
+    if (dbItem.currency === 'tl') {
+      return sendJson(res, 400, { success: false, requiresPaytr: true, reason: 'TL ile satılan ürünler yalnızca PayTR güvenli ödeme ekranından satın alınabilir.' });
+    }
 
     const item = {
       id: dbItem.id,
@@ -698,7 +868,13 @@ const server = http.createServer(async (req, res) => {
         roomRoundOptions: (s.room_round_options || '1,3,5,7,11').split(',').map(v => parseInt(v.trim(), 10)).filter(n => !isNaN(n) && n > 0),
         minRoomStake: parseInt(s.min_room_stake || '1000', 10) || 1000,
         recaptchaEnabled: String(s.recaptcha_enabled) === 'true' && !!(s.recaptcha_site_key || '').trim(),
-        recaptchaSiteKey: (s.recaptcha_site_key || '').trim()
+        recaptchaSiteKey: (s.recaptcha_site_key || '').trim(),
+        allowBotRooms: String(s.allow_bot_rooms) === 'true',
+        contactEmail: s.site_contact_email || 'iletisim@hanciokey.com',
+        companyName: s.site_company_name || s.site_name || 'HancıOkey',
+        siteDomain: (s.app_domain || 'https://hanciokey.com').replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
+        siteAddress: s.site_address || 'İstanbul, Türkiye',
+        sitePhone: s.site_phone || ''
       }
     });
   }
@@ -954,7 +1130,7 @@ const server = http.createServer(async (req, res) => {
   // ==========================================
   if (pathname === '/api/rooms' && req.method === 'GET') {
     const roomsList = roomManager.getRoomList();
-    const onlineCount = Math.max(onlineSockets.size, allSockets.size);
+    const onlineCount = getDisplayedOnlineCount();
     return sendJson(res, 200, { success: true, rooms: roomsList, onlineCount });
   }
 
@@ -987,12 +1163,17 @@ const server = http.createServer(async (req, res) => {
     const minRankPoints = Math.max(0, parseInt(body.minRankPoints ?? body.rules?.minRankPoints ?? 0, 10) || 0);
     const minChips = Math.max(0, parseInt(body.minChips ?? body.rules?.minChips ?? stake, 10) || stake);
 
+    const requestedOpp = body.rules?.opponentType || body.opponentType || 'humans';
+    const allowBots = String(sysSettings.allow_bot_rooms) === 'true' || user.role === 'admin';
+    const finalOpponentType = (requestedOpp === 'bots' && allowBots) ? 'bots' : 'humans';
+
     const newRoom = roomManager.createRoomInstance({
       id: roomId,
       name: cleanName,
       stake,
       minRankPoints,
       minChips,
+      isPrivate: !!body.isPrivate || !!body.rules?.isPrivate,
       rules: {
         isKatlamali: isDuz ? false : (!!body.rules?.isKatlamali || !!body.isKatlamali),
         hasPenalties: isDuz ? false : (!!body.rules?.hasPenalties || !!body.hasPenalties),
@@ -1000,7 +1181,7 @@ const server = http.createServer(async (req, res) => {
         hasGosterge: body.rules?.hasGosterge !== undefined ? !!body.rules.hasGosterge : true,
         totalRounds: parseInt(body.rules?.totalRounds || body.totalRounds || 5, 10),
         gameType: gType,
-        opponentType: body.rules?.opponentType || body.opponentType || 'bots'
+        opponentType: finalOpponentType
       },
       badge: isDuz ? 'Düz Okey' : (body.isEsli ? 'Eşli' : (body.isKatlamali ? 'Katlamalı' : 'Klasik')),
       isPrivate: !!body.isPrivate,
@@ -1138,6 +1319,7 @@ const server = http.createServer(async (req, res) => {
       for (const [k, v] of Object.entries(body)) {
         dbManager.updateSetting(k, v);
       }
+      broadcastOnlineCount();
       return sendJson(res, 200, { success: true, settings: dbManager.getSettings() });
     }
 
@@ -1384,12 +1566,22 @@ setInterval(() => {
   }
 }, 10000);
 
+const getDisplayedOnlineCount = () => {
+  const realCount = Math.max(onlineSockets.size, allSockets.size);
+  let offset = 0;
+  try {
+    const s = dbManager.getSettings();
+    offset = parseInt(s.online_count_offset || '0', 10) || 0;
+  } catch (e) {}
+  return Math.max(1, realCount + offset);
+};
+
 const broadcastLobbyRooms = () => {
   const roomsList = roomManager.getRoomList();
   const payload = JSON.stringify({
     type: 'lobby_rooms_update',
     rooms: roomsList,
-    onlineCount: Math.max(onlineSockets.size, allSockets.size)
+    onlineCount: getDisplayedOnlineCount()
   });
   for (const s of allSockets) {
     try { s.send(payload); } catch (e) {}
@@ -1397,7 +1589,7 @@ const broadcastLobbyRooms = () => {
 };
 
 const broadcastOnlineCount = () => {
-  const count = Math.max(onlineSockets.size, allSockets.size);
+  const count = getDisplayedOnlineCount();
   const payload = JSON.stringify({ type: 'online_count_update', count });
   for (const s of allSockets) {
     try { s.send(payload); } catch (e) {}

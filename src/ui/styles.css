@@ -5125,3 +5125,65 @@ body.light-theme .lobby-online-pill {
 body.light-theme .lobby-online-pill strong {
   color: #047857 !important;
 }
+
+/* Yasal Footer (PayTR Onay Barı - Oyun Masasında Gizlenir) */
+.site-legal-footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: rgba(4, 14, 20, 0.94);
+  border-top: 1px solid rgba(240, 195, 101, 0.22);
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.site-legal-footer a {
+  color: #cbd5e1;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.site-legal-footer a:hover {
+  color: #ffd54f;
+  text-decoration: underline;
+}
+
+.legal-footer-links,
+.legal-footer-trust {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.legal-footer-trust span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+body.in-table-mode .site-legal-footer {
+  display: none !important;
+}
+
+body.light-theme .site-legal-footer {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-top-color: #cbd5e1 !important;
+  color: #475569 !important;
+}
+
+body.light-theme .site-legal-footer a {
+  color: #0f172a !important;
+}

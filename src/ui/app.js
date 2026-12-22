@@ -305,11 +305,31 @@ class AppController {
     const tableAv = document.getElementById('table-user-avatar');
     if (tableAv) tableAv.src = avatarPath;
 
-    // Profil Modalı Elemanları
+    // Profil Modalı Elemanları (Varsa benzersiz Görünen İsim öncelikli)
+    const shownName = user.display_name || user.username;
+    const lobbyName = document.getElementById('lobby-user-name');
+    if (lobbyName) lobbyName.textContent = shownName;
+    const tableName = document.getElementById('table-user-name');
+    if (tableName) tableName.textContent = shownName;
     const profAv = document.getElementById('prof-avatar-img');
     if (profAv) profAv.src = avatarPath;
     const profName = document.getElementById('prof-username-title');
-    if (profName) profName.textContent = user.username;
+    if (profName) profName.textContent = shownName;
+
+    // Bot modu seçimi sadece Admin'e veya Admin panelden açıldığında görünür
+    const oppGroup = document.getElementById('create-room-opponent-group');
+    if (oppGroup) {
+      oppGroup.style.display = (user.role === 'admin' || this.allowBotRooms) ? 'block' : 'none';
+    }
+
+    // İlk kayıtta benzersiz Görünen İsim seçilmemişse zorunlu isim seçme penceresini aç
+    if (user.needsDisplayName && !this._displayNamePrompted) {
+      this._displayNamePrompted = true;
+      const dnModal = document.getElementById('modal-display-name');
+      const dnInput = document.getElementById('input-display-name');
+      if (dnInput && !dnInput.value) dnInput.value = user.username || '';
+      if (dnModal) dnModal.classList.add('open');
+    }
     const profRole = document.getElementById('prof-role-badge');
     if (profRole) profRole.textContent = user.role === 'admin' ? 'Yönetici' : 'Oyuncu';
     const profChips = document.getElementById('prof-chips-val');
@@ -632,6 +652,7 @@ class AppController {
       e.preventDefault();
       if (gateRegErr) gateRegErr.style.display = 'none';
       const u = document.getElementById('gate-reg-username').value.trim();
+      const em = document.getElementById('gate-reg-email')?.value.trim() || '';
       const p = document.getElementById('gate-reg-password').value;
       const avatarRadio = document.querySelector('input[name="gate-reg-avatar"]:checked');
       const av = avatarRadio ? avatarRadio.value : 'ali.webp';
@@ -650,7 +671,7 @@ class AppController {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: u, password: p, avatar: av, recaptchaToken })
+          body: JSON.stringify({ username: u, email: em, password: p, avatar: av, recaptchaToken })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -1571,6 +1592,15 @@ class AppController {
       return;
     }
 
+    if (msg.type === 'payment_success') {
+      if (msg.user) this.setUser(msg.user);
+      document.getElementById('modal-paytr-checkout')?.classList.remove('open');
+      this.showToast(msg.message || '✅ PayTR ödemeniz onaylandı, ürün hesabınıza eklendi!');
+      try { this.openShopModal(); } catch (e) {}
+      sound.playMeld();
+      return;
+    }
+
     if (msg.type === 'inventory_update') {
       if (this.currentUser) {
         if (msg.giftCounts) this.currentUser.giftCounts = msg.giftCounts;
@@ -1848,35 +1878,52 @@ class AppController {
     document.getElementById('btn-quick-play')?.addEventListener('click', async () => {
       sound.playClick();
       if (!this.currentUser) {
-        this.setUser({ id: 1, username: 'Oyuncu', chips: 100000, diamonds: 500, level: 1, avatar: 'ali.webp' });
+        this.openAuthModal('login');
+        return;
       }
 
-      // Varsa açık bir masaya katıl, yoksa derhal yeni bir masa açıp masaya otur!
+      // Hızlı Başla: Önce boş yeri olan ve giriş şartı tutan açık bir canlı odaya at!
       try {
         const res = await fetch('/api/rooms');
         const data = await res.json();
-        if (data.rooms && data.rooms.length > 0) {
-          this.joinTable(data.rooms[0]);
+        const myChips = this.currentUser.chips || 0;
+        const myRank = this.currentUser.rank_points || 0;
+        const openRoom = (data.rooms || []).find(r =>
+          !r.isFull && (r.playersCount || 0) < 4 &&
+          (this.currentUser.role === 'admin' || myRank >= (r.minRankPoints || 0)) &&
+          myChips >= (r.minChips || r.stake || 0)
+        );
+        if (openRoom) {
+          this.showToast(`🎲 "${openRoom.name}" masasına yerleştiriliyorsunuz...`);
+          this.joinTable(openRoom, false);
           return;
         }
       } catch (e) {}
 
-      // Masalar boşsa kullanıcıyı bekletmeden anında 101 Okey masasına sok
-      const quickRoom = {
-        id: 'M' + Math.floor(1000 + Math.random() * 9000),
-        name: 'Hızlı 101 Masası',
-        stake: 25000,
-        rules: {
-          isKatlamali: false,
-          hasPenalties: true,
-          isEsli: false,
-          hasGosterge: false,
-          totalRounds: 5,
-          gameType: '101',
-          opponentType: 'bots'
+      // Açık boş oda yoksa anında yeni bir canlı çok oyunculu masa kur ve otur
+      try {
+        const createRes = await fetch('/api/rooms/create', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': this.authToken ? `Bearer ${this.authToken}` : ''
+          },
+          body: JSON.stringify({
+            name: `${this.currentUser.display_name || this.currentUser.username}'in Hızlı Masası`,
+            stake: 2500,
+            totalRounds: 5,
+            gameType: '101',
+            opponentType: 'humans',
+            isPrivate: false
+          })
+        });
+        const cd = await createRes.json();
+        if (cd.success && cd.room) {
+          this.joinTable(cd.room, false);
+          return;
         }
-      };
-      this.joinTable(quickRoom);
+      } catch (e) {}
+      this.showToast('Şu an uygun boş masa bulunamadı. Yeni Masa Kur ile oda açabilirsiniz.', true);
     });
 
     document.getElementById('btn-open-create-room')?.addEventListener('click', () => {
@@ -1910,7 +1957,10 @@ class AppController {
       const name = document.getElementById('create-room-name').value.trim() || 'Özel Masa';
       const gameType = document.getElementById('create-room-game-type')?.value || '101';
       const isDuz = gameType === 'duz';
-      const opponentType = document.getElementById('create-room-opponent-type')?.value || 'bots';
+      const canUseBots = this.currentUser?.role === 'admin' || !!this.allowBotRooms;
+      const rawOpp = document.getElementById('create-room-opponent-type')?.value || 'humans';
+      const opponentType = (rawOpp === 'bots' && canUseBots) ? 'bots' : 'humans';
+      const isPrivate = !!document.getElementById('create-room-private')?.checked;
       const stake = parseInt(document.getElementById('create-room-stake').value, 10) || 25000;
       const totalRounds = parseInt(document.getElementById('create-room-rounds').value, 10) || 5;
       const minRankPoints = parseInt(document.getElementById('create-room-min-rank')?.value || '0', 10) || 0;
@@ -1923,6 +1973,7 @@ class AppController {
         stake,
         minRankPoints,
         minChips: stake,
+        isPrivate,
         rules: {
           isKatlamali,
           hasPenalties,
@@ -1931,7 +1982,8 @@ class AppController {
           totalRounds,
           gameType,
           opponentType,
-          minRankPoints
+          minRankPoints,
+          isPrivate
         }
       };
 
@@ -1969,6 +2021,8 @@ class AppController {
   // 6. MASA VE OYUN BAŞLATMA
   // ========================================================
   joinTable(room, asSpectator = false, asPartner = false) {
+    this.afkTimeoutCount = 0;
+    document.body.classList.add('in-table-mode');
     if (!this.currentUser) {
       this.setUser({ id: 1, username: 'Oyuncu', chips: 100000, diamonds: 500, level: 1, avatar: 'ali.webp' });
     }
@@ -2333,6 +2387,8 @@ class AppController {
   }
 
   leaveTableToLobby() {
+    this.afkTimeoutCount = 0;
+    document.body.classList.remove('in-table-mode');
     clearInterval(this.turnTimerInterval);
     this.turnTimerInterval = null;
     clearInterval(this.graceTimerInterval);
@@ -2718,14 +2774,25 @@ class AppController {
     }
   }
 
-  forceAutoDiscard(playerIdx) {
+  forceAutoDiscard(playerIdx, isFromTimeout = true) {
     if (!this.game) return;
     const hand = this.game.hands[playerIdx];
     if (!hand || hand.length === 0) return;
-    const lastTile = hand[hand.length - 1];
-    if (playerIdx === 0) {
-      this.showToast('Süre bittiği için taş otomatik atıldı.', true);
+
+    // 2 kez üst üste süre biter ve oyuncu taş atmazsa odadan otomatik atılır (Oto Oyna açık değilse)
+    if (playerIdx === 0 && isFromTimeout && !this.autoPlay) {
+      this.afkTimeoutCount = (this.afkTimeoutCount || 0) + 1;
+      if (this.afkTimeoutCount >= 2) {
+        this.afkTimeoutCount = 0;
+        this.showToast('⏰ 2 kez üst üste hamle yapmadığınız için masadan çıkarıldınız!', true);
+        setTimeout(() => this.leaveTableToLobby(), 600);
+        return;
+      } else {
+        this.showToast('⚠️ 1. Süre Aşımı! Bir kez daha hamle yapmazsanız masadan atılacaksınız!', true);
+      }
     }
+
+    const lastTile = hand[hand.length - 1];
     const res = this.game.discardTile(playerIdx, lastTile.id);
     if (!res || !res.success) {
       this.game.takenDiscardTile = null;
@@ -4436,6 +4503,7 @@ class AppController {
 
   handleDiscard() {
     if (!this.game) return;
+    this.afkTimeoutCount = 0;
     if (this.game.activePlayer !== 0) {
       this.showToast('Sıra sizde değil!', true);
       return;
@@ -5893,24 +5961,13 @@ class AppController {
             <button class="btn btn-gold btn-sm btn-buy-tariff">Satın Al</button>
           </div>
         `;
-        card.querySelector('.btn-buy-tariff')?.addEventListener('click', async () => {
-          try {
-            const res = await fetch('/api/shop/buy-tariff', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
-              body: JSON.stringify({ tariffId: pkg.id })
-            });
-            const d = await res.json();
-            if (res.ok && d.success && d.user) {
-              this.setUser(d.user);
-              this.showToast(d.message || 'Çip paketi tanımlandı!');
-              sound.playMeld();
-            } else {
-              this.showToast(d.reason || 'Sipariş başarısız.', true);
-            }
-          } catch (e) {
-            this.showToast('Ödeme servisine bağlanılamadı.', true);
-          }
+        card.querySelector('.btn-buy-tariff')?.addEventListener('click', () => {
+          this.openPaytrCheckout({
+            id: pkg.id,
+            name: pkg.name,
+            price: pkg.priceTl,
+            summary: `${pkg.icon} <b>${pkg.name}</b> — ${pkg.chips.toLocaleString('tr-TR')} Çip + ${pkg.bonusDiamonds} Elmas • <b>${pkg.priceTl.toFixed(2).replace('.', ',')} TL</b>`
+          });
         });
         grid.appendChild(card);
       }
@@ -5930,9 +5987,11 @@ class AppController {
 
       const card = document.createElement('div');
       card.className = `shop-item-card ${isOwned ? 'owned' : ''}`;
-      const priceStr = item.currency === 'diamonds'
-        ? `💎 ${item.price.toLocaleString('tr-TR')}`
-        : `🪙 ${item.price.toLocaleString('tr-TR')}`;
+      const priceStr = item.currency === 'tl'
+        ? `💳 ${Number(item.price).toFixed(2).replace('.', ',')} TL`
+        : (item.currency === 'diamonds'
+          ? `💎 ${item.price.toLocaleString('tr-TR')}`
+          : `🪙 ${item.price.toLocaleString('tr-TR')}`);
 
       let actionBtnHtml = `<button class="btn btn-gold btn-sm btn-shop-act">${isGift ? `Paket Al (+${item.packQty || 1})` : 'Satın Al'}</button>`;
       if (isEquipped) {
@@ -5976,6 +6035,13 @@ class AppController {
               this.showToast(d.message || 'Güncellendi!');
               sound.playClick();
             }
+          } else if (item.currency === 'tl') {
+            this.openPaytrCheckout({
+              id: item.id,
+              name: item.name,
+              price: item.price,
+              summary: `${item.icon} <b>${item.name}</b> — <b>${Number(item.price).toFixed(2).replace('.', ',')} TL</b>`
+            });
           } else {
             const res = await fetch('/api/shop/buy', {
               method: 'POST',
@@ -6152,6 +6218,23 @@ class AppController {
       }
 
       // Google reCAPTCHA v2 Dinamik Yükleme (Admin Panelden Aç/Kapa)
+      this.allowBotRooms = !!t.allowBotRooms;
+      this.siteLegalInfo = {
+        companyName: t.companyName || t.siteName || 'HancıOkey',
+        domain: t.siteDomain || window.location.hostname || 'hanciokey.com',
+        contactEmail: t.contactEmail || 'iletisim@hanciokey.com',
+        address: t.siteAddress || 'İstanbul, Türkiye',
+        phone: t.sitePhone || ''
+      };
+      const fEmail = document.getElementById('footer-contact-email');
+      if (fEmail) fEmail.textContent = this.siteLegalInfo.contactEmail;
+      const fCopy = document.getElementById('footer-brand-copy');
+      if (fCopy) fCopy.textContent = `© ${this.siteLegalInfo.companyName} — ${this.siteLegalInfo.domain}`;
+      const oppGrp = document.getElementById('create-room-opponent-group');
+      if (oppGrp && this.currentUser) {
+        oppGrp.style.display = (this.currentUser.role === 'admin' || this.allowBotRooms) ? 'block' : 'none';
+      }
+
       this.recaptchaEnabled = !!(t.recaptchaEnabled && t.recaptchaSiteKey);
       if (this.recaptchaEnabled) {
         const renderRecaptchas = () => {
@@ -6515,8 +6598,203 @@ class AppController {
     }
     this.openScoreboardModal();
   }
+
+  // ========================================================
+  // 17. BENZERSİZ GÖRÜNEN İSİM, PAYTR GÜVENLİ ÖDEME & YASAL SÖZLEŞMELER
+  // ========================================================
+  openPaytrCheckout(item) {
+    if (!this.authToken || !this.currentUser) {
+      this.showToast('Ödeme yapmak için lütfen giriş yapın.', true);
+      return;
+    }
+    this.pendingPaytrItem = item;
+    const modal = document.getElementById('modal-paytr-checkout');
+    const stepForm = document.getElementById('paytr-step-form');
+    const stepFrame = document.getElementById('paytr-step-iframe');
+    const sumEl = document.getElementById('paytr-item-summary');
+    const errEl = document.getElementById('paytr-error-box');
+    const nameIn = document.getElementById('paytr-user-name');
+    const emailIn = document.getElementById('paytr-user-email');
+
+    if (stepForm) stepForm.style.display = 'block';
+    if (stepFrame) stepFrame.style.display = 'none';
+    if (errEl) errEl.style.display = 'none';
+    if (sumEl) sumEl.innerHTML = item.summary || `<b>${item.name}</b> — <b>${Number(item.price).toFixed(2).replace('.', ',')} TL</b>`;
+    if (nameIn && !nameIn.value) nameIn.value = this.currentUser.display_name || this.currentUser.username || '';
+    if (emailIn && !emailIn.value) emailIn.value = this.currentUser.email || '';
+
+    if (modal) modal.classList.add('open');
+  }
+
+  openLegalModal(type) {
+    const info = this.siteLegalInfo || {
+      companyName: 'HancıOkey',
+      domain: 'hanciokey.com',
+      contactEmail: 'iletisim@hanciokey.com',
+      address: 'İstanbul, Türkiye',
+      phone: ''
+    };
+    const titleEl = document.getElementById('legal-modal-title');
+    const bodyEl = document.getElementById('legal-modal-body');
+    const modal = document.getElementById('modal-legal');
+    if (!titleEl || !bodyEl || !modal) return;
+
+    const docs = {
+      terms: {
+        title: `📜 ${info.companyName} Kullanıcı Sözleşmesi`,
+        html: `
+          <p><b>1. Taraflar:</b> İşbu sözleşme, <b>${info.domain}</b> alan adı üzerinden hizmet veren <b>${info.companyName}</b> ile siteye üye olan kullanıcı arasında elektronik ortamda onaylanarak yürürlüğe girer.</p><br>
+          <p><b>2. Hizmetin Kapsamı:</b> ${info.companyName}, 101 Okey ve Klasik Düz Okey oyunlarını eğlence amaçlı dijital ortamda sunan bir çevrimiçi oyun platformudur. Oyun içi çip, elmas ve sanal hediyelerin gerçek para karşılığı nakde çevrilmesi veya üçüncü kişilere satılması yasaktır.</p><br>
+          <p><b>3. Hesap Güvenliği ve Tek Oturum:</b> Her kullanıcı yalnızca kendi hesabıyla tek aktif oturumda oynayabilir. Hile, bot, hakaret veya suistimal tespitinde hesap süresiz engellenebilir.</p><br>
+          <p><b>4. İletişim:</b> Her türlü soru ve talep için <b>${info.contactEmail}</b> adresinden bize ulaşabilirsiniz.</p>
+        `
+      },
+      distance: {
+        title: `📄 Mesafeli Satış Sözleşmesi (${info.companyName})`,
+        html: `
+          <p><b>1. Satıcı Bilgileri:</b><br>Unvan: <b>${info.companyName}</b><br>Web Sitesi: <b>https://${info.domain}</b><br>E-posta: <b>${info.contactEmail}</b><br>Adres: ${info.address}${info.phone ? `<br>Telefon: ${info.phone}` : ''}</p><br>
+          <p><b>2. Sözleşmenin Konusu:</b> Alıcının ${info.domain} üzerinden elektronik ortamda siparişini verdiği dijital oyun içi çip, elmas, sanal hediye paketi ve kozmetik ürünlerin satışı ve anında dijital teslimatına ilişkin 6502 sayılı Tüketicinin Korunması Hakkında Kanun ve Mesafeli Sözleşmeler Yönetmeliği hükümlerince hak ve yükümlülüklerin belirlenmesidir.</p><br>
+          <p><b>3. Teslimat ve İfa:</b> Ödeme PayTR güvenli ödeme altyapısı üzerinden onaylandığı anda dijital ürünler alıcının ${info.domain} hesabına <b>anında ve otomatik</b> olarak tanımlanır. Fiziki kargo gönderimi bulunmamaktadır.</p><br>
+          <p><b>4. Ödeme Güvenliği:</b> Kart bilgileri 256-Bit SSL sertifikası ile doğrudan <b>PayTR</b> güvencesinde işlenir; ${info.companyName} sunucularında kart bilgisi saklanmaz.</p>
+        `
+      },
+      refund: {
+        title: `🔄 İptal ve İade Şartları`,
+        html: `
+          <p><b>1. Dijital Ürünlerde Cayma Hakkı:</b> 6502 sayılı Kanun ve Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin (ğ) bendi uyarınca <i>"Elektronik ortamda anında ifa edilen hizmetler veya tüketiciye anında teslim edilen gayrimaddi mallara ilişkin sözleşmelerde"</i> cayma hakkı kullanılamaz.</p><br>
+          <p><b>2. Teslimat Sonrası İade:</b> Satın alınan dijital çip, elmas, hediye paketi ve kozmetik ürünler ödeme onayı ile birlikte hesaba anında teslim edildiğinden, teslimat tamamlandıktan sonra iade/iptal yapılamamaktadır.</p><br>
+          <p><b>3. Teknik Hata / Mükerrer Ödeme:</b> Teknik bir aksaklık sonucu hesabına yansımayan veya mükerrer tahsil edilen ödemeler için sipariş numaranızla <b>${info.contactEmail}</b> adresine başvurduğunuzda en geç 3 iş günü içinde inceleme yapılarak iade veya bakiye tanımlaması gerçekleştirilir.</p>
+        `
+      },
+      privacy: {
+        title: `🔒 Gizlilik Politikası ve KVKK Aydınlatma Metni`,
+        html: `
+          <p><b>Veri Sorumlusu:</b> ${info.companyName} (${info.domain} — ${info.contactEmail})</p><br>
+          <p><b>1. İşlenen Veriler:</b> Üyelik sırasında sağladığınız kullanıcı adı, görünen isim, e-posta adresi, IP bilgisi ve ödeme esnasında PayTR güvenli ödeme sistemi için gereken fatura/iletişim bilgileri yalnızca hizmetin ifası ve yasal yükümlülükler kapsamında işlenir.</p><br>
+          <p><b>2. Veri Güvenliği:</b> Şifreler tek yönlü kriptografik özetleme (PBKDF2-SHA512) ile saklanır. Kredi/banka kartı bilgileriniz kesinlikle sunucularımızda tutulmaz.</p><br>
+          <p><b>3. KVKK Haklarınız:</b> 6698 sayılı KVKK'nın 11. maddesi kapsamındaki veri silme, güncelleme ve bilgi alma taleplerinizi <b>${info.contactEmail}</b> adresine iletebilirsiniz.</p>
+        `
+      },
+      contact: {
+        title: `📞 İletişim Bilgileri (${info.companyName})`,
+        html: `
+          <p><b>Platform / Marka:</b> ${info.companyName}</p>
+          <p><b>Web Adresi:</b> https://${info.domain}</p>
+          <p><b>Destek & İletişim E-posta:</b> <a href="mailto:${info.contactEmail}" style="color:#ffd54f;">${info.contactEmail}</a></p>
+          <p><b>Adres:</b> ${info.address}</p>
+          ${info.phone ? `<p><b>Telefon:</b> ${info.phone}</p>` : ''}
+          <br>
+          <p style="color:#94a3b8;">Oyun içi sorunlarınız ve ödeme destek talepleriniz için ayrıca lobi içindeki <b>🎫 Destek</b> bölümünden 7/24 talep oluşturabilirsiniz.</p>
+        `
+      }
+    };
+
+    const doc = docs[type] || docs.terms;
+    titleEl.textContent = doc.title;
+    bodyEl.innerHTML = doc.html;
+    modal.classList.add('open');
+  }
+
+  initDisplayNamePaytrAndLegal() {
+    // 1. Benzersiz Görünen İsim Formu
+    document.getElementById('form-display-name')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('display-name-error');
+      const dn = document.getElementById('input-display-name')?.value?.trim() || '';
+      if (errEl) errEl.style.display = 'none';
+      try {
+        const res = await fetch('/api/user/display-name', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ displayName: dn })
+        });
+        const d = await res.json();
+        if (res.ok && d.success && d.user) {
+          this.setUser(d.user);
+          document.getElementById('modal-display-name')?.classList.remove('open');
+          this.showToast(`✅ Hoş geldin ${d.user.display_name}! İsmin başarıyla kaydedildi.`);
+        } else if (errEl) {
+          errEl.textContent = d.reason || 'Bu isim kullanılamıyor.';
+          errEl.style.display = 'block';
+        }
+      } catch (err) {
+        if (errEl) { errEl.textContent = 'Sunucuya bağlanılamadı.'; errEl.style.display = 'block'; }
+      }
+    });
+
+    // 2. PayTR Ödeme Modalı & iFrame Başlatma
+    document.getElementById('btn-close-paytr')?.addEventListener('click', () => {
+      document.getElementById('modal-paytr-checkout')?.classList.remove('open');
+      const frame = document.getElementById('paytriframe');
+      if (frame) frame.src = 'about:blank';
+    });
+
+    document.getElementById('form-paytr-billing')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.pendingPaytrItem) return;
+      const errEl = document.getElementById('paytr-error-box');
+      const btn = document.getElementById('btn-paytr-start');
+      if (errEl) errEl.style.display = 'none';
+      if (btn) { btn.disabled = true; btn.textContent = 'PayTR Güvenli Bağlantı Kuruluyor...'; }
+
+      try {
+        const res = await fetch('/api/paytr/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({
+            itemId: this.pendingPaytrItem.id,
+            userName: document.getElementById('paytr-user-name')?.value?.trim(),
+            email: document.getElementById('paytr-user-email')?.value?.trim(),
+            userPhone: document.getElementById('paytr-user-phone')?.value?.trim(),
+            userAddress: document.getElementById('paytr-user-address')?.value?.trim()
+          })
+        });
+        const d = await res.json();
+        if (res.ok && d.success && d.token) {
+          document.getElementById('paytr-step-form').style.display = 'none';
+          document.getElementById('paytr-step-iframe').style.display = 'block';
+          const frame = document.getElementById('paytriframe');
+          if (frame) {
+            frame.src = `https://www.paytr.com/odeme/guvenli/${encodeURIComponent(d.token)}`;
+            if (typeof window.iFrameResize === 'function') {
+              try { window.iFrameResize({}, '#paytriframe'); } catch (e) {}
+            }
+          }
+        } else if (errEl) {
+          errEl.textContent = d.reason || 'PayTR başlatılamadı.';
+          errEl.style.display = 'block';
+        }
+      } catch (err) {
+        if (errEl) { errEl.textContent = 'Ödeme sunucusuna bağlanılamadı.'; errEl.style.display = 'block'; }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔒 PayTR Güvenli Ödeme Ekranına Geç'; }
+      }
+    });
+
+    // 3. Yasal Sözleşme Linkleri & Kapatma
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest('.legal-open-link');
+      if (!link) return;
+      e.preventDefault();
+      this.openLegalModal(link.dataset.legal || 'terms');
+    });
+    document.getElementById('btn-close-legal')?.addEventListener('click', () => {
+      document.getElementById('modal-legal')?.classList.remove('open');
+    });
+
+    // PayTR geri dönüş URL kontrolü (?payment=success / ?payment=fail)
+    const pStatus = new URLSearchParams(window.location.search).get('payment');
+    if (pStatus === 'success') {
+      this.showToast('✅ Ödemeniz alındı! PayTR onayından sonra ürününüz hesabınıza otomatik yansıyacaktır.');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (pStatus === 'fail') {
+      this.showToast('❌ Ödeme işlemi tamamlanamadı veya iptal edildi.', true);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   window.app = new AppController();
+  window.app.initDisplayNamePaytrAndLegal();
 });

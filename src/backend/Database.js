@@ -232,9 +232,27 @@ class DatabaseManager {
         active INTEGER DEFAULT 1,
         sort_order INTEGER DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS paytr_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        merchant_oid TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        item_name TEXT NOT NULL,
+        item_category TEXT NOT NULL,
+        amount_kurus INTEGER NOT NULL,
+        chips_amount INTEGER DEFAULT 0,
+        diamonds_amount INTEGER DEFAULT 0,
+        pack_qty INTEGER DEFAULT 1,
+        status TEXT DEFAULT 'pending',
+        fail_reason TEXT DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        paid_at TEXT
+      );
     `);
 
-    // OAuth, Mağaza, İstatistik, Rütbe & Oyuncu ID kolonları (mevcut veritabanları için güvenli migrasyon)
+    // OAuth, Mağaza, İstatistik, Rütbe, Görünen İsim & Oyuncu ID kolonları
     try { this.db.exec('ALTER TABLE users ADD COLUMN oauth_provider TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN oauth_id TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN login_streak INTEGER DEFAULT 0'); } catch (e) {}
@@ -247,6 +265,7 @@ class DatabaseManager {
     try { this.db.exec('ALTER TABLE users ADD COLUMN referred_by TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN rank_points INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN player_code TEXT'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE users ADD COLUMN display_name TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE user_inventory ADD COLUMN quantity INTEGER DEFAULT 1'); } catch (e) {}
     try { this.db.exec('ALTER TABLE shop_items ADD COLUMN pack_qty INTEGER DEFAULT 1'); } catch (e) {}
 
@@ -290,7 +309,17 @@ class DatabaseManager {
       ['play_rank_points', '10'],
       ['recaptcha_enabled', 'false'],
       ['recaptcha_site_key', ''],
-      ['recaptcha_secret_key', '']
+      ['recaptcha_secret_key', ''],
+      ['allow_bot_rooms', 'false'],
+      ['online_count_offset', '0'],
+      ['paytr_merchant_id', ''],
+      ['paytr_merchant_key', ''],
+      ['paytr_merchant_salt', ''],
+      ['paytr_test_mode', '1'],
+      ['site_contact_email', 'iletisim@hanciokey.com'],
+      ['site_company_name', 'HancıOkey'],
+      ['site_address', 'İstanbul, Türkiye'],
+      ['site_phone', '']
     ];
 
     const insertSetting = this.db.prepare(
@@ -437,13 +466,15 @@ class DatabaseManager {
 
   // --- KULLANICI İŞLEMLERİ (PREPARED STATEMENTS İLE %100 GÜVENLİ) ---
   getUserById(id) {
-    const stmt = this.db.prepare('SELECT id, player_code, username, email, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, xp_boost_until, created_at FROM users WHERE id = ?');
+    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, xp_boost_until, created_at FROM users WHERE id = ?');
     const user = stmt.get(id);
     if (user) {
       if (!user.player_code) {
         user.player_code = String(100000 + user.id);
         try { this.db.prepare('UPDATE users SET player_code = ? WHERE id = ?').run(user.player_code, user.id); } catch (e) {}
       }
+      user.display_name = user.display_name || '';
+      user.needsDisplayName = !user.display_name && user.role !== 'admin';
       user.rank_points = user.rank_points || 0;
       user.rankInfo = this.getRankInfo(user.rank_points);
       user.inventory = this.getUserInventory(id);
@@ -456,6 +487,51 @@ class DatabaseManager {
       }
     }
     return user;
+  }
+
+  isDisplayNameTaken(displayName, excludeUserId = null) {
+    const clean = String(displayName || '').trim();
+    if (!clean) return false;
+    const row = excludeUserId
+      ? this.db.prepare('SELECT id FROM users WHERE (LOWER(display_name) = LOWER(?) OR LOWER(username) = LOWER(?)) AND id != ?').get(clean, clean, excludeUserId)
+      : this.db.prepare('SELECT id FROM users WHERE LOWER(display_name) = LOWER(?) OR LOWER(username) = LOWER(?)').get(clean, clean);
+    return !!row;
+  }
+
+  updateUserDisplayName(userId, displayName) {
+    const clean = String(displayName || '').trim();
+    if (clean.length < 3 || clean.length > 28) {
+      return { success: false, reason: 'Görünen isim 3 ile 28 karakter arasında olmalıdır.' };
+    }
+    if (this.isDisplayNameTaken(clean, userId)) {
+      return { success: false, reason: 'Bu isim başka bir oyuncu tarafından kullanılıyor! Lütfen başka bir isim seçin.' };
+    }
+    this.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(clean, userId);
+    return { success: true, user: this.getUserById(userId) };
+  }
+
+  // --- PAYTR GÜVENLİ SİPARİŞ YÖNETİMİ (ATOMIC IDEMPOTENCY) ---
+  createPaytrOrder({ merchantOid, userId, username, itemId, itemName, itemCategory, amountKurus, chipsAmount = 0, diamondsAmount = 0, packQty = 1 }) {
+    this.db.prepare(`
+      INSERT INTO paytr_orders (merchant_oid, user_id, username, item_id, item_name, item_category, amount_kurus, chips_amount, diamonds_amount, pack_qty, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+    `).run(merchantOid, userId, username, itemId, itemName, itemCategory, amountKurus, chipsAmount, diamondsAmount, packQty);
+    return this.getPaytrOrder(merchantOid);
+  }
+
+  getPaytrOrder(merchantOid) {
+    return this.db.prepare('SELECT * FROM paytr_orders WHERE merchant_oid = ?').get(merchantOid);
+  }
+
+  completePaytrOrderAtomic(merchantOid) {
+    // Atomik güncelleme: sadece status = 'pending' ise 'paid' yapar (çift bakiye yüklemeyi %100 engeller)
+    const info = this.db.prepare("UPDATE paytr_orders SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE merchant_oid = ? AND status = 'pending'").run(merchantOid);
+    if (!info || info.changes !== 1) return null;
+    return this.getPaytrOrder(merchantOid);
+  }
+
+  failPaytrOrder(merchantOid, reason = '') {
+    this.db.prepare("UPDATE paytr_orders SET status = 'failed', fail_reason = ? WHERE merchant_oid = ? AND status = 'pending'").run(String(reason || '').slice(0, 200), merchantOid);
   }
 
   findUserByIdOrUsername(query) {

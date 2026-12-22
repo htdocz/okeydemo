@@ -954,6 +954,63 @@
                 <label>reCAPTCHA Secret Key (Gizli Anahtar)</label>
                 <input type="password" class="form-control" id="setting-recaptcha-secret-key" placeholder="6Lc...">
               </div>
+
+              <!-- ONLİNE SAYACI & BOT MODU KONTROLÜ -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #10b981; font-weight: 800;">🟢 Online Oyuncu Sayacı & Bot Modu (Test Ayarı)</label>
+              </div>
+              <div class="form-group">
+                <label>Online Sayacı Ek Sayı (+Offset — Örn: 100 yazarsan 10+100=110 görünür)</label>
+                <input type="number" class="form-control" id="setting-online-offset" value="0" min="0">
+              </div>
+              <div class="form-group">
+                <label>Yapay Zeka (Bot) Masaları (Normal Oyunculara Aç/Kapa)</label>
+                <select class="form-control" id="setting-allow-bots">
+                  <option value="false">❌ Kapalı (Sadece Gerçek Oyuncular — Admin Test Edebilir)</option>
+                  <option value="true">✅ Açık (Herkes Bot Masası Açabilir)</option>
+                </select>
+              </div>
+
+              <!-- PAYTR ÖDEME SİSTEMİ & YASAL SÖZLEŞME BİLGİLERİ -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #f59e0b; font-weight: 800;">💳 PayTR Güvenli Ödeme (iFrame) & Yasal Sözleşme Bilgileri</label>
+                <small style="display:block; color:#94a3b8; margin-top:4px;">PayTR Bildirim URL (Mağaza Paneli): <b>https://hanciokey.com/api/paytr/callback</b> (veya <b>/paytr_bildirim.php</b>)</small>
+              </div>
+              <div class="form-group">
+                <label>PayTR Merchant ID</label>
+                <input type="text" class="form-control" id="setting-paytr-id" placeholder="Örn: 123456">
+              </div>
+              <div class="form-group">
+                <label>PayTR Merchant Key</label>
+                <input type="password" class="form-control" id="setting-paytr-key" placeholder="PayTR Mağaza Anahtarı">
+              </div>
+              <div class="form-group">
+                <label>PayTR Merchant Salt</label>
+                <input type="password" class="form-control" id="setting-paytr-salt" placeholder="PayTR Mağaza Gizli Anahtarı">
+              </div>
+              <div class="form-group">
+                <label>PayTR Çalışma Modu</label>
+                <select class="form-control" id="setting-paytr-test">
+                  <option value="1">🧪 Test Modu (test_mode = 1)</option>
+                  <option value="0">🚀 Canlı Yayın (test_mode = 0)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>İletişim E-posta (Sözleşmeler & PayTR Onayı)</label>
+                <input type="email" class="form-control" id="setting-contact-email" value="iletisim@hanciokey.com" placeholder="iletisim@hanciokey.com">
+              </div>
+              <div class="form-group">
+                <label>Şirket / Platform Adı (Sözleşmeler)</label>
+                <input type="text" class="form-control" id="setting-company-name" value="HancıOkey" placeholder="HancıOkey">
+              </div>
+              <div class="form-group">
+                <label>İletişim Adresi</label>
+                <input type="text" class="form-control" id="setting-site-address" value="İstanbul, Türkiye">
+              </div>
+              <div class="form-group">
+                <label>İletişim Telefonu (Opsiyonel)</label>
+                <input type="text" class="form-control" id="setting-site-phone" placeholder="0850 ...">
+              </div>
             </div>
             <div style="padding: 0 20px 20px;">
               <button type="submit" class="btn btn-success">Değişiklikleri Veritabanına Kaydet</button>
@@ -1430,6 +1487,16 @@
             setVal('setting-recaptcha-enabled', s.settings.recaptcha_enabled || 'false');
             setVal('setting-recaptcha-site-key', s.settings.recaptcha_site_key || '');
             setVal('setting-recaptcha-secret-key', s.settings.recaptcha_secret_key || '');
+            setVal('setting-online-offset', s.settings.online_count_offset || '0');
+            setVal('setting-allow-bots', s.settings.allow_bot_rooms || 'false');
+            setVal('setting-paytr-id', s.settings.paytr_merchant_id || '');
+            setVal('setting-paytr-key', s.settings.paytr_merchant_key || '');
+            setVal('setting-paytr-salt', s.settings.paytr_merchant_salt || '');
+            setVal('setting-paytr-test', s.settings.paytr_test_mode ?? '1');
+            setVal('setting-contact-email', s.settings.site_contact_email || 'iletisim@hanciokey.com');
+            setVal('setting-company-name', s.settings.site_company_name || 'HancıOkey');
+            setVal('setting-site-address', s.settings.site_address || 'İstanbul, Türkiye');
+            setVal('setting-site-phone', s.settings.site_phone || '');
           }
 
           // Dashboard Canlı Masalar Tablosu
@@ -1847,7 +1914,17 @@
         play_rank_points: document.getElementById('setting-play-rp')?.value || '10',
         recaptcha_enabled: document.getElementById('setting-recaptcha-enabled')?.value || 'false',
         recaptcha_site_key: document.getElementById('setting-recaptcha-site-key')?.value.trim() || '',
-        recaptcha_secret_key: document.getElementById('setting-recaptcha-secret-key')?.value.trim() || ''
+        recaptcha_secret_key: document.getElementById('setting-recaptcha-secret-key')?.value.trim() || '',
+        online_count_offset: document.getElementById('setting-online-offset')?.value || '0',
+        allow_bot_rooms: document.getElementById('setting-allow-bots')?.value || 'false',
+        paytr_merchant_id: document.getElementById('setting-paytr-id')?.value.trim() || '',
+        paytr_merchant_key: document.getElementById('setting-paytr-key')?.value.trim() || '',
+        paytr_merchant_salt: document.getElementById('setting-paytr-salt')?.value.trim() || '',
+        paytr_test_mode: document.getElementById('setting-paytr-test')?.value || '1',
+        site_contact_email: document.getElementById('setting-contact-email')?.value.trim() || 'iletisim@hanciokey.com',
+        site_company_name: document.getElementById('setting-company-name')?.value.trim() || 'HancıOkey',
+        site_address: document.getElementById('setting-site-address')?.value.trim() || 'İstanbul, Türkiye',
+        site_phone: document.getElementById('setting-site-phone')?.value.trim() || ''
       };
 
       try {
