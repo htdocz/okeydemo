@@ -583,22 +583,36 @@ class AppController {
       if (gateLoginErr) gateLoginErr.style.display = 'none';
       const u = document.getElementById('gate-login-username').value.trim();
       const p = document.getElementById('gate-login-password').value;
+      const recaptchaToken = (this.recaptchaEnabled && window.grecaptcha && this._recaptchaLoginId !== undefined)
+        ? window.grecaptcha.getResponse(this._recaptchaLoginId)
+        : '';
+      if (this.recaptchaEnabled && !recaptchaToken) {
+        if (gateLoginErr) {
+          gateLoginErr.textContent = 'Lütfen "Ben robot değilim" doğrulamasını tamamlayın.';
+          gateLoginErr.style.display = 'block';
+        }
+        return;
+      }
 
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: u, password: p })
+          body: JSON.stringify({ username: u, password: p, recaptchaToken })
         });
         const data = await res.json();
         if (res.ok && data.success) {
           this.authToken = data.token;
           localStorage.setItem('token', data.token);
+          localStorage.setItem('okey_auth_token', data.token);
           this.setUser(data.user);
           this.showToast(`Hoş geldin, ${data.user.username}!`);
           sound.playMeld();
           this.loadLobbyData();
         } else {
+          if (this.recaptchaEnabled && window.grecaptcha && this._recaptchaLoginId !== undefined) {
+            try { window.grecaptcha.reset(this._recaptchaLoginId); } catch (e) {}
+          }
           const errText = data.reason || data.error || 'Giriş yapılamadı.';
           if (gateLoginErr) {
             gateLoginErr.textContent = errText;
@@ -621,22 +635,36 @@ class AppController {
       const p = document.getElementById('gate-reg-password').value;
       const avatarRadio = document.querySelector('input[name="gate-reg-avatar"]:checked');
       const av = avatarRadio ? avatarRadio.value : 'ali.webp';
+      const recaptchaToken = (this.recaptchaEnabled && window.grecaptcha && this._recaptchaRegId !== undefined)
+        ? window.grecaptcha.getResponse(this._recaptchaRegId)
+        : '';
+      if (this.recaptchaEnabled && !recaptchaToken) {
+        if (gateRegErr) {
+          gateRegErr.textContent = 'Lütfen "Ben robot değilim" doğrulamasını tamamlayın.';
+          gateRegErr.style.display = 'block';
+        }
+        return;
+      }
 
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: u, password: p, avatar: av })
+          body: JSON.stringify({ username: u, password: p, avatar: av, recaptchaToken })
         });
         const data = await res.json();
         if (res.ok && data.success) {
           this.authToken = data.token;
           localStorage.setItem('token', data.token);
+          localStorage.setItem('okey_auth_token', data.token);
           this.setUser(data.user);
           this.showToast(`Kayıt Başarılı! 100.000 Hoş Geldin Çipi Eklendi.`);
           sound.playMeld();
           this.loadLobbyData();
         } else {
+          if (this.recaptchaEnabled && window.grecaptcha && this._recaptchaRegId !== undefined) {
+            try { window.grecaptcha.reset(this._recaptchaRegId); } catch (e) {}
+          }
           const errText = data.reason || data.error || 'Kayıt yapılamadı.';
           if (gateRegErr) {
             gateRegErr.textContent = errText;
@@ -5596,15 +5624,21 @@ class AppController {
 
     const gift = giftObj || { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay' };
 
-    // Ücretsiz çay dışındaki hediyeler çantadan 1 adet düşer (kalıcı değildir)
+    // Ücretsiz çay dışındaki hediyeler: tek kişiye 1 adet, tüm masaya (3 kişiye) 3 adet düşer!
+    const costQty = (targetSeat === -1) ? 3 : 1;
     if (gift.id !== 'tea') {
       const curCounts = this.currentUser?.giftCounts || {};
       const remQty = curCounts[gift.id] || 0;
-      if (remQty <= 0) {
-        this.showToast(`"${gift.name}" çantanızda kalmadı! Mağazadan yeni paket alabilirsiniz 💎`, true);
+      if (remQty < costQty) {
+        this.showToast(
+          targetSeat === -1
+            ? `"${gift.name}" tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${remQty})`
+            : `"${gift.name}" çantanızda kalmadı! Mağazadan yeni paket alabilirsiniz 💎`,
+          true
+        );
         return;
       }
-      curCounts[gift.id] = remQty - 1;
+      curCounts[gift.id] = remQty - costQty;
       if (curCounts[gift.id] <= 0) {
         delete curCounts[gift.id];
         this.selectedTableGift = { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay', free: true };
@@ -6095,6 +6129,55 @@ class AppController {
         if (aDef) aDef.style.display = 'none';
         if (lLogo) { lLogo.src = t.siteLogo; lLogo.style.display = 'block'; }
         if (lDef) lDef.style.display = 'none';
+      }
+
+      // Admin Panelden Gelen Masa Bahis Seçenekleri (1000, 2500 vb.) ve El Sayıları (1 = Tek Ellik)
+      if (Array.isArray(t.roomStakeOptions) && t.roomStakeOptions.length > 0) {
+        const stakeSel = document.getElementById('create-room-stake');
+        if (stakeSel) {
+          stakeSel.innerHTML = t.roomStakeOptions.map(val => {
+            const lbl = val <= 1000 ? 'Başlangıç' : val <= 2500 ? 'Mini' : val <= 5000 ? 'Acemi' : val <= 25000 ? 'Standart' : val <= 100000 ? 'Usta' : 'VIP';
+            return `<option value="${val}" ${val === 25000 ? 'selected' : ''}>${val.toLocaleString('tr-TR')} Çip (${lbl})</option>`;
+          }).join('');
+        }
+      }
+      if (Array.isArray(t.roomRoundOptions) && t.roomRoundOptions.length > 0) {
+        const roundSel = document.getElementById('create-room-rounds');
+        if (roundSel) {
+          roundSel.innerHTML = t.roomRoundOptions.map(val => {
+            const lbl = val === 1 ? 'Tek Ellik' : val <= 3 ? 'Hızlı' : val <= 5 ? 'Standart' : val <= 7 ? 'Usta' : 'Turnuva';
+            return `<option value="${val}" ${val === 5 ? 'selected' : ''}>${val} El (${lbl})</option>`;
+          }).join('');
+        }
+      }
+
+      // Google reCAPTCHA v2 Dinamik Yükleme (Admin Panelden Aç/Kapa)
+      this.recaptchaEnabled = !!(t.recaptchaEnabled && t.recaptchaSiteKey);
+      if (this.recaptchaEnabled) {
+        const renderRecaptchas = () => {
+          if (!window.grecaptcha || typeof window.grecaptcha.render !== 'function') return;
+          const loginBox = document.getElementById('gate-recaptcha-login');
+          const regBox = document.getElementById('gate-recaptcha-register');
+          if (loginBox && this._recaptchaLoginId === undefined) {
+            this._recaptchaLoginId = window.grecaptcha.render(loginBox, { sitekey: t.recaptchaSiteKey, theme: 'dark' });
+          }
+          if (regBox && this._recaptchaRegId === undefined) {
+            this._recaptchaRegId = window.grecaptcha.render(regBox, { sitekey: t.recaptchaSiteKey, theme: 'dark' });
+          }
+        };
+        if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
+          renderRecaptchas();
+        } else {
+          window.onHanciRecaptchaLoad = renderRecaptchas;
+          if (!document.getElementById('google-recaptcha-script')) {
+            const sc = document.createElement('script');
+            sc.id = 'google-recaptcha-script';
+            sc.src = 'https://www.google.com/recaptcha/api.js?onload=onHanciRecaptchaLoad&render=explicit';
+            sc.async = true;
+            sc.defer = true;
+            document.head.appendChild(sc);
+          }
+        }
       }
       if (t.tableFelt && (!this.currentUser || !this.currentUser.equipped_theme || this.currentUser.equipped_theme === 'emerald')) {
         const surf = document.querySelector('.table-surface');

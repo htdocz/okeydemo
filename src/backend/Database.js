@@ -280,7 +280,17 @@ class DatabaseManager {
       ['smtp_port', '587'],
       ['smtp_user', ''],
       ['smtp_pass', ''],
-      ['smtp_from', '']
+      ['smtp_from', ''],
+      ['room_stake_options', '1000,2500,5000,25000,100000,500000'],
+      ['room_round_options', '1,3,5,7,11'],
+      ['min_room_stake', '1000'],
+      ['referral_bonus_chips', '25000'],
+      ['bankruptcy_chips', '25000'],
+      ['win_rank_points', '35'],
+      ['play_rank_points', '10'],
+      ['recaptcha_enabled', 'false'],
+      ['recaptcha_site_key', ''],
+      ['recaptcha_secret_key', '']
     ];
 
     const insertSetting = this.db.prepare(
@@ -654,7 +664,7 @@ class DatabaseManager {
   }
 
   getAllTickets(limit = 100) {
-    return this.db.prepare('SELECT * FROM support_tickets ORDER BY CASE WHEN status = "open" THEN 0 ELSE 1 END, id DESC LIMIT ?').all(limit);
+    return this.db.prepare("SELECT * FROM support_tickets ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, id DESC LIMIT ?").all(limit);
   }
 
   replySupportTicket(ticketId, adminReply, status = 'answered') {

@@ -121,11 +121,43 @@ const server = http.createServer(async (req, res) => {
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = parsedUrl.pathname;
 
+  // Google reCAPTCHA v2 Sunucu Doğrulaması (Admin Panelden Aç/Kapa)
+  const verifyRecaptchaIfEnabled = async (body) => {
+    try {
+      const s = dbManager.getSettings();
+      if (String(s.recaptcha_enabled) !== 'true') return { ok: true };
+      const secret = (s.recaptcha_secret_key || '').trim();
+      const siteKey = (s.recaptcha_site_key || '').trim();
+      if (!secret || !siteKey) return { ok: true }; // Anahtar girilmemişse kilitleme
+      const token = (body && body.recaptchaToken) ? String(body.recaptchaToken).trim() : '';
+      if (!token) {
+        return { ok: false, reason: 'Lütfen "Ben robot değilim" (reCAPTCHA) doğrulamasını tamamlayın.' };
+      }
+      const params = new URLSearchParams();
+      params.append('secret', secret);
+      params.append('response', token);
+      const r = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString()
+      });
+      const data = await r.json();
+      if (!data.success) {
+        return { ok: false, reason: 'reCAPTCHA doğrulaması başarısız! Lütfen tekrar deneyin.' };
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: 'reCAPTCHA sunucusuna ulaşılamadı. Tekrar deneyin.' };
+    }
+  };
+
   // ==========================================
   // 1. KULLANICI KİMLİK DOĞRULAMA (AUTH API)
   // ==========================================
   if (pathname === '/api/auth/register' && req.method === 'POST') {
     const body = await parseJsonBody(req);
+    const cap = await verifyRecaptchaIfEnabled(body);
+    if (!cap.ok) return sendJson(res, 400, { success: false, reason: cap.reason });
     const result = authManager.register(body);
     const headers = (result.success && result.token) ? { 'Set-Cookie': `auth_token=${result.token}; Path=/; SameSite=Lax; Max-Age=2592000` } : {};
     return sendJson(res, result.success ? 200 : 400, result, headers);
@@ -133,6 +165,8 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/auth/login' && req.method === 'POST') {
     const body = await parseJsonBody(req);
+    const cap = await verifyRecaptchaIfEnabled(body);
+    if (!cap.ok) return sendJson(res, 400, { success: false, reason: cap.reason });
     const result = authManager.login(body);
     const headers = (result.success && result.token) ? { 'Set-Cookie': `auth_token=${result.token}; Path=/; SameSite=Lax; Max-Age=2592000` } : {};
     return sendJson(res, result.success ? 200 : 401, result, headers);
@@ -658,8 +692,13 @@ const server = http.createServer(async (req, res) => {
         accentGold: s.theme_accent_gold || '#f0c365',
         tableFelt: s.theme_table_felt || '#0d3840',
         btnPrimary: s.theme_btn_primary || '#2e7d32',
-        siteName: s.site_name || fileCfg.site_name || '101 Okey Pro',
-        siteLogo: s.site_logo || fileCfg.site_logo || ''
+        siteName: s.site_name || fileCfg.site_name || 'HancıOkey',
+        siteLogo: s.site_logo || fileCfg.site_logo || './public/gfx/hanciokey-logo.png',
+        roomStakeOptions: (s.room_stake_options || '1000,2500,5000,25000,100000,500000').split(',').map(v => parseInt(v.trim(), 10)).filter(n => !isNaN(n) && n > 0),
+        roomRoundOptions: (s.room_round_options || '1,3,5,7,11').split(',').map(v => parseInt(v.trim(), 10)).filter(n => !isNaN(n) && n > 0),
+        minRoomStake: parseInt(s.min_room_stake || '1000', 10) || 1000,
+        recaptchaEnabled: String(s.recaptcha_enabled) === 'true' && !!(s.recaptcha_site_key || '').trim(),
+        recaptchaSiteKey: (s.recaptcha_site_key || '').trim()
       }
     });
   }
@@ -927,7 +966,9 @@ const server = http.createServer(async (req, res) => {
     };
 
     const body = await parseJsonBody(req);
-    const stake = parseInt(body.stake || 25000, 10);
+    const sysSettings = dbManager.getSettings();
+    const minStakeCfg = parseInt(sysSettings.min_room_stake || '1000', 10) || 1000;
+    const stake = Math.max(minStakeCfg, parseInt(body.stake || 25000, 10) || 25000);
 
     if (user.id && user.chips < stake) {
       if (user.chips < 25000) {
@@ -1211,7 +1252,7 @@ const server = http.createServer(async (req, res) => {
         const state = broadcastGlobalMedia('Yönetici oynatma listesini temizledi.');
         return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
       }
-      const resAction = await roomManager.handleMediaAction(globalRadioRoom, act, body, adminUser);
+      const resAction = await roomManager.handleMediaAction(globalRadioRoom, act, body, user);
       if (resAction && resAction.success === false && resAction.reason) {
         return sendJson(res, 400, { success: false, reason: resAction.reason });
       }
@@ -1644,13 +1685,17 @@ wsServer.on('connection', (ws, req) => {
         const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
         const giftId = data.giftId || 'tea';
 
-        // Ücretsiz çay dışındaki mağaza hediyeleri gönderildiğinde çantadan 1 adet düşer (kalıcı değildir)
+        // Ücretsiz çay dışındaki mağaza hediyeleri: tek kişiye 1 adet, tüm masaya (3 kişiye) 3 adet düşer!
+        const targetSeat = typeof data.targetSeat === 'number' ? data.targetSeat : -1;
+        const costQty = (targetSeat === -1) ? 3 : 1;
         if (giftId !== 'tea' && currentUser && currentUser.id) {
-          const cons = dbManager.consumeInventoryItem(currentUser.id, giftId, 1);
+          const cons = dbManager.consumeInventoryItem(currentUser.id, giftId, costQty);
           if (!cons.success) {
             ws.send(JSON.stringify({
               type: 'error',
-              message: 'Bu hediyeden çantanızda kalmadı! Mağazadan yeni paket satın alabilirsiniz.'
+              message: targetSeat === -1
+                ? `Tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${cons.remaining} adet)`
+                : 'Bu hediyeden çantanızda kalmadı! Mağazadan yeni paket satın alabilirsiniz.'
             }));
             return;
           }

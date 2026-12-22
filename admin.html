@@ -590,6 +590,11 @@
         </button>
       </li>
       <li class="nav-item">
+        <button onclick="switchPane('tickets')">
+          <span class="icon">🎫</span> Destek Talepleri
+        </button>
+      </li>
+      <li class="nav-item">
         <button onclick="switchPane('chat')">
           <span class="icon">💬</span> Sohbet & Moderasyon
         </button>
@@ -895,7 +900,59 @@
               </div>
               <div class="form-group" style="grid-column: 1 / -1;">
                 <label>Gönderen E-posta (From)</label>
-                <input type="email" class="form-control" id="setting-smtp-from" placeholder="noreply@siteniz.com">
+                <input type="email" class="form-control" id="setting-smtp-from" placeholder="noreply@hanciokey.com">
+              </div>
+
+              <!-- OYUN, MASA & EKONOMİ DETAY AYARLARI -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #fbbf24; font-weight: 800;">🎲 Masa Bahisleri, Tek Ellik Masa & Rütbe Ayarları</label>
+              </div>
+              <div class="form-group">
+                <label>Masa Çip Seçenekleri (Virgülle ayır)</label>
+                <input type="text" class="form-control" id="setting-room-stakes" value="1000,2500,5000,25000,100000,500000">
+              </div>
+              <div class="form-group">
+                <label>Minimum Oda Çipi</label>
+                <input type="number" class="form-control" id="setting-min-room-stake" value="1000" min="100">
+              </div>
+              <div class="form-group">
+                <label>El Sayısı Seçenekleri (1 = Tek Ellik)</label>
+                <input type="text" class="form-control" id="setting-room-rounds" value="1,3,5,7,11">
+              </div>
+              <div class="form-group">
+                <label>Davet Linki Bonusu (Çip)</label>
+                <input type="number" class="form-control" id="setting-referral-bonus" value="25000">
+              </div>
+              <div class="form-group">
+                <label>İflas Desteği (Çip)</label>
+                <input type="number" class="form-control" id="setting-bankruptcy-chips" value="25000">
+              </div>
+              <div class="form-group">
+                <label>Galibiyet / Oynama Rütbe Puanı</label>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                  <input type="number" class="form-control" id="setting-win-rp" value="35" title="Galibiyet Puanı">
+                  <input type="number" class="form-control" id="setting-play-rp" value="10" title="Oynama Puanı">
+                </div>
+              </div>
+
+              <!-- GOOGLE reCAPTCHA v2 (GİRİŞ & KAYIT KORUMASI) -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
+                <label style="color: #38bdf8; font-weight: 800;">🛡️ Google reCAPTCHA v2 (Giriş & Kayıt Koruması)</label>
+              </div>
+              <div class="form-group">
+                <label>reCAPTCHA Durumu</label>
+                <select class="form-control" id="setting-recaptcha-enabled">
+                  <option value="false">❌ Kapalı</option>
+                  <option value="true">✅ Açık (Giriş & Kayıtta Zorunlu)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>reCAPTCHA Site Key (Genel Anahtar)</label>
+                <input type="text" class="form-control" id="setting-recaptcha-site-key" placeholder="6Lc...">
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label>reCAPTCHA Secret Key (Gizli Anahtar)</label>
+                <input type="password" class="form-control" id="setting-recaptcha-secret-key" placeholder="6Lc...">
               </div>
             </div>
             <div style="padding: 0 20px 20px;">
@@ -1071,6 +1128,24 @@
           </div>
         </div>
       </section>
+
+      <!-- PANE: DESTEK TALEPLERİ (AYRI & TAM SAYFA) -->
+      <section class="pane" id="pane-tickets">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>🎫 Oyun İçi Destek Talepleri Merkezi</h3>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('all')">Tümü</button>
+              <button type="button" class="btn btn-warning" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('open')">Açık</button>
+              <button type="button" class="btn btn-success" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('answered')">Yanıtlandı</button>
+              <button type="button" class="btn btn-primary" style="padding:5px 10px; font-size:12px;" onclick="loadAdminTickets()">🔄 Yenile</button>
+            </div>
+          </div>
+          <div id="admin-tickets-page-list" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size:13px; color:#94a3b8;">Destek talepleri yükleniyor...</div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1197,11 +1272,12 @@
         localStorage.setItem('token', qToken);
         return qToken;
       }
-      return localStorage.getItem('token') || '';
+      return localStorage.getItem('okey_auth_token') || localStorage.getItem('token') || '';
     }
 
     async function adminFetch(url, options = {}) {
       options.headers = options.headers || {};
+      options.credentials = 'same-origin';
       const token = getAdminToken();
       if (token && !options.headers['Authorization']) {
         options.headers['Authorization'] = 'Bearer ' + token;
@@ -1238,6 +1314,7 @@
         rooms: '<span>🎲</span><span>Canlı Oyun Masaları & Odalar</span>',
         youtube: '<span>📺</span><span>HancıOkey Global YouTube / Canlı Radyo</span>',
         shop: '<span>🛒</span><span>Mağaza Ürün Yönetimi (Ekle / Düzenle / Sil)</span>',
+        tickets: '<span>🎫</span><span>Oyun İçi Destek Talepleri</span>',
         chat: '<span>💬</span><span>Canlı Sohbet Kayıtları & Moderasyon</span>',
         settings: '<span>⚙️</span><span>Sistem & Ekonomi Yapılandırması</span>'
       };
@@ -1247,7 +1324,9 @@
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
       if (name === 'shop') loadAdminShopItems();
+      if (name === 'tickets') loadAdminTickets();
       if (name === 'chat') fetchChatLogs();
+      if (name === 'settings') { loadAdminAnnouncements(); loadAdminTickets(); }
     }
 
     function closeModal(id) {
@@ -1341,6 +1420,16 @@
             setVal('setting-smtp-user', s.settings.smtp_user);
             setVal('setting-smtp-pass', s.settings.smtp_pass);
             setVal('setting-smtp-from', s.settings.smtp_from);
+            setVal('setting-room-stakes', s.settings.room_stake_options || '1000,2500,5000,25000,100000,500000');
+            setVal('setting-min-room-stake', s.settings.min_room_stake || '1000');
+            setVal('setting-room-rounds', s.settings.room_round_options || '1,3,5,7,11');
+            setVal('setting-referral-bonus', s.settings.referral_bonus_chips || '25000');
+            setVal('setting-bankruptcy-chips', s.settings.bankruptcy_chips || '25000');
+            setVal('setting-win-rp', s.settings.win_rank_points || '35');
+            setVal('setting-play-rp', s.settings.play_rank_points || '10');
+            setVal('setting-recaptcha-enabled', s.settings.recaptcha_enabled || 'false');
+            setVal('setting-recaptcha-site-key', s.settings.recaptcha_site_key || '');
+            setVal('setting-recaptcha-secret-key', s.settings.recaptcha_secret_key || '');
           }
 
           // Dashboard Canlı Masalar Tablosu
@@ -1748,7 +1837,17 @@
         smtp_port: document.getElementById('setting-smtp-port').value.trim(),
         smtp_user: document.getElementById('setting-smtp-user').value.trim(),
         smtp_pass: document.getElementById('setting-smtp-pass').value.trim(),
-        smtp_from: document.getElementById('setting-smtp-from').value.trim()
+        smtp_from: document.getElementById('setting-smtp-from').value.trim(),
+        room_stake_options: document.getElementById('setting-room-stakes')?.value.trim() || '1000,2500,5000,25000,100000,500000',
+        min_room_stake: document.getElementById('setting-min-room-stake')?.value || '1000',
+        room_round_options: document.getElementById('setting-room-rounds')?.value.trim() || '1,3,5,7,11',
+        referral_bonus_chips: document.getElementById('setting-referral-bonus')?.value || '25000',
+        bankruptcy_chips: document.getElementById('setting-bankruptcy-chips')?.value || '25000',
+        win_rank_points: document.getElementById('setting-win-rp')?.value || '35',
+        play_rank_points: document.getElementById('setting-play-rp')?.value || '10',
+        recaptcha_enabled: document.getElementById('setting-recaptcha-enabled')?.value || 'false',
+        recaptcha_site_key: document.getElementById('setting-recaptcha-site-key')?.value.trim() || '',
+        recaptcha_secret_key: document.getElementById('setting-recaptcha-secret-key')?.value.trim() || ''
       };
 
       try {
@@ -1844,27 +1943,53 @@
       loadAdminAnnouncements();
     }
 
+    let adminTicketsCache = [];
+    let adminTicketFilter = 'all';
+
+    function filterAdminTickets(filter) {
+      adminTicketFilter = filter;
+      renderAdminTicketsList();
+    }
+
+    function renderAdminTicketsList() {
+      const boxes = [
+        document.getElementById('admin-tickets-page-list'),
+        document.getElementById('admin-tickets-list')
+      ].filter(Boolean);
+      const filtered = adminTicketsCache.filter(t => {
+        if (adminTicketFilter === 'open') return t.status !== 'answered';
+        if (adminTicketFilter === 'answered') return t.status === 'answered';
+        return true;
+      });
+      const html = filtered.map(t => `
+        <div style="background:rgba(15,23,42,0.75); border:1px solid ${t.status === 'answered' ? 'rgba(16,185,129,0.35)' : 'rgba(251,191,36,0.4)'}; border-radius:12px; padding:14px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+            <div style="font-size:14px; font-weight:800; color:#fff;">#${t.id} • ${t.username} — <span style="color:#38bdf8;">${t.subject}</span></div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span style="font-size:11px; padding:2px 8px; border-radius:10px; background:rgba(255,255,255,0.06); color:#cbd5e1;">${t.category || 'Genel'}</span>
+              <span style="font-size:11px; font-weight:800; padding:2px 10px; border-radius:10px; background:${t.status === 'answered' ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.18)'}; color:${t.status === 'answered' ? '#34d399' : '#fbbf24'};">${t.status === 'answered' ? '✅ Yanıtlandı' : '🟡 Açık Bekliyor'}</span>
+            </div>
+          </div>
+          <div style="font-size:13px; color:#e2e8f0; margin-bottom:10px; line-height:1.45; background:rgba(0,0,0,0.22); padding:10px 12px; border-radius:8px;">${t.message}</div>
+          ${t.admin_reply ? `<div style="font-size:12px; color:#6ee7b7; margin-bottom:10px; padding:8px 12px; background:rgba(16,185,129,0.1); border-left:3px solid #10b981; border-radius:6px;"><b>Yönetici Yanıtı:</b> ${t.admin_reply}</div>` : ''}
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="ticket-reply-${t.id}" class="form-control" placeholder="Oyuncuya yanıt yazın..." value="${(t.admin_reply || '').replace(/"/g, '&quot;')}">
+            <button type="button" class="btn btn-success" style="white-space:nowrap;" onclick="replyTicket(${t.id})">📤 Yanıtla</button>
+          </div>
+        </div>
+      `).join('') || '<div style="font-size:13px; color:#94a3b8; padding:20px; text-align:center;">Bu filtrede destek talebi bulunmuyor.</div>';
+      boxes.forEach(b => { b.innerHTML = html; });
+    }
+
     async function loadAdminTickets() {
-      const box = document.getElementById('admin-tickets-list');
-      if (!box) return;
       try {
         const res = await adminFetch('/api/admin/tickets');
         const d = await res.json();
         if (d.success) {
-          box.innerHTML = (d.tickets || []).map(t => `
-            <div style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px;">
-              <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700; margin-bottom:4px;">
-                <span>#${t.id} • ${t.username} — ${t.subject} (${t.category})</span>
-                <span style="color:${t.status === 'answered' ? '#10b981' : '#fbbf24'};">${t.status === 'answered' ? 'Yanıtlandı' : 'Açık'}</span>
-              </div>
-              <div style="font-size:12px; color:#cbd5e1; margin-bottom:8px;">${t.message}</div>
-              ${t.admin_reply ? `<div style="font-size:12px; color:#6ee7b7; margin-bottom:8px;"><b>Yanıtınız:</b> ${t.admin_reply}</div>` : ''}
-              <div style="display:flex; gap:8px;">
-                <input type="text" id="ticket-reply-${t.id}" class="form-control" placeholder="Yanıt yazın..." value="${t.admin_reply || ''}">
-                <button class="btn btn-success" style="white-space:nowrap;" onclick="replyTicket(${t.id})">Yanıtla</button>
-              </div>
-            </div>
-          `).join('') || '<div style="font-size:12px; color:#94a3b8;">Henüz destek talebi yok.</div>';
+          adminTicketsCache = d.tickets || [];
+          renderAdminTicketsList();
+        } else {
+          showToast(d.reason || 'Destek talepleri alınamadı!', 'error');
         }
       } catch (e) {}
     }

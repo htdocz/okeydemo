@@ -66,6 +66,7 @@
               <label>Şifre</label>
               <input type="password" id="gate-login-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
             </div>
+            <div id="gate-recaptcha-login" style="margin: 8px 0; display: flex; justify-content: center;"></div>
             <button type="submit" class="btn btn-gold btn-block-auth">
               <span class="icon-play-slot"></span> OYUNA GİRİŞ YAP
             </button>
@@ -104,6 +105,7 @@
                 <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="adam.webp"><img src="./public/gfx/adam.webp" alt="Adam"></label>
               </div>
             </div>
+            <div id="gate-recaptcha-register" style="margin: 8px 0; display: flex; justify-content: center;"></div>
             <button type="submit" class="btn btn-success btn-block-auth">
               <span class="icon-plus-slot"></span> KAYIT OL & 100.000 ÇİP AL
             </button>
@@ -878,15 +880,18 @@
       <div class="form-group">
         <label>Masa Bahsi (Çip)</label>
         <select id="create-room-stake" class="form-control">
-          <option value="5000">5,000 Çip (Acemi)</option>
-          <option value="25000" selected>25,000 Çip (Standart)</option>
-          <option value="100000">100,000 Çip (Usta)</option>
-          <option value="500000">500,000 Çip (VIP)</option>
+          <option value="1000">1.000 Çip (Başlangıç)</option>
+          <option value="2500">2.500 Çip (Mini)</option>
+          <option value="5000">5.000 Çip (Acemi)</option>
+          <option value="25000" selected>25.000 Çip (Standart)</option>
+          <option value="100000">100.000 Çip (Usta)</option>
+          <option value="500000">500.000 Çip (VIP)</option>
         </select>
       </div>
       <div class="form-group">
         <label>El Sayısı</label>
         <select id="create-room-rounds" class="form-control">
+          <option value="1">1 El (Tek Ellik)</option>
           <option value="3">3 El (Hızlı)</option>
           <option value="5" selected>5 El (Standart)</option>
           <option value="7">7 El (Usta)</option>
@@ -1223,6 +1228,6 @@
   </div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.3.8"></script>
+  <script type="module" src="./src/ui/app.js?v=2.3.9"></script>
 </body>
 </html>
