@@ -1037,14 +1037,7 @@
           </div>
         </div>
 
-        <!-- GELEN DESTEK TALEPLERİ (SUPPORT TICKETS) -->
-        <div class="panel-card" style="margin-top: 20px;">
-          <div class="panel-head">
-            <h3>🎫 Oyun İçi Destek Talepleri</h3>
-            <button type="button" class="btn btn-secondary" onclick="loadAdminTickets()" style="padding: 5px 10px; font-size: 12px;">Yenile</button>
-          </div>
-          <div id="admin-tickets-list" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;"></div>
-        </div>
+        <!-- GELEN DESTEK TALEPLERİ ARTIK AYRI "🎫 Destek Talepleri" SAYFASINDA -->
       </section>
 
       <!-- PANE: CANLI RADYO / GLOBAL YOUTUBE YÖNETİMİ (HERKESTE EŞZAMANLI ÇALAR) -->
@@ -2029,16 +2022,14 @@
     }
 
     function renderAdminTicketsList() {
-      const boxes = [
-        document.getElementById('admin-tickets-page-list'),
-        document.getElementById('admin-tickets-list')
-      ].filter(Boolean);
+      const box = document.getElementById('admin-tickets-page-list');
+      if (!box) return;
       const filtered = adminTicketsCache.filter(t => {
         if (adminTicketFilter === 'open') return t.status !== 'answered';
         if (adminTicketFilter === 'answered') return t.status === 'answered';
         return true;
       });
-      const html = filtered.map(t => `
+      box.innerHTML = filtered.map(t => `
         <div style="background:rgba(15,23,42,0.75); border:1px solid ${t.status === 'answered' ? 'rgba(16,185,129,0.35)' : 'rgba(251,191,36,0.4)'}; border-radius:12px; padding:14px 16px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
             <div style="font-size:14px; font-weight:800; color:#fff;">#${t.id} • ${t.username} — <span style="color:#38bdf8;">${t.subject}</span></div>
@@ -2050,12 +2041,11 @@
           <div style="font-size:13px; color:#e2e8f0; margin-bottom:10px; line-height:1.45; background:rgba(0,0,0,0.22); padding:10px 12px; border-radius:8px;">${t.message}</div>
           ${t.admin_reply ? `<div style="font-size:12px; color:#6ee7b7; margin-bottom:10px; padding:8px 12px; background:rgba(16,185,129,0.1); border-left:3px solid #10b981; border-radius:6px;"><b>Yönetici Yanıtı:</b> ${t.admin_reply}</div>` : ''}
           <div style="display:flex; gap:8px;">
-            <input type="text" id="ticket-reply-${t.id}" class="form-control" placeholder="Oyuncuya yanıt yazın..." value="${(t.admin_reply || '').replace(/"/g, '&quot;')}">
-            <button type="button" class="btn btn-success" style="white-space:nowrap;" onclick="replyTicket(${t.id})">📤 Yanıtla</button>
+            <input type="text" class="form-control ticket-reply-input" placeholder="Oyuncuya yanıt yazın..." value="${(t.admin_reply || '').replace(/"/g, '&quot;')}">
+            <button type="button" class="btn btn-success" style="white-space:nowrap;" onclick="replyTicket(${t.id}, this)">📤 Yanıtla</button>
           </div>
         </div>
       `).join('') || '<div style="font-size:13px; color:#94a3b8; padding:20px; text-align:center;">Bu filtrede destek talebi bulunmuyor.</div>';
-      boxes.forEach(b => { b.innerHTML = html; });
     }
 
     async function loadAdminTickets() {
@@ -2071,18 +2061,25 @@
       } catch (e) {}
     }
 
-    async function replyTicket(ticketId) {
-      const reply = document.getElementById('ticket-reply-' + ticketId)?.value?.trim();
+    async function replyTicket(ticketId, btnEl) {
+      const inp = btnEl?.parentElement?.querySelector('.ticket-reply-input');
+      const reply = (inp ? inp.value : '').trim();
       if (!reply) return showToast('Lütfen bir yanıt yazın.', 'error');
-      const res = await adminFetch('/api/admin/tickets/reply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticketId, reply, status: 'answered' })
-      });
-      const d = await res.json();
-      if (d.success) {
-        showToast('Destek talebi yanıtlandı!');
-        loadAdminTickets();
+      try {
+        const res = await adminFetch('/api/admin/tickets/reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticketId, reply, status: 'answered' })
+        });
+        const d = await res.json();
+        if (d.success) {
+          showToast('✅ Destek talebi yanıtlandı!');
+          loadAdminTickets();
+        } else {
+          showToast(d.reason || 'Yanıt gönderilemedi!', 'error');
+        }
+      } catch (e) {
+        showToast('Sunucuya bağlanılamadı!', 'error');
       }
     }
 
