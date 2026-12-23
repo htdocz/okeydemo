@@ -933,16 +933,48 @@ class AppController {
     tabListBtn?.addEventListener('click', () => {
       tabListBtn.classList.add('active');
       tabAddBtn.classList.remove('active');
-      if (paneList) paneList.style.display = 'block';
-      if (paneAdd) paneAdd.style.display = 'none';
+      if (paneList) { paneList.classList.remove('hidden'); paneList.style.display = 'block'; }
+      if (paneAdd) { paneAdd.classList.add('hidden'); paneAdd.style.display = 'none'; }
       this.loadFriendsList();
     });
 
-    tabAddBtn?.addEventListener('click', () => {
+    tabAddBtn?.addEventListener('click', async () => {
       tabAddBtn.classList.add('active');
       tabListBtn.classList.remove('active');
-      if (paneAdd) paneAdd.style.display = 'block';
-      if (paneList) paneList.style.display = 'none';
+      if (paneAdd) { paneAdd.classList.remove('hidden'); paneAdd.style.display = 'block'; }
+      if (paneList) { paneList.classList.add('hidden'); paneList.style.display = 'none'; }
+
+      // Çevrimiçi oyuncuları hızlı ekleme önerisi olarak listele
+      const sugEl = document.getElementById('friends-suggestions-list');
+      if (sugEl && this.authToken) {
+        try {
+          const r = await fetch('/api/users/online', { headers: { 'Authorization': `Bearer ${this.authToken}` } });
+          const d = await r.json();
+          const users = (d.users || []).slice(0, 10);
+          if (users.length > 0) {
+            sugEl.innerHTML = `<div style="font-size:11px;color:#94a3b8;font-weight:700;margin-bottom:6px;">🟢 Şu An Aktif Oyuncular</div>` + users.map(u => `
+              <div class="friend-row" style="margin-bottom:6px;">
+                <div class="friend-user-info">
+                  <div class="friend-avatar-wrap"><img src="${this.getAvatarUrl(u.avatar)}" alt="${u.username}"><span class="online-dot online"></span></div>
+                  <div class="friend-text">
+                    <span class="friend-name">${u.display_name || u.username}</span>
+                    <span class="friend-meta">ID: #${u.player_code || (100000 + u.id)} • Sv.${u.level || 1}</span>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-success btn-sm btn-quick-add-friend" data-uname="${u.username}">+ Ekle</button>
+              </div>
+            `).join('');
+            sugEl.querySelectorAll('.btn-quick-add-friend').forEach(b => {
+              b.addEventListener('click', () => {
+                if (inputFriend) inputFriend.value = b.dataset.uname;
+                handleAdd();
+              });
+            });
+          } else {
+            sugEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;text-align:center;padding:8px;">Yukarıdan arkadaşınızın <b>#ID</b> numarasını veya <b>kullanıcı adını</b> yazarak ekleyebilirsiniz.</div>';
+          }
+        } catch (e) {}
+      }
     });
 
     // Arkadaş Ekleme Butonu
