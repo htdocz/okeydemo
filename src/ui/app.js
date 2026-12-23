@@ -7654,6 +7654,23 @@ class AppController {
       }
     });
 
+    // Mobilde üstteki "💬 Sohbet" butonuyla tam ekran Lobi Sohbeti aç/kapa (Masaüstünde odaklan)
+    document.getElementById('btn-open-lobby-chat')?.addEventListener('click', () => {
+      const chatEl = document.getElementById('lobby-general-chat');
+      if (!chatEl) return;
+      if (window.innerWidth <= 1024) {
+        chatEl.classList.add('mobile-chat-open');
+        const box = document.getElementById('lobby-chat-messages');
+        if (box) box.scrollTop = box.scrollHeight;
+      } else {
+        chatEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      document.getElementById('lobby-chat-input')?.focus();
+    });
+    document.getElementById('btn-close-mobile-lobby-chat')?.addEventListener('click', () => {
+      document.getElementById('lobby-general-chat')?.classList.remove('mobile-chat-open');
+    });
+
     document.getElementById('btn-lobby-chat-clear-all')?.addEventListener('click', async () => {
       if (this.currentUser?.role !== 'admin' || !this.authToken) return;
       if (!confirm('Lobi sohbetindeki TÜM mesajlar silinsin mi?')) return;

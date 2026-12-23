@@ -5306,22 +5306,40 @@ body.light-theme .site-legal-footer a {
     overflow: visible !important;
   }
   #lobby-news-list {
-    max-height: 92px !important;
+    max-height: 110px !important;
   }
+  /* Mobilde Lobi Sohbeti haberlerden ayrılır; üstteki "💬 Sohbet" butonuna basınca tam ekran tertemiz açılır! */
   #lobby-general-chat {
-    min-height: 165px !important;
-    max-height: 215px !important;
-    margin-bottom: 10px !important;
+    display: none !important;
   }
-  #lobby-chat-messages {
-    min-height: 75px !important;
-    max-height: 120px !important;
+  #lobby-general-chat.mobile-chat-open {
+    display: flex !important;
+    flex-direction: column !important;
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 9500 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 12px !important;
+    background: #08121c !important;
+    border: none !important;
+    box-sizing: border-box !important;
   }
-  #form-lobby-chat {
+  #lobby-general-chat.mobile-chat-open #btn-close-mobile-lobby-chat {
+    display: inline-flex !important;
+  }
+  #lobby-general-chat.mobile-chat-open #lobby-chat-messages {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+  }
+  #lobby-general-chat.mobile-chat-open #form-lobby-chat {
     flex-shrink: 0 !important;
-    position: sticky;
-    bottom: 0;
-    z-index: 5;
+    margin-top: 8px !important;
   }
 
   /* Oyun içi Masa Sohbeti Çekmecesi: 100dvh flex kolon -> yazma kutusu asla alta taşmaz */
