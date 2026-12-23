@@ -2302,6 +2302,28 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
+      // Canlı Ses Paketi Rölesi (16kHz VAD PCM - Sıfır NAT/Firewall/TURN Sorunu, Hostingde %100 Çalışır!)
+      if (action === 'voice_audio') {
+        const room = roomManager.getRoom(data.roomId);
+        if (!room || !room.voicePeers || !room.voicePeers.has(ws)) return;
+        if (typeof data.pcm !== 'string' || data.pcm.length > 24000) return;
+        const fromInfo = room.voicePeers.get(ws);
+        const out = JSON.stringify({
+          type: 'voice_audio',
+          fromUserId: fromInfo.userId,
+          fromUsername: fromInfo.username,
+          fromSeat: fromInfo.seatIndex,
+          sr: data.sr || 16000,
+          pcm: data.pcm
+        });
+        for (const [pWs] of room.voicePeers.entries()) {
+          if (pWs !== ws) {
+            try { pWs.send(out); } catch (e) {}
+          }
+        }
+        return;
+      }
+
       // 9. Masadan Ayrılma (Asla istemciden gelen userId'ye güvenme!)
       if (action === 'leave_room') {
         leaveVoiceFromAllRooms(ws, currentUser.id);

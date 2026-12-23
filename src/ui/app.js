@@ -1888,7 +1888,7 @@ class AppController {
       this.showToast(msg.reason || 'Mesaj gönderilemedi.', true);
     } else if (msg.type === 'tv_broadcast_update' && msg.tv) {
       this.applyTvBroadcast(msg.tv);
-    } else if (msg.type === 'voice_peers' || msg.type === 'voice_peer_joined' || msg.type === 'voice_peer_left' || msg.type === 'voice_signal' || msg.type === 'voice_speaking') {
+    } else if (msg.type === 'voice_peers' || msg.type === 'voice_peer_joined' || msg.type === 'voice_peer_left' || msg.type === 'voice_signal' || msg.type === 'voice_speaking' || msg.type === 'voice_audio') {
       this.handleVoiceWsMessage(msg);
     }
   }
@@ -7917,13 +7917,14 @@ class AppController {
 
   async applySpeakerOutputToAllPeers() {
     if (!this.selectedSpeakerId) return;
-    for (const peer of this.voicePeers.values()) {
-      if (peer.audioEl && typeof peer.audioEl.setSinkId === 'function') {
-        try {
-          await peer.audioEl.setSinkId(this.selectedSpeakerId);
-          await peer.audioEl.play().catch(() => {});
-        } catch (e) {}
-      }
+    if (this.voicePlaybackEl && typeof this.voicePlaybackEl.setSinkId === 'function') {
+      try {
+        await this.voicePlaybackEl.setSinkId(this.selectedSpeakerId);
+        await this.voicePlaybackEl.play().catch(() => {});
+      } catch (e) {}
+    }
+    if (this.voicePlaybackCtx && typeof this.voicePlaybackCtx.setSinkId === 'function') {
+      try { await this.voicePlaybackCtx.setSinkId(this.selectedSpeakerId); } catch (e) {}
     }
   }
 
@@ -7972,16 +7973,10 @@ class AppController {
 
   async switchVoiceMicrophone(deviceId) {
     try {
-      const newStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      const newTrack = newStream.getAudioTracks()[0];
-      if (!newTrack) return;
+      const newStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       if (this.voiceStream) this.voiceStream.getTracks().forEach(t => t.stop());
       this.voiceStream = newStream;
       this.applyVoiceTrackEnabled();
-      for (const peer of this.voicePeers.values()) {
-        const sender = peer.pc.getSenders().find(s => s.track && s.track.kind === 'audio');
-        if (sender) await sender.replaceTrack(newTrack);
-      }
       this.startLocalVoiceMeter();
       this.showToast('🎙️ Mikrofon değiştirildi.');
     } catch (err) {
@@ -8031,28 +8026,72 @@ class AppController {
     }
   }
 
+  ensureVoicePlaybackOutput() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!this.voicePlaybackCtx) {
+      this.voicePlaybackCtx = new AC();
+    }
+    if (this.voicePlaybackCtx.state === 'suspended') {
+      this.voicePlaybackCtx.resume().catch(() => {});
+    }
+    // Kulaklık / Hoparlör seçimi (setSinkId) için MediaStreamDestination -> <audio> yönlendirmesi
+    if (!this.voicePlaybackDest && typeof this.voicePlaybackCtx.createMediaStreamDestination === 'function') {
+      this.voicePlaybackDest = this.voicePlaybackCtx.createMediaStreamDestination();
+      const el = document.createElement('audio');
+      el.autoplay = true;
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.muted = false;
+      el.volume = 1.0;
+      el.srcObject = this.voicePlaybackDest.stream;
+      el.style.cssText = 'position:fixed; width:1px; height:1px; opacity:0; pointer-events:none; bottom:0; left:0;';
+      document.body.appendChild(el);
+      this.voicePlaybackEl = el;
+      if (this.selectedSpeakerId && typeof el.setSinkId === 'function') {
+        el.setSinkId(this.selectedSpeakerId).catch(() => {});
+      }
+      el.play().catch(() => {});
+    }
+  }
+
   startLocalVoiceMeter() {
-    if (this.voiceMonitorTimer) clearInterval(this.voiceMonitorTimer);
-    if (this.voiceAudioCtx) { try { this.voiceAudioCtx.close(); } catch (e) {} }
+    if (this.voiceProcessor) { try { this.voiceProcessor.disconnect(); } catch (e) {} this.voiceProcessor = null; }
+    if (this.voiceCaptureSource) { try { this.voiceCaptureSource.disconnect(); } catch (e) {} this.voiceCaptureSource = null; }
+    if (this.voiceAudioCtx) { try { this.voiceAudioCtx.close(); } catch (e) {} this.voiceAudioCtx = null; }
+
+    this.ensureVoicePlaybackOutput();
+
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.voiceAudioCtx = new AC();
+      if (this.voiceAudioCtx.state === 'suspended') {
+        this.voiceAudioCtx.resume().catch(() => {});
+      }
+      const inRate = this.voiceAudioCtx.sampleRate || 48000;
+      const targetRate = 16000;
       const src = this.voiceAudioCtx.createMediaStreamSource(this.voiceStream);
-      this.voiceAnalyser = this.voiceAudioCtx.createAnalyser();
-      this.voiceAnalyser.fftSize = 256;
-      src.connect(this.voiceAnalyser);
-      const dataArr = new Uint8Array(this.voiceAnalyser.frequencyBinCount);
+      const proc = this.voiceAudioCtx.createScriptProcessor(2048, 1, 1);
+      const silentGain = this.voiceAudioCtx.createGain();
+      silentGain.gain.value = 0;
 
-      this.voiceMonitorTimer = setInterval(() => {
-        if (!this.voiceJoined || !this.voiceAnalyser) return;
-        const trackActive = !this.voiceMuted && (!this.voicePttMode || this.voicePttPressed);
-        let speaking = false;
-        if (trackActive) {
-          this.voiceAnalyser.getByteFrequencyData(dataArr);
-          let sum = 0;
-          for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
-          speaking = (sum / dataArr.length) > 18;
+      this.voiceCaptureSource = src;
+      this.voiceProcessor = proc;
+      let hangoverUntil = 0;
+
+      proc.onaudioprocess = (ev) => {
+        if (!this.voiceJoined) return;
+        const canSend = !this.voiceMuted && (!this.voicePttMode || this.voicePttPressed);
+        const input = ev.inputBuffer.getChannelData(0);
+
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / input.length);
+        const now = Date.now();
+        if (canSend && rms > 0.006) {
+          hangoverUntil = now + 400;
         }
+        const speaking = canSend && (now < hangoverUntil);
+
         if (speaking !== this.voiceLastSpeaking) {
           this.voiceLastSpeaking = speaking;
           this.setSeatSpeakingGlow(0, speaking);
@@ -8060,7 +8099,79 @@ class AppController {
             this.ws.send(JSON.stringify({ action: 'voice_speaking', roomId: this.currentRoom.id, speaking }));
           }
         }
-      }, 120);
+
+        if (!speaking || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.currentRoom?.id) return;
+
+        // 48kHz/44.1kHz -> 16kHz Int16 downsample + Base64 (Sadece konuşurken ~1.3KB paket, sıfır NAT/Firewall sorunu!)
+        const ratio = inRate / targetRate;
+        const outLen = Math.max(1, Math.floor(input.length / ratio));
+        const pcm16 = new Int16Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const s = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)] || 0));
+          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        const bytes = new Uint8Array(pcm16.buffer);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        this.ws.send(JSON.stringify({
+          action: 'voice_audio',
+          roomId: this.currentRoom.id,
+          sr: targetRate,
+          pcm: btoa(bin)
+        }));
+      };
+
+      src.connect(proc);
+      proc.connect(silentGain);
+      silentGain.connect(this.voiceAudioCtx.destination);
+    } catch (e) {
+      console.warn('Voice capture error:', e);
+    }
+  }
+
+  playIncomingVoiceChunk(fromUserId, fromUsername, fromSeat, sampleRate, base64Pcm) {
+    if (!this.voiceJoined || !base64Pcm) return;
+    this.ensureVoicePlaybackOutput();
+    const ctx = this.voicePlaybackCtx;
+    if (!ctx) return;
+
+    let peer = this.voicePeers.get(fromUserId);
+    if (!peer) {
+      peer = { username: fromUsername || 'Oyuncu', seatIndex: fromSeat, connState: 'connected', nextPlayTime: 0 };
+      this.voicePeers.set(fromUserId, peer);
+      this.renderVoicePeersList();
+    } else if (peer.connState !== 'connected') {
+      peer.connState = 'connected';
+      this.renderVoicePeersList();
+    }
+
+    try {
+      const bin = atob(base64Pcm);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const pcm16 = new Int16Array(bytes.buffer);
+      const float32 = new Float32Array(pcm16.length);
+      for (let i = 0; i < pcm16.length; i++) {
+        float32[i] = pcm16[i] / 32768;
+      }
+
+      const buf = ctx.createBuffer(1, float32.length, sampleRate || 16000);
+      buf.copyToChannel(float32, 0);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      // Çıkış cihazı (kulaklık/hoparlör) seçiliyse MediaStreamDestination -> <audio> üzerinden, yoksa direkt destination'dan çal
+      if (this.voicePlaybackDest && this.voicePlaybackEl && !this.voicePlaybackEl.paused) {
+        src.connect(this.voicePlaybackDest);
+      } else {
+        src.connect(ctx.destination);
+      }
+
+      const now = ctx.currentTime;
+      if (!peer.nextPlayTime || peer.nextPlayTime < now || peer.nextPlayTime > now + 0.45) {
+        peer.nextPlayTime = now + 0.03;
+      }
+      src.start(peer.nextPlayTime);
+      peer.nextPlayTime += buf.duration;
     } catch (e) {}
   }
 
@@ -8069,118 +8180,6 @@ class AppController {
       ? document.getElementById('player-self-card')
       : document.getElementById(`seat-${visualSeatIndex}`);
     if (el) el.classList.toggle('voice-speaking', !!speaking);
-  }
-
-  createVoicePeerConnection(remoteUserId, remoteUsername, remoteSeat, isInitiator) {
-    if (this.voicePeers.has(remoteUserId)) {
-      try { this.voicePeers.get(remoteUserId).pc.close(); } catch (e) {}
-      this.voicePeers.get(remoteUserId).audioEl?.remove();
-    }
-    const pc = new RTCPeerConnection({
-      iceServers: this.voiceIceServers,
-      bundlePolicy: 'max-bundle',
-      rtcpMuxPolicy: 'require'
-    });
-    const audioEl = document.createElement('audio');
-    audioEl.autoplay = true;
-    audioEl.playsInline = true;
-    audioEl.setAttribute('playsinline', '');
-    audioEl.muted = false;
-    audioEl.volume = 1.0;
-    audioEl.style.cssText = 'position:fixed; width:1px; height:1px; opacity:0; pointer-events:none; bottom:0; left:0;';
-    document.body.appendChild(audioEl);
-    if (this.selectedSpeakerId && typeof audioEl.setSinkId === 'function') {
-      audioEl.setSinkId(this.selectedSpeakerId).catch(() => {});
-    }
-
-    const peerEntry = {
-      pc,
-      audioEl,
-      username: remoteUsername,
-      seatIndex: remoteSeat,
-      pendingCandidates: [],
-      connState: 'connecting'
-    };
-    this.voicePeers.set(remoteUserId, peerEntry);
-
-    if (this.voiceStream) {
-      this.voiceStream.getTracks().forEach(t => pc.addTrack(t, this.voiceStream));
-    }
-
-    pc.ontrack = (ev) => {
-      const stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
-      audioEl.srcObject = stream;
-      audioEl.muted = false;
-      audioEl.volume = 1.0;
-      if (this.selectedSpeakerId && typeof audioEl.setSinkId === 'function') {
-        audioEl.setSinkId(this.selectedSpeakerId).catch(() => {});
-      }
-      peerEntry.connState = 'connected';
-      this.renderVoicePeersList();
-      const playPromise = audioEl.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          peerEntry.autoplayBlocked = true;
-          this.renderVoicePeersList();
-        });
-      }
-    };
-
-    const updateConnState = () => {
-      const ice = pc.iceConnectionState;
-      const conn = pc.connectionState;
-      if (ice === 'connected' || ice === 'completed' || conn === 'connected') {
-        peerEntry.connState = 'connected';
-        audioEl.play().catch(() => {});
-      } else if (ice === 'failed' || conn === 'failed') {
-        peerEntry.connState = 'failed';
-        if (isInitiator && typeof pc.restartIce === 'function') {
-          try { pc.restartIce(); } catch (e) {}
-        }
-      } else if (ice === 'closed' || conn === 'closed') {
-        peerEntry.connState = 'failed';
-      } else {
-        peerEntry.connState = 'connecting';
-      }
-      this.renderVoicePeersList();
-    };
-    pc.oniceconnectionstatechange = updateConnState;
-    pc.onconnectionstatechange = updateConnState;
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate && this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
-        const candObj = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
-          candidate: ev.candidate.candidate,
-          sdpMid: ev.candidate.sdpMid,
-          sdpMLineIndex: ev.candidate.sdpMLineIndex
-        };
-        this.ws.send(JSON.stringify({
-          action: 'voice_signal',
-          roomId: this.currentRoom.id,
-          targetUserId: remoteUserId,
-          signal: { candidate: candObj }
-        }));
-      }
-    };
-
-    this.renderVoicePeersList();
-
-    if (isInitiator) {
-      pc.createOffer({ offerToReceiveAudio: true })
-        .then(offer => pc.setLocalDescription(offer))
-        .then(() => {
-          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id && pc.localDescription) {
-            this.ws.send(JSON.stringify({
-              action: 'voice_signal',
-              roomId: this.currentRoom.id,
-              targetUserId: remoteUserId,
-              signal: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }
-            }));
-          }
-        })
-        .catch(err => console.warn('Voice offer error:', err));
-    }
-    return peerEntry;
   }
 
   async handleVoiceWsMessage(msg) {
@@ -8192,58 +8191,23 @@ class AppController {
     }
     if (!this.voiceJoined) return;
 
+    if (msg.type === 'voice_audio') {
+      this.playIncomingVoiceChunk(msg.fromUserId, msg.fromUsername, msg.fromSeat, msg.sr, msg.pcm);
+      return;
+    }
+
     if (msg.type === 'voice_peers') {
       for (const p of (msg.peers || [])) {
-        this.createVoicePeerConnection(p.userId, p.username, p.seatIndex, true);
+        this.voicePeers.set(p.userId, { username: p.username, seatIndex: p.seatIndex, connState: 'connected', nextPlayTime: 0 });
       }
       this.renderVoicePeersList();
     } else if (msg.type === 'voice_peer_joined' && msg.peer) {
+      this.voicePeers.set(msg.peer.userId, { username: msg.peer.username, seatIndex: msg.peer.seatIndex, connState: 'connected', nextPlayTime: 0 });
       this.showToast(`🎙️ ${msg.peer.username} sesli sohbete katıldı.`);
       this.renderVoicePeersList();
     } else if (msg.type === 'voice_peer_left') {
-      const peer = this.voicePeers.get(msg.userId);
-      if (peer) {
-        try { peer.pc.close(); } catch (e) {}
-        peer.audioEl?.remove();
-        this.voicePeers.delete(msg.userId);
-        this.renderVoicePeersList();
-      }
-    } else if (msg.type === 'voice_signal' && msg.signal) {
-      let entry = this.voicePeers.get(msg.fromUserId);
-      if (!entry) {
-        entry = this.createVoicePeerConnection(msg.fromUserId, msg.fromUsername, msg.fromSeat, false);
-      }
-      const pc = entry.pc;
-      try {
-        if (msg.signal.sdp) {
-          await pc.setRemoteDescription(new RTCSessionDescription(msg.signal.sdp));
-          // Remote description ayarlandıktan sonra bekleyen ICE adaylarını hemen ekle!
-          if (entry.pendingCandidates && entry.pendingCandidates.length > 0) {
-            const queued = entry.pendingCandidates.splice(0);
-            for (const c of queued) {
-              try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
-            }
-          }
-          if (msg.signal.sdp.type === 'offer') {
-            const ans = await pc.createAnswer();
-            await pc.setLocalDescription(ans);
-            this.ws?.send(JSON.stringify({
-              action: 'voice_signal',
-              roomId: this.currentRoom?.id,
-              targetUserId: msg.fromUserId,
-              signal: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }
-            }));
-          }
-        } else if (msg.signal.candidate) {
-          if (pc.remoteDescription && pc.remoteDescription.type) {
-            await pc.addIceCandidate(new RTCIceCandidate(msg.signal.candidate));
-          } else {
-            entry.pendingCandidates.push(msg.signal.candidate);
-          }
-        }
-      } catch (e) {
-        console.warn('Voice signal handling error:', e);
-      }
+      this.voicePeers.delete(msg.userId);
+      this.renderVoicePeersList();
     }
   }
 
@@ -8254,26 +8218,11 @@ class AppController {
       el.innerHTML = '<span style="color:#64748b;">Odada sese katılan diğer oyuncular burada görünür.</span>';
       return;
     }
-    el.innerHTML = Array.from(this.voicePeers.entries()).map(([uid, p]) => {
-      const icon = p.connState === 'connected' ? '🟢' : (p.connState === 'failed' ? '🔴' : '🟡');
-      const label = p.connState === 'connected' ? 'Bağlı' : (p.connState === 'failed' ? 'Ağ Engeli' : 'Bağlanıyor...');
-      return `<div style="display:flex; justify-content:space-between; align-items:center; padding:3px 0; color:#e2e8f0;">
-        <span>${icon} ${p.username} <small style="color:#94a3b8;">(${label})</small></span>
-        ${p.autoplayBlocked ? `<button type="button" class="btn-unlock-voice-audio" data-uid="${uid}" style="background:#10b981; color:#041014; border:none; border-radius:6px; padding:2px 6px; font-size:10px; font-weight:800; cursor:pointer;">🔊 Sesi Aç</button>` : ''}
-      </div>`;
-    }).join('');
-    el.querySelectorAll('.btn-unlock-voice-audio').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const peer = this.voicePeers.get(parseInt(btn.dataset.uid, 10));
-        if (peer && peer.audioEl) {
-          peer.audioEl.muted = false;
-          peer.audioEl.play().then(() => {
-            peer.autoplayBlocked = false;
-            this.renderVoicePeersList();
-          }).catch(() => {});
-        }
-      });
-    });
+    el.innerHTML = Array.from(this.voicePeers.values()).map(p =>
+      `<div style="display:flex; justify-content:space-between; align-items:center; padding:3px 0; color:#e2e8f0;">
+        <span>🟢 ${p.username} <small style="color:#34d399;">(Bağlı)</small></span>
+      </div>`
+    ).join('');
   }
 
   leaveVoiceChat() {
@@ -8283,12 +8232,13 @@ class AppController {
     this.voiceJoined = false;
     this.voiceLastSpeaking = false;
     if (this.voiceMonitorTimer) { clearInterval(this.voiceMonitorTimer); this.voiceMonitorTimer = null; }
+    if (this.voiceProcessor) { try { this.voiceProcessor.disconnect(); } catch (e) {} this.voiceProcessor = null; }
+    if (this.voiceCaptureSource) { try { this.voiceCaptureSource.disconnect(); } catch (e) {} this.voiceCaptureSource = null; }
     if (this.voiceAudioCtx) { try { this.voiceAudioCtx.close(); } catch (e) {} this.voiceAudioCtx = null; }
+    if (this.voicePlaybackEl) { try { this.voicePlaybackEl.pause(); this.voicePlaybackEl.srcObject = null; this.voicePlaybackEl.remove(); } catch (e) {} this.voicePlaybackEl = null; }
+    this.voicePlaybackDest = null;
+    if (this.voicePlaybackCtx) { try { this.voicePlaybackCtx.close(); } catch (e) {} this.voicePlaybackCtx = null; }
     if (this.voiceStream) { this.voiceStream.getTracks().forEach(t => t.stop()); this.voiceStream = null; }
-    for (const peer of this.voicePeers.values()) {
-      try { peer.pc.close(); } catch (e) {}
-      peer.audioEl?.remove();
-    }
     this.voicePeers.clear();
     for (let i = 0; i < 4; i++) this.setSeatSpeakingGlow(i, false);
 
