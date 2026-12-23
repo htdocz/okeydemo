@@ -2256,13 +2256,26 @@ class AppController {
     const seats = msg.seats || [];
     const isDuz = this.currentRoom?.rules?.gameType === 'duz';
 
-    const players = seats.map((s, idx) => ({
-      id: s ? s.id : `p_${idx}`,
-      name: s ? s.name : `Oyuncu ${idx + 1}`,
-      isBot: s ? !!s.isBot : true,
-      isPartner: s ? !!s.isPartner : false,
-      seat: idx
-    }));
+    // Kendi koltuğumuzu bul ve bakış açısını bize (index 0) göre döndür — asla "Sıra sizde değil" takılması olmaz!
+    let mySeatIdx = 0;
+    if (this.currentUser && seats.length === 4) {
+      const found = seats.findIndex(s => s && (
+        (s.dbId && s.dbId === this.currentUser.id) ||
+        (s.name && (s.name === this.currentUser.username || s.name === this.currentUser.display_name))
+      ));
+      if (found >= 0) mySeatIdx = found;
+    }
+
+    const players = [0, 1, 2, 3].map(offset => {
+      const s = seats[(mySeatIdx + offset) % 4];
+      return {
+        id: s ? s.id : `p_${offset}`,
+        name: offset === 0 ? (this.currentUser?.display_name || this.currentUser?.username || s?.name || 'Siz') : (s ? s.name : `Oyuncu ${offset + 1}`),
+        isBot: offset === 0 ? false : true, // Yerel oyun motorunda diğer koltuklar donmasın, akıcı oynasın
+        isPartner: offset === 2 && !!this.currentRoom?.rules?.isEsli,
+        seat: offset
+      };
+    });
 
     try {
       this.game = new GameSession({
@@ -2273,6 +2286,8 @@ class AppController {
         }
       });
 
+      // İlk elde sıranın takılmadan doğrudan oyuncudan (seat 0) başlamasını sağla
+      this.game.dealerIndex = 2;
       this.bindGameEvents();
       this.game.startRound();
       this.updateDynamicPlayerNames();

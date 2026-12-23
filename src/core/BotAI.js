@@ -338,9 +338,10 @@ export class BotAI {
       const val = tile.getEffectiveValue ? tile.getEffectiveValue(okeyInfo) : (tile.value || 1);
       const col = tile.getEffectiveColor ? tile.getEffectiveColor(okeyInfo) : tile.color;
 
-      // 1. Taban skor: EN DÜŞÜK sayıyı atmayı tercih et (1 -> +19, 2 -> +18, ..., 13 -> +7)
-      // Böylece botlar 11-12-13 gibi yüksek taşları elinde tutup 1-2-3 gibi düşük taşları atar!
-      let score = 20 - val;
+      // 1. Güçlü düşük taş tercihi: 1 -> +52, 2 -> +48, 3 -> +44 ... 11 -> +12, 12 -> +8, 13 -> +4
+      // Böylece botlar yüksek taşları (10-11-12-13) elinde korur, en düşük mantıklı taşı (1-2-3-4) atar!
+      let score = (14 - val) * 4;
+      if (val >= 10) score -= 12; // Yüksek taşları 101 barajı için ekstra koru
 
       // 2. Asla Okey atma
       if (tile.isOkey) score -= 10000;
@@ -362,10 +363,10 @@ export class BotAI {
         const oCol = other.getEffectiveColor ? other.getEffectiveColor(okeyInfo) : other.color;
         const diff = Math.abs(oVal - val);
 
-        if (oCol === col && diff === 1) score -= 16;      // Ardışık komşu (örn. 11-12)
+        if (oCol === col && diff === 1) score -= 18;      // Ardışık komşu (örn. 11-12)
         else if (oCol === col && diff === 2) score -= 8;  // 1 boşluklu komşu (örn. 10-12)
-        else if (oCol !== col && diff === 0) score -= 12; // Aynı sayı farklı renk (grup adayı)
-        else if (oCol === col && diff === 0) score -= 6;  // Çift adayı
+        else if (oCol !== col && diff === 0) score -= 14; // Aynı sayı farklı renk (grup adayı)
+        else if (oCol === col && diff === 0) score -= 10; // Çift adayı
       }
 
       if (score > bestDiscardScore) {
