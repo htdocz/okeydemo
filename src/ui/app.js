@@ -4472,14 +4472,17 @@ class AppController {
   }
 
   renderTableMelds() {
-    // 4 Oyuncunun kendi önündeki kişisel per alanlarını temizle
+    const unifiedEl = document.getElementById('unified-table-melds');
+    if (unifiedEl) unifiedEl.innerHTML = '';
+
+    // Geriye dönük uyumluluk: eski zone-melds varsa temizle
     for (let p = 0; p < 4; p++) {
       const zEl = document.getElementById(`zone-melds-${p}`);
       if (zEl) zEl.innerHTML = '';
     }
 
-    // Masada açılan serileri açan oyuncunun kişisel önüne yerleştir
-    this.game.tableMelds.forEach((meld, idx) => {
+    // Masada açılan tüm serileri gerçek masadaki gibi tek parça orta çuhaya diz
+    (this.game.tableMelds || []).forEach((meld, idx) => {
       const meldDiv = document.createElement('div');
       meldDiv.className = 'table-meld';
       meldDiv.dataset.meldIndex = idx;
@@ -4495,21 +4498,29 @@ class AppController {
         this.updateActionButtons();
       });
 
-      const pIdx = (meld.playerIndex !== undefined) ? meld.playerIndex : 0;
-      const targetZone = document.getElementById(`zone-melds-${pIdx}`) || document.getElementById('zone-melds-0');
-      if (targetZone) targetZone.appendChild(meldDiv);
+      if (unifiedEl) {
+        unifiedEl.appendChild(meldDiv);
+      } else {
+        const pIdx = (meld.playerIndex !== undefined) ? meld.playerIndex : 0;
+        const targetZone = document.getElementById(`zone-melds-${pIdx}`) || document.getElementById('zone-melds-0');
+        if (targetZone) targetZone.appendChild(meldDiv);
+      }
     });
 
-    // Masada açılan çiftleri açan oyuncunun kişisel önüne yerleştir
-    this.game.tableDoubles.forEach((pair, idx) => {
+    // Masada açılan tüm çiftleri de aynı orta çuhaya diz
+    (this.game.tableDoubles || []).forEach((pair, idx) => {
       const pairDiv = document.createElement('div');
-      pairDiv.className = 'table-meld';
+      pairDiv.className = 'table-meld table-double-meld';
       pairDiv.dataset.doubleIndex = idx;
       pair.forEach(tile => pairDiv.appendChild(this.createTileElement(tile, true)));
 
-      const pIdx = (pair.playerIndex !== undefined) ? pair.playerIndex : 0;
-      const targetZone = document.getElementById(`zone-melds-${pIdx}`) || document.getElementById('zone-melds-0');
-      if (targetZone) targetZone.appendChild(pairDiv);
+      if (unifiedEl) {
+        unifiedEl.appendChild(pairDiv);
+      } else {
+        const pIdx = (pair.playerIndex !== undefined) ? pair.playerIndex : 0;
+        const targetZone = document.getElementById(`zone-melds-${pIdx}`) || document.getElementById('zone-melds-0');
+        if (targetZone) targetZone.appendChild(pairDiv);
+      }
     });
   }
 

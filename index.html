@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.6.3">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.6.5">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -534,18 +534,8 @@
           </div>
         </div>
 
-        <!-- 4 Oyuncunun Önüne Açılan Kişisel Per Alanları & Masa Ortası Deste -->
-        <div class="table-melds-container" id="table-melds-container">
-          <div class="player-melds-zone zone-top" id="player-melds-zone-2">
-            <div class="zone-header"><span class="zone-badge">Nur</span></div>
-            <div class="zone-melds" id="zone-melds-2"></div>
-          </div>
-
-          <div class="player-melds-zone zone-left" id="player-melds-zone-3">
-            <div class="zone-header"><span class="zone-badge">Ebru</span></div>
-            <div class="zone-melds" id="zone-melds-3"></div>
-          </div>
-
+        <!-- Gerçek Masa Ortası: Deste / Gösterge / Okey + Tek Parça Açılan Taşlar Çuhası -->
+        <div class="table-melds-container unified-real-table" id="table-melds-container">
           <!-- Merkez: Masa Ortası Deste, Gösterge, Okey ve Açma Barajı -->
           <div class="deck-and-indicator" id="table-deck-center">
             <div class="draw-pile-wrap" id="draw-pile" title="Desteden Taş Çek">
@@ -569,15 +559,8 @@
             </div>
           </div>
 
-          <div class="player-melds-zone zone-right" id="player-melds-zone-1">
-            <div class="zone-header"><span class="zone-badge">Doğan</span></div>
-            <div class="zone-melds" id="zone-melds-1"></div>
-          </div>
-
-          <div class="player-melds-zone zone-bottom" id="player-melds-zone-0">
-            <div class="zone-header"><span class="zone-badge">Sizin Önünüz</span></div>
-            <div class="zone-melds" id="zone-melds-0"></div>
-          </div>
+          <!-- Açılan Tüm Perler & Çiftler (Gerçek Masadaki Gibi Ortaya Dizilir) -->
+          <div class="unified-table-melds btn-101-only" id="unified-table-melds"></div>
         </div>
       </section>
 
@@ -1477,6 +1460,6 @@
   </footer>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.6.4"></script>
+  <script type="module" src="./src/ui/app.js?v=2.6.5"></script>
 </body>
 </html>
