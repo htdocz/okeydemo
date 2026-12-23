@@ -483,36 +483,15 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, message: '🪙 İflas Desteği: Hesabına ücretsiz 25.000 Çip eklendi!', user: updated });
   }
 
-  // Oyun İçi Çip, XP, Galibiyet & Görev İlerleme Kaydı
+  // Güvenlik: İstemci (Client) kendi kendine çip, XP, galibiyet veya görev puanı YAZAMAZ!
+  // Tüm ödüller yalnızca sunucu otoriteli oyun motoru (RoomManager) tarafından verilir.
   if (pathname === '/api/user/reward-progress' && req.method === 'POST') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
-    const body = await parseJsonBody(req);
-    const addXp = Math.min(400, Math.max(0, parseInt(body.xp || 0, 10)));
-    const deltaChips = Math.min(500000, Math.max(-500000, parseInt(body.chips || 0, 10)));
-    const dStr = todayStr();
-
-    if (deltaChips !== 0) dbManager.updateUserChips(user.id, deltaChips);
-    if (body.played || body.won) {
-      dbManager.incrementUserStats(user.id, { wins: body.won ? 1 : 0, games: body.played ? 1 : 0 });
-      // Rütbe Puanı Kazanımı (Kazanma +35, Oynama +10)
-      const rankGain = (body.won ? 35 : 0) + (body.played ? 10 : 0);
-      if (rankGain > 0) dbManager.addRankPoints(user.id, rankGain);
-      if (body.played) dbManager.incrementQuestProgress(user.id, 'play_3_hands', dStr, 1);
-      if (body.won) dbManager.incrementQuestProgress(user.id, 'win_1_hand', dStr, 1);
-    }
-    if (body.openedMeld) {
-      dbManager.incrementQuestProgress(user.id, 'open_2_melds', dStr, 1);
-    }
-    if (body.treatedTea) {
-      dbManager.incrementQuestProgress(user.id, 'treat_1_tea', dStr, 1);
-    }
-
-    const updated = addXp > 0 ? dbManager.updateUserLevelAndXp(user.id, addXp) : dbManager.getUserById(user.id);
-    return sendJson(res, 200, {
-      success: true,
-      user: updated,
-      levelUp: updated?._levelUpInfo || null
+    return sendJson(res, 403, {
+      success: false,
+      reason: 'Güvenlik politikası gereği ödül ve ilerleme yalnızca sunucu tarafından hesaplanır.',
+      user: dbManager.getUserById(user.id)
     });
   }
 
@@ -1194,24 +1173,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   if ((pathname === '/api/rooms/create' || pathname === '/api/rooms') && req.method === 'POST') {
-    const user = authManager.authenticateRequest(req) || {
-      id: null,
-      username: 'Misafir',
-      chips: 1000000
-    };
+    const user = authManager.authenticateRequest(req);
+    if (!user) {
+      return sendJson(res, 401, { success: false, reason: 'Masa kurmak için giriş yapmalısınız.' });
+    }
 
     const body = await parseJsonBody(req);
     const sysSettings = dbManager.getSettings();
     const minStakeCfg = parseInt(sysSettings.min_room_stake || '1000', 10) || 1000;
-    const stake = Math.max(minStakeCfg, parseInt(body.stake || 25000, 10) || 25000);
+    const rawStake = parseInt(body.stake || 25000, 10);
+    const stake = Math.min(50000000, Math.max(minStakeCfg, isNaN(rawStake) ? 25000 : rawStake));
 
-    if (user.id && user.chips < stake) {
-      if (user.chips < 25000) {
-        dbManager.updateUserChips(user.id, 100000);
-        user.chips += 100000;
-      } else {
-        return sendJson(res, 400, { success: false, reason: 'Yetersiz bakiye! Masayı kurmak için yeterli çipiniz yok.' });
-      }
+    if ((user.chips || 0) < stake) {
+      return sendJson(res, 400, { success: false, reason: `Yetersiz bakiye! Bu masayı kurmak için en az ${stake.toLocaleString('tr-TR')} çipiniz olmalıdır.` });
     }
 
     const roomId = 'M' + Math.floor(1000 + Math.random() * 9000);
@@ -1543,9 +1517,23 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ==========================================
-  // 5. STATİK DOSYA SUNUCUSU
+  // 5. STATİK DOSYA SUNUCUSU (SIKI GÜVENLİK BEYAZ LİSTESİ)
   // ==========================================
-  let filePath = path.join(__dirname, pathname === '/' ? 'index.html' : pathname);
+  const cleanUrlPath = pathname === '/' ? '/index.html' : pathname;
+  const isAllowedPublicFile =
+    cleanUrlPath === '/index.html' ||
+    cleanUrlPath === '/favicon.ico' ||
+    cleanUrlPath.startsWith('/src/ui/') ||
+    cleanUrlPath.startsWith('/src/core/') ||
+    cleanUrlPath.startsWith('/public/');
+
+  const extLower = path.extname(cleanUrlPath).toLowerCase();
+  const forbiddenExts = new Set(['.sqlite', '.sqlite3', '.db', '.env', '.php', '.sh', '.bat', '.sql', '.md', '.lock', '.log']);
+  if (!isAllowedPublicFile || forbiddenExts.has(extLower) || cleanUrlPath.includes('..') || cleanUrlPath.includes('\\')) {
+    return sendJson(res, 403, { error: 'Bu kaynağa erişim güvenlik nedeniyle engellendi.' });
+  }
+
+  let filePath = path.join(__dirname, cleanUrlPath);
 
   // Dizin dışına çıkış engellemesi (Path Traversal Koruması)
   const normalizedPath = path.normalize(filePath);
@@ -1739,24 +1727,21 @@ wsServer.on('connection', (ws, req) => {
       }
 
       // 2. Odaya Katılma (Oyuncu veya Seyirci/İzleyici) — Her zaman güncel PP ve kullanıcı verisini DB'den çek
+      // Güvenlik: Kimlik doğrulaması (auth) yapmamış soketler hiçbir oda/oyun/hediye işlemi yapamaz!
+      if (!currentUser || !currentUser.id) {
+        ws.send(JSON.stringify({ type: 'auth_error', reason: 'Bu işlem için önce oturum açmalısınız.' }));
+        return;
+      }
+
       if (action === 'join_room') {
-        if (currentUser && currentUser.id) {
-          const freshUser = dbManager.getUserById(currentUser.id);
-          if (freshUser) currentUser = freshUser;
+        const freshUser = dbManager.getUserById(currentUser.id);
+        if (!freshUser || freshUser.is_banned) {
+          ws.send(JSON.stringify({ type: 'auth_error', reason: 'Hesabınız doğrulanamadı veya yasaklanmış.' }));
+          return;
         }
-        const userToJoin = currentUser || {
-          id: data.userId || Math.floor(Math.random() * 90000) + 10000,
-          username: data.username || 'Misafir Oyuncu',
-          avatar: 'ali.webp',
-          level: 1,
-          chips: 50000
-        };
+        currentUser = freshUser;
 
-        if (!currentUser) {
-          currentUser = userToJoin;
-        }
-
-        const res = roomManager.joinRoom(ws, data.roomId || 'LAL2Y6', userToJoin, !!data.asSpectator, !!data.asPartner);
+        const res = roomManager.joinRoom(ws, data.roomId || 'LAL2Y6', currentUser, !!data.asSpectator, !!data.asPartner);
         ws.send(JSON.stringify({
           type: 'join_room_response',
           ...res
@@ -1770,10 +1755,9 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 3. Oda Sahibinin Boşlukları Botla Doldurup Oyunu Başlatması
+      // 3. Oda Sahibinin Boşlukları Botla Doldurup Oyunu Başlatması (Sadece sunucunun bildiği currentUser.id)
       if (action === 'fill_bots' || action === 'fill_bots_and_start') {
-        const uid = currentUser ? currentUser.id : (data.userId || null);
-        const res = roomManager.fillBotsAndStart(data.roomId, uid);
+        const res = roomManager.fillBotsAndStart(data.roomId, currentUser.id);
         ws.send(JSON.stringify({
           type: 'fill_bots_response',
           ...res
@@ -1798,16 +1782,15 @@ wsServer.on('connection', (ws, req) => {
       if (action === 'send_invite') {
         const targetId = parseInt(data.targetUserId, 10);
         const room = roomManager.getRoom(data.roomId);
-        if (room && targetId) {
-          const senderInfo = currentUser || { id: 0, username: 'Bir Oyuncu', avatar: 'ali.webp' };
+        if (room && targetId && room.clients.has(ws)) {
           const occupied = room.seats.filter(Boolean).length;
           const sent = sendToUser(targetId, {
             type: 'room_invite',
             asPartner: !!data.asPartner,
             fromUser: {
-              id: senderInfo.id,
-              username: senderInfo.username,
-              avatar: senderInfo.avatar || 'ali.webp'
+              id: currentUser.id,
+              username: currentUser.display_name || currentUser.username,
+              avatar: currentUser.avatar || 'ali.webp'
             },
             room: {
               id: room.id,
@@ -1829,21 +1812,18 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 5. Masada Sohbet Gönderme
+      // 5. Masada Sohbet Gönderme (Sunucu doğrulamalı gönderen adı)
       if (action === 'send_chat') {
         const cleanMsg = authManager.sanitizeInput(data.message);
         if (!cleanMsg || cleanMsg.length > 150) return;
 
-        const senderName = currentUser ? currentUser.username : (data.sender || 'Oyuncu');
-        const userId = currentUser ? currentUser.id : null;
+        const senderName = currentUser.display_name || currentUser.username;
         const roomId = data.roomId || 'GENEL';
 
-        // Mesajı her halükarda veritabanı sohbet günlüğüne kaydet (Admin görebilsin)
-        dbManager.saveChatLog(userId, senderName, roomId, cleanMsg);
+        dbManager.saveChatLog(currentUser.id, senderName, roomId, cleanMsg);
 
-        // Masadaki diğer oyunculara yayınla (gönderen hariç, mükerrer basımı önle)
         const room = roomManager.getRoom(roomId);
-        if (room) {
+        if (room && (room.clients.has(ws) || room.spectators.has(ws))) {
           roomManager.broadcastToRoom(room, {
             type: 'chat_message',
             sender: senderName,
@@ -1856,67 +1836,33 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 6. Çok Oyunculu Masada Eli Bitirme (Sunucu Doğrulaması ve Herkese Bitiş Duyurusu)
+      // 6. Çok Oyunculu Masada Eli Bitirme — ASLA İSTEMCİYE GÜVENMEZ, SADECE SUNUCU MOTORU DOĞRULAR!
       if (action === 'finish_hand') {
-        const room = roomManager.getRoom(data.roomId);
-        if (room) {
-          const clientInfo = room.clients.get(ws);
-          const seatIdx = clientInfo ? clientInfo.seatIndex : (data.winnerIndex !== undefined ? data.winnerIndex : 0);
-          const senderUser = currentUser || { id: 0, username: clientInfo?.username || 'Oyuncu' };
-
-          let roundResult = null;
-          if (room.game) {
-            try {
-              const fRes = room.game.finishHand(seatIdx, data.discardTileId || null);
-              if (fRes && fRes.roundResult) {
-                roundResult = fRes.roundResult;
-              }
-            } catch (err) {
-              console.warn('Server finishHand error:', err);
-            }
-          }
-
-          if (!roundResult) {
-            roundResult = {
-              round: room.game ? room.game.scoreboard.currentRound : 1,
-              winnerIndex: seatIdx,
-              winnerName: senderUser.username,
-              finishType: data.finishType || 'normal',
-              isDraw: false,
-              totalScores: room.game ? room.game.scoreboard.totalScores : [20, 20, 20, 20],
-              roundScores: [0, 0, 0, 0]
-            };
-          }
-
-          const potPrize = room.stake * 4;
-          if (senderUser.id) {
-            dbManager.updateUserChips(senderUser.id, potPrize);
-            dbManager.updateUserLevelAndXp(senderUser.id, 250);
-            dbManager.incrementUserStats(senderUser.id, { wins: 1, games: 1 });
-            const fType = String(roundResult.finishType || 'normal').toLowerCase();
-            const rpGain = (fType.includes('okey') || fType.includes('cift')) ? 50 : 35;
-            dbManager.addRankPoints(senderUser.id, rpGain);
-          }
-
-          roomManager.broadcastToRoom(room, {
-            type: 'round_end',
-            result: roundResult,
-            potPrize,
-            isDraw: false,
-            winnerName: senderUser.username,
-            winnerSeat: seatIdx
-          });
+        const res = roomManager.handlePlayerGameAction(ws, data.roomId, {
+          move: 'finish_duz',
+          tileId: data.discardTileId || null
+        });
+        if (!res.success) {
+          ws.send(JSON.stringify({
+            type: 'game_action_error',
+            move: 'finish_duz',
+            reason: res.reason || 'El bitişi sunucu tarafından doğrulanamadı.'
+          }));
         }
         return;
       }
 
-      // 7. Oda Sahibinin Sonraki Eli Başlatması
+      // 7. Oda Sahibinin Sonraki Eli Başlatması (Sadece el bittiyse ve gerçekten oda sahibiyse!)
       if (action === 'start_next_round') {
         const room = roomManager.getRoom(data.roomId);
         if (room) {
-          const isHost = (currentUser && room.createdBy === currentUser.id) || (!room.createdBy);
+          const isHost = room.createdBy === currentUser.id;
           if (!isHost) {
             ws.send(JSON.stringify({ type: 'error', message: 'Sonraki eli sadece oda sahibi başlatabilir!' }));
+            return;
+          }
+          if (room.game && !room.game.isRoundOver) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Devam eden el bitmeden yeni el başlatılamaz!' }));
             return;
           }
 
@@ -1934,7 +1880,7 @@ wsServer.on('connection', (ws, req) => {
 
       // 8. HancıOkey Global YouTube Yayını (Sadece Admin Yönetebilir, Herkeste Aynı Parça Çalar)
       if (action && action.startsWith('yt_')) {
-        if (!currentUser || currentUser.role !== 'admin') {
+        if (currentUser.role !== 'admin') {
           ws.send(JSON.stringify({
             type: 'yt_error',
             reason: 'Müzik yayını sadece HancıOkey Yönetici (Admin) panelinden yönetilir.'
@@ -1951,16 +1897,24 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 8.5. Çay & Mağaza Hediyesi Gönderme (Kahvehane & Adetli Hediye Tüketimi)
-      if (action === 'tea_treat') {
+      // 8.5. Çay & Mağaza Hediyesi Gönderme (Sunucu Envanter & Ürün Doğrulamalı)
+      if (action === 'tea_treat' || action === 'send_gift') {
         const room = roomManager.getRoom(data.roomId);
-        const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
-        const giftId = data.giftId || 'tea';
+        if (!room || (!room.clients.has(ws) && !room.spectators.has(ws))) return;
+        const senderName = currentUser.display_name || currentUser.username;
+        const giftId = String(data.giftId || (action === 'send_gift' ? 'gift_nazar' : 'tea')).slice(0, 40);
 
-        // Ücretsiz çay dışındaki mağaza hediyeleri: tek kişiye 1 adet, tüm masaya (3 kişiye) 3 adet düşer!
-        const targetSeat = typeof data.targetSeat === 'number' ? data.targetSeat : -1;
+        let safeIcon = '☕';
+        let safeGiftName = 'Tavşan Kanı Çay';
+        const targetSeat = typeof data.targetSeat === 'number' && data.targetSeat >= -1 && data.targetSeat <= 3 ? data.targetSeat : -1;
         const costQty = (targetSeat === -1) ? 3 : 1;
-        if (giftId !== 'tea' && currentUser && currentUser.id) {
+
+        if (giftId !== 'tea') {
+          const shopItem = dbManager.getShopItemById(giftId);
+          if (!shopItem || (shopItem.category !== 'gift' && shopItem.type !== 'gift')) {
+            ws.send(JSON.stringify({ type: 'error', message: 'Geçersiz hediye ürünü.' }));
+            return;
+          }
           const cons = dbManager.consumeInventoryItem(currentUser.id, giftId, costQty);
           if (!cons.success) {
             ws.send(JSON.stringify({
@@ -1971,6 +1925,8 @@ wsServer.on('connection', (ws, req) => {
             }));
             return;
           }
+          safeIcon = shopItem.icon || '🎁';
+          safeGiftName = shopItem.name || 'Hediye';
           const updatedU = dbManager.getUserById(currentUser.id);
           if (updatedU) {
             currentUser = updatedU;
@@ -1982,55 +1938,40 @@ wsServer.on('connection', (ws, req) => {
           }
         }
 
-        if (room) {
-          roomManager.broadcastToRoom(room, {
-            type: 'tea_treat',
-            sender: senderName,
-            targetSeat: typeof data.targetSeat === 'number' ? data.targetSeat : -1,
-            targetName: data.targetName || 'tüm masaya',
-            giftId,
-            giftIcon: data.giftIcon || '☕',
-            giftName: data.giftName || 'Tavşan Kanı Çay'
-          }, ws);
-        }
+        // Günlük çay/hediye görevini yalnızca sunucu ilerletir
+        try {
+          dbManager.incrementQuestProgress(currentUser.id, 'treat_1_tea', new Date().toISOString().slice(0, 10), 1);
+        } catch (e) {}
+
+        const safeTargetName = authManager.sanitizeInput(data.targetName || 'tüm masaya').slice(0, 40);
+        roomManager.broadcastToRoom(room, {
+          type: action === 'send_gift' ? 'table_gift' : 'tea_treat',
+          sender: senderName,
+          targetSeat,
+          targetName: safeTargetName,
+          giftId,
+          giftIcon: safeIcon,
+          giftName: safeGiftName
+        }, ws);
         return;
       }
 
       if (action === 'tea_thanks') {
         const room = roomManager.getRoom(data.roomId);
-        const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
-        if (room) {
-          roomManager.broadcastToRoom(room, {
-            type: 'tea_thanks',
-            sender: senderName,
-            message: data.message || 'Eyvallah kral, eline sağlık! ☕'
-          }, ws);
-        }
+        if (!room || (!room.clients.has(ws) && !room.spectators.has(ws))) return;
+        const senderName = currentUser.display_name || currentUser.username;
+        const safeMsg = authManager.sanitizeInput(data.message || 'Eyvallah kral, eline sağlık! ☕').slice(0, 100);
+        roomManager.broadcastToRoom(room, {
+          type: 'tea_thanks',
+          sender: senderName,
+          message: safeMsg
+        }, ws);
         return;
       }
 
-      // 8.6. Elmas Mağazası Hediye Gönderme (Nazar Boncuğu, Gül, Taç vb.)
-      if (action === 'send_gift') {
-        if (isRateLimited('gift', 4000)) return;
-        const room = roomManager.getRoom(data.roomId);
-        const senderName = (currentUser && currentUser.username) || data.sender || 'Oyuncu';
-        if (room) {
-          roomManager.broadcastToRoom(room, {
-            type: 'table_gift',
-            sender: senderName,
-            giftIcon: data.giftIcon || '🧿',
-            giftName: data.giftName || 'Nazar Boncuğu',
-            targetSeat: typeof data.targetSeat === 'number' ? data.targetSeat : -1,
-            targetName: data.targetName || 'tüm masaya'
-          }, ws);
-        }
-        return;
-      }
-
-      // 9. Masadan Ayrılma
+      // 9. Masadan Ayrılma (Asla istemciden gelen userId'ye güvenme!)
       if (action === 'leave_room') {
-        const uid = currentUser ? currentUser.id : data.userId;
-        roomManager.leaveRoom(ws, uid, data.roomId);
+        roomManager.leaveRoom(ws, currentUser.id, data.roomId);
         try {
           ws.send(JSON.stringify({ type: 'leave_room_success', roomId: data.roomId }));
         } catch (e) {}

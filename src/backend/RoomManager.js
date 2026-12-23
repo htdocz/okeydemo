@@ -1104,6 +1104,11 @@ class RoomManager {
     });
 
     game.on('meldOpened', data => {
+      const opener = room.seats[data.playerIndex];
+      if (opener && !opener.isBot && opener.dbId) {
+        const dStr = new Date().toISOString().slice(0, 10);
+        try { dbManager.incrementQuestProgress(opener.dbId, 'open_2_melds', dStr, 1); } catch (e) {}
+      }
       this.broadcastGameState(room, 'meld_opened', {
         actorSeat: data.playerIndex,
         actorName: data.playerName,
@@ -1177,6 +1182,7 @@ class RoomManager {
       const winnerSeat = isDraw ? -1 : data.winnerIndex;
       const winnerPlayer = (winnerSeat >= 0) ? room.seats[winnerSeat] : null;
 
+      const dStr = new Date().toISOString().slice(0, 10);
       if (!isDraw && winnerPlayer && !winnerPlayer.isBot && winnerPlayer.dbId) {
         dbManager.updateUserChips(winnerPlayer.dbId, potPrize);
         dbManager.updateUserLevelAndXp(winnerPlayer.dbId, 250);
@@ -1184,11 +1190,18 @@ class RoomManager {
         const fType = String(data.finishType || 'normal').toLowerCase();
         const rpGain = (fType.includes('okey') || fType.includes('double') || fType.includes('cift')) ? 50 : 35;
         dbManager.addRankPoints(winnerPlayer.dbId, rpGain);
+        try {
+          dbManager.incrementQuestProgress(winnerPlayer.dbId, 'play_3_hands', dStr, 1);
+          dbManager.incrementQuestProgress(winnerPlayer.dbId, 'win_1_hand', dStr, 1);
+        } catch (e) {}
       }
-      // Diğer insan oyuncuların oynanan oyun sayısını artır
+      // Diğer insan oyuncuların oynanan oyun sayısını ve görev ilerlemesini artır
       for (const s of room.seats) {
         if (s && !s.isBot && s.dbId && (!winnerPlayer || s.dbId !== winnerPlayer.dbId)) {
           dbManager.incrementUserStats(s.dbId, { games: 1 });
+          dbManager.updateUserLevelAndXp(s.dbId, 50);
+          dbManager.addRankPoints(s.dbId, 10);
+          try { dbManager.incrementQuestProgress(s.dbId, 'play_3_hands', dStr, 1); } catch (e) {}
         }
       }
 
