@@ -1700,6 +1700,12 @@ wsServer.on('connection', (ws, req) => {
           type: 'join_room_response',
           ...res
         }));
+        if (res.success) {
+          const joinedRoom = roomManager.getRoom(data.roomId || 'LAL2Y6');
+          if (joinedRoom && joinedRoom.isGameRunning && joinedRoom.game) {
+            roomManager.sendGameStateToClient(ws, joinedRoom, res.isSpectator ? -1 : res.seatIndex, 'join_sync');
+          }
+        }
         return;
       }
 
@@ -1711,6 +1717,19 @@ wsServer.on('connection', (ws, req) => {
           type: 'fill_bots_response',
           ...res
         }));
+        return;
+      }
+
+      // 3.5. Sunucu Otoriteli Oyun Hamlesi (101 & Düz Okey)
+      if (action === 'game_action') {
+        const res = roomManager.handlePlayerGameAction(ws, data.roomId, data);
+        if (!res.success) {
+          ws.send(JSON.stringify({
+            type: 'game_action_error',
+            move: data.move || data.moveType,
+            reason: res.reason || 'Geçersiz hamle.'
+          }));
+        }
         return;
       }
 

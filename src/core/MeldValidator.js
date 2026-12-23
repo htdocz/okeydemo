@@ -121,12 +121,58 @@ export class MeldValidator {
       }
     }
 
-    // 3. Oyuncu seriyi sağdan sola (büyükten küçüğe: örn. 13-12-11) dizdiyse ters çevirerek de kontrol et
-    if (!tiles._reversedCheck) {
-      const rev = [...tiles].reverse();
-      rev._reversedCheck = true;
-      const revRes = this.validateRun(rev, okeyInfo, allow13to1);
-      if (revRes && revRes.valid) return revRes;
+    // 3. Oyuncu seriyi ters veya karışık sırada dizdiyse (OkeyRules.java tarzı sıradan bağımsız seri doğrulama)
+    if (!tiles._unorderedCheck) {
+      const reals = [];
+      const jokers = [];
+      for (const t of tiles) {
+        if (t.isOkey) jokers.push(t);
+        else reals.push(t);
+      }
+      if (reals.length > 0) {
+        // Tüm gerçek taşlar aynı renk ve benzersiz değerde olmalı
+        const col = reals[0].getEffectiveColor(okeyInfo);
+        const vals = new Set();
+        let ok = true;
+        for (const r of reals) {
+          if (r.getEffectiveColor(okeyInfo) !== col) { ok = false; break; }
+          const v = r.getEffectiveValue(okeyInfo);
+          if (vals.has(v)) { ok = false; break; }
+          vals.add(v);
+        }
+        if (ok) {
+          const sortedVals = Array.from(vals).sort((a, b) => a - b);
+          const lo = sortedVals[0];
+          const hi = sortedVals[sortedVals.length - 1];
+          const span = hi - lo + 1;
+          if (span <= n) {
+            const spare = n - span;
+            const up = Math.min(spare, 13 - hi);
+            const down = spare - up;
+            if (lo - down >= 1) {
+              const startVal = lo - down;
+              const endVal = hi + up;
+              let pts = 0;
+              let okeyReplaced = null;
+              for (let v = startVal; v <= endVal; v++) {
+                pts += v;
+                if (!vals.has(v) && !okeyReplaced) {
+                  okeyReplaced = { color: col, value: v };
+                }
+              }
+              return {
+                valid: true,
+                type: 'run',
+                points: pts,
+                okeyTileReplaced: okeyReplaced,
+                color: col,
+                startValue: startVal,
+                endValue: endVal
+              };
+            }
+          }
+        }
+      }
     }
 
     return { valid: false, points: 0 };
@@ -216,11 +262,12 @@ export class MeldValidator {
    */
   static validateMeld(tiles, okeyInfo, allow13to1 = false) {
     const runRes = this.validateRun(tiles, okeyInfo, allow13to1);
-    if (runRes.valid) return runRes;
-
     const setRes = this.validateSet(tiles, okeyInfo);
+    if (runRes.valid && setRes.valid) {
+      return runRes.points >= setRes.points ? runRes : setRes;
+    }
+    if (runRes.valid) return runRes;
     if (setRes.valid) return setRes;
-
     return { valid: false, points: 0 };
   }
 

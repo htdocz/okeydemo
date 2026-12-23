@@ -360,6 +360,7 @@ class RoomManager {
         rules: room.rules
       }
     });
+    this.broadcastGameState(room, 'game_started');
     this.notifyLobby();
   }
 
@@ -377,6 +378,7 @@ class RoomManager {
 
     room.game.startRound();
     room.isGameRunning = true;
+    this.broadcastGameState(room, 'round_start');
     this.notifyLobby();
 
     return {
@@ -384,6 +386,282 @@ class RoomManager {
       indicator: room.game.deck.indicatorTile,
       activePlayer: room.game.activePlayer
     };
+  }
+
+  // ==========================================
+  // SUNUCU OTORİTELİ OYUN DURUMU SERİLEŞTİRME & HAMLE YÖNETİMİ
+  // ==========================================
+  serializeTile(t) {
+    if (!t) return null;
+    return {
+      id: t.id,
+      color: t.color,
+      value: t.value,
+      isFakeJoker: !!t.isFakeJoker,
+      isOkey: !!t.isOkey
+    };
+  }
+
+  serializeGameStateForSeat(room, viewerSeatIndex = -1) {
+    if (!room || !room.game) return null;
+    const game = room.game;
+    const isPlayer = viewerSeatIndex >= 0 && viewerSeatIndex <= 3;
+
+    return {
+      roomId: room.id,
+      mySeatIndex: isPlayer ? viewerSeatIndex : -1,
+      isSpectator: !isPlayer,
+      myHand: isPlayer ? (game.hands[viewerSeatIndex] || []).map(t => this.serializeTile(t)) : [],
+      handCounts: [0, 1, 2, 3].map(i => (game.hands[i] || []).length),
+      activePlayer: game.activePlayer,
+      activePlayerName: game.players[game.activePlayer]?.name || 'Oyuncu',
+      hasDrawn: !!game.hasDrawn,
+      turnPhase: game.turnPhase || 'draw',
+      takenDiscardTile: (isPlayer && viewerSeatIndex === game.activePlayer && game.takenDiscardTile)
+        ? this.serializeTile(game.takenDiscardTile)
+        : null,
+      indicator: game.deck?.indicatorTile ? this.serializeTile(game.deck.indicatorTile) : null,
+      okeyInfo: game.deck?.okeyInfo || null,
+      remainingTiles: game.deck ? game.deck.remainingCount : 0,
+      tableMelds: (game.tableMelds || []).map((m, idx) => ({
+        index: idx,
+        playerIndex: typeof m.playerIndex === 'number' ? m.playerIndex : 0,
+        tiles: m.map(t => this.serializeTile(t))
+      })),
+      tableDoubles: (game.tableDoubles || []).map((p, idx) => ({
+        index: idx,
+        playerIndex: typeof p.playerIndex === 'number' ? p.playerIndex : 0,
+        tiles: p.map(t => this.serializeTile(t))
+      })),
+      playerMelds: [0, 1, 2, 3].map(seat =>
+        (game.playerMelds?.[seat] || []).map(m => m.map(t => this.serializeTile(t)))
+      ),
+      playerDoubles: [0, 1, 2, 3].map(seat =>
+        (game.playerDoubles?.[seat] || []).map(p => p.map(t => this.serializeTile(t)))
+      ),
+      discardPiles: [0, 1, 2, 3].map(seat =>
+        (game.discardPiles?.[seat] || []).map(t => this.serializeTile(t))
+      ),
+      hasOpenedSeries: [...(game.hasOpenedSeries || [false, false, false, false])],
+      hasOpenedDouble: [...(game.hasOpenedDouble || [false, false, false, false])],
+      openedScores: [...(game.openedScores || [0, 0, 0, 0])],
+      currentMinScore: game.currentMinScore || 101,
+      currentMinPairs: game.currentMinPairs || 5,
+      totalScores: [...(game.scoreboard?.totalScores || [0, 0, 0, 0])],
+      currentRound: game.scoreboard?.currentRound || 1,
+      totalRounds: game.rules?.totalRounds || 5,
+      isRoundOver: !!game.isRoundOver,
+      gostergeClaimed: !!game.gostergeClaimed,
+      rules: game.rules || room.rules || {},
+      seats: room.seats.map((s, idx) => s ? {
+        id: s.id,
+        dbId: s.dbId || null,
+        name: s.name,
+        avatar: s.avatar || 'ali.webp',
+        level: s.level || 1,
+        isBot: !!s.isBot,
+        seat: idx
+      } : null)
+    };
+  }
+
+  broadcastGameState(room, eventName = 'sync', extra = {}) {
+    if (!room || !room.game) return;
+    for (const [clientWs, info] of room.clients.entries()) {
+      try {
+        const state = this.serializeGameStateForSeat(room, info.seatIndex);
+        clientWs.send(JSON.stringify({
+          type: 'game_state_sync',
+          event: eventName,
+          state,
+          ...extra
+        }));
+      } catch (e) {}
+    }
+    for (const [specWs] of room.spectators.entries()) {
+      try {
+        const state = this.serializeGameStateForSeat(room, -1);
+        specWs.send(JSON.stringify({
+          type: 'game_state_sync',
+          event: eventName,
+          state,
+          ...extra
+        }));
+      } catch (e) {}
+    }
+  }
+
+  sendGameStateToClient(ws, room, viewerSeatIndex = -1, eventName = 'sync') {
+    if (!ws || !room || !room.game) return;
+    try {
+      const state = this.serializeGameStateForSeat(room, viewerSeatIndex);
+      ws.send(JSON.stringify({
+        type: 'game_state_sync',
+        event: eventName,
+        state
+      }));
+    } catch (e) {}
+  }
+
+  handlePlayerGameAction(ws, roomId, data = {}) {
+    let room = roomId ? this.rooms.get(roomId) : null;
+    if (!room) {
+      for (const r of this.rooms.values()) {
+        if (r.clients.has(ws)) {
+          room = r;
+          break;
+        }
+      }
+    }
+    if (!room || !room.game) {
+      return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
+    }
+
+    const clientInfo = room.clients.get(ws);
+    if (!clientInfo || clientInfo.isSpectator || clientInfo.seatIndex < 0) {
+      return { success: false, reason: 'İzleyiciler hamle yapamaz.' };
+    }
+
+    const seat = clientInfo.seatIndex;
+    const game = room.game;
+    const move = data.move || data.moveType;
+
+    if (game.isRoundOver && move !== 'request_sync') {
+      return { success: false, reason: 'Bu el sona erdi.' };
+    }
+
+    if (move === 'request_sync') {
+      this.sendGameStateToClient(ws, room, seat, 'sync');
+      return { success: true };
+    }
+
+    if (move === 'draw_deck') {
+      return game.drawFromDeck(seat);
+    }
+
+    if (move === 'draw_discard') {
+      return game.drawFromDiscard(seat);
+    }
+
+    if (move === 'return_discard') {
+      return game.returnTakenDiscard(seat);
+    }
+
+    if (move === 'claim_gosterge') {
+      return game.claimIndicator(seat);
+    }
+
+    if (move === 'open_series') {
+      const rawGroups = Array.isArray(data.meldTileIds) ? data.meldTileIds : [];
+      if (rawGroups.length === 0) return { success: false, reason: 'Açılacak per bulunamadı.' };
+      const hand = game.hands[seat] || [];
+      const usedIds = new Set();
+      const melds = [];
+      for (const idGroup of rawGroups) {
+        if (!Array.isArray(idGroup) || idGroup.length < 3) continue;
+        const meldTiles = [];
+        for (const tid of idGroup) {
+          if (usedIds.has(tid)) return { success: false, reason: 'Aynı taş birden fazla perde kullanılamaz.' };
+          const found = hand.find(t => t.id === tid);
+          if (!found) return { success: false, reason: 'Seçilen taşlardan biri elinizde bulunamadı.' };
+          usedIds.add(tid);
+          meldTiles.push(found);
+        }
+        melds.push(meldTiles);
+      }
+      if (melds.length === 0) return { success: false, reason: 'Geçerli per seçilemedi.' };
+      return game.openSeries(seat, melds);
+    }
+
+    if (move === 'open_doubles') {
+      const rawPairs = Array.isArray(data.pairTileIds) ? data.pairTileIds : [];
+      if (rawPairs.length === 0) return { success: false, reason: 'Açılacak çift bulunamadı.' };
+      const hand = game.hands[seat] || [];
+      const usedIds = new Set();
+      const pairs = [];
+      for (const idPair of rawPairs) {
+        if (!Array.isArray(idPair) || idPair.length !== 2) continue;
+        const pairTiles = [];
+        for (const tid of idPair) {
+          if (usedIds.has(tid)) return { success: false, reason: 'Aynı taş birden fazla çiftte kullanılamaz.' };
+          const found = hand.find(t => t.id === tid);
+          if (!found) return { success: false, reason: 'Seçilen taşlardan biri elinizde bulunamadı.' };
+          usedIds.add(tid);
+          pairTiles.push(found);
+        }
+        pairs.push(pairTiles);
+      }
+      if (pairs.length === 0) return { success: false, reason: 'Geçerli çift seçilemedi.' };
+      return game.openDoubles(seat, pairs);
+    }
+
+    if (move === 'lay_off') {
+      return game.layOffTile(seat, data.tileId, parseInt(data.tableMeldIndex, 10));
+    }
+
+    if (move === 'auto_lay_off') {
+      if (seat !== game.activePlayer) return { success: false, reason: 'Sıra sizde değil.' };
+      if (!game.hasOpenedSeries[seat] && !game.hasOpenedDouble[seat]) {
+        return { success: false, reason: 'Taş işleyebilmek için önce elinizi açmalısınız!' };
+      }
+      let laidCount = 0;
+      let progress = true;
+      while (progress && game.hands[seat].length > 1) {
+        progress = false;
+        const currentHand = [...game.hands[seat]];
+        for (const tile of currentHand) {
+          if (game.hands[seat].length <= 1) break;
+          for (let mIdx = 0; mIdx < game.tableMelds.length; mIdx++) {
+            const res = game.layOffTile(seat, tile.id, mIdx);
+            if (res.success) {
+              laidCount++;
+              progress = true;
+              break;
+            }
+          }
+          if (progress) break;
+        }
+      }
+      // Çift açan oyuncu varsa eldeki çiftleri de otomatik işle
+      const anyPairOpener = game.hasOpenedDouble.some(Boolean);
+      if (anyPairOpener && game.hands[seat].length > 2) {
+        const hand = [...game.hands[seat]];
+        const matchedIds = new Set();
+        for (let i = 0; i < hand.length; i++) {
+          if (matchedIds.has(hand[i].id) || hand[i].isOkey) continue;
+          for (let j = i + 1; j < hand.length; j++) {
+            if (matchedIds.has(hand[j].id) || hand[j].isOkey) continue;
+            if (hand[i].color === hand[j].color && hand[i].value === hand[j].value && game.hands[seat].length > 2) {
+              const pRes = game.openDoubles(seat, [[hand[i], hand[j]]]);
+              if (pRes.success) {
+                matchedIds.add(hand[i].id);
+                matchedIds.add(hand[j].id);
+                laidCount += 2;
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (laidCount === 0) {
+        return { success: false, reason: 'Masaya işlenebilecek uygun taş bulunamadı.' };
+      }
+      return { success: true, count: laidCount };
+    }
+
+    if (move === 'steal_okey') {
+      return game.stealOkey(seat, data.tileId, parseInt(data.tableMeldIndex, 10));
+    }
+
+    if (move === 'discard') {
+      return game.discardTile(seat, data.tileId);
+    }
+
+    if (move === 'finish_duz') {
+      return game.finishHand(seat, data.tileId || null);
+    }
+
+    return { success: false, reason: 'Bilinmeyen oyun hamlesi.' };
   }
 
   // ==========================================
@@ -767,25 +1045,28 @@ class RoomManager {
     }
   }
 
-  // Oyun Motoru Olaylarını Masadaki Gerçek Kullanıcılara Yayınla
+  // Oyun Motoru Olaylarını Masadaki Gerçek Kullanıcılara Yayınla (100% Sunucu Otoriteli)
   bindRoomGameEvents(room) {
     const game = room.game;
 
     game.on('roundStart', data => {
-      // Her oyuncuya kendi elini gizli gönder (Anti-Cheat)
+      // Her oyuncuya kendi elini gizli gönder (Anti-Cheat) + Tam Durum Senkronizasyonu
       for (const [clientWs, info] of room.clients.entries()) {
-        const hand = game.hands[info.seatIndex] || [];
-        clientWs.send(JSON.stringify({
-          type: 'round_start',
-          round: data.round,
-          indicator: data.indicator,
-          okeyInfo: data.okeyInfo,
-          activePlayer: data.activePlayer,
-          activePlayerName: data.activePlayerName,
-          hand,
-          remainingTiles: data.remainingTiles
-        }));
+        const hand = (game.hands[info.seatIndex] || []).map(t => this.serializeTile(t));
+        try {
+          clientWs.send(JSON.stringify({
+            type: 'round_start',
+            round: data.round,
+            indicator: this.serializeTile(data.indicator),
+            okeyInfo: data.okeyInfo,
+            activePlayer: data.activePlayer,
+            activePlayerName: data.activePlayerName,
+            hand,
+            remainingTiles: data.remainingTiles
+          }));
+        } catch (e) {}
       }
+      this.broadcastGameState(room, 'round_start');
     });
 
     game.on('turnChange', data => {
@@ -794,66 +1075,68 @@ class RoomManager {
         activePlayer: data.activePlayer,
         activePlayerName: data.activePlayerName
       });
+      this.broadcastGameState(room, 'turn_change', {
+        actorSeat: data.activePlayer,
+        actorName: data.activePlayerName
+      });
     });
 
     game.on('tileDrawn', data => {
-      // Çekilen taş destedense sadece çeken kişiye göster
-      for (const [clientWs, info] of room.clients.entries()) {
-        const isMe = info.seatIndex === data.playerIndex;
-        clientWs.send(JSON.stringify({
-          type: 'tile_drawn',
-          playerIndex: data.playerIndex,
-          playerName: data.playerName,
-          source: data.source,
-          tile: isMe ? data.tile : (data.source === 'discard' ? data.tile : null),
-          leftPlayerIndex: data.leftPlayerIndex
-        }));
-      }
+      this.broadcastGameState(room, 'tile_drawn', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName,
+        source: data.source,
+        leftPlayerIndex: data.leftPlayerIndex
+      });
+    });
+
+    game.on('sideTileReturned', data => {
+      this.broadcastGameState(room, 'side_tile_returned', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName,
+        leftPlayerIndex: data.leftPlayerIndex
+      });
     });
 
     game.on('meldOpened', data => {
-      this.broadcastToRoom(room, {
-        type: 'meld_opened',
-        playerIndex: data.playerIndex,
-        playerName: data.playerName,
-        typeMeld: data.type,
+      this.broadcastGameState(room, 'meld_opened', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName,
+        meldType: data.type,
         points: data.points,
         count: data.count,
-        tableMelds: game.tableMelds,
-        tableDoubles: game.tableDoubles,
-        currentMinScore: game.currentMinScore
+        laidOffOnPairOpener: !!data.laidOffOnPairOpener,
+        targetOwnerName: data.targetOwnerName || null
       });
     });
 
     game.on('tileLaidOff', data => {
-      this.broadcastToRoom(room, {
-        type: 'tile_laid_off',
-        playerIndex: data.playerIndex,
-        playerName: data.playerName,
-        tile: data.tile,
-        tableMeldIndex: data.tableMeldIndex,
-        tableMelds: game.tableMelds
+      this.broadcastGameState(room, 'tile_laid_off', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName
       });
     });
 
     game.on('okeyStolen', data => {
-      this.broadcastToRoom(room, {
-        type: 'okey_stolen',
-        playerIndex: data.playerIndex,
-        playerName: data.playerName,
-        stolenOkey: data.stolenOkey,
-        givenTile: data.givenTile,
-        tableMelds: game.tableMelds
+      this.broadcastGameState(room, 'okey_stolen', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName
+      });
+    });
+
+    game.on('indicatorClaimed', data => {
+      this.broadcastGameState(room, 'indicator_claimed', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName,
+        points: data.points
       });
     });
 
     game.on('tileDiscarded', data => {
-      this.broadcastToRoom(room, {
-        type: 'tile_discarded',
-        playerIndex: data.playerIndex,
-        playerName: data.playerName,
-        tile: data.tile,
-        discardPiles: game.discardPiles
+      this.broadcastGameState(room, 'tile_discarded', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName,
+        discardedTile: this.serializeTile(data.tile)
       });
     });
 
@@ -864,6 +1147,12 @@ class RoomManager {
         playerName: data.playerName,
         points: data.points,
         reason: data.reason
+      });
+      this.broadcastGameState(room, 'penalty', {
+        actorSeat: data.playerIndex,
+        actorName: data.playerName,
+        penaltyPoints: data.points,
+        penaltyReason: data.reason
       });
     });
 
@@ -877,7 +1166,7 @@ class RoomManager {
     });
 
     game.on('roundEnd', data => {
-      // Kazanan oyuncuya masanın çip ödülünü ver (4 x Stake)
+      // Kazanan oyuncuya masanın çip, XP ve Rütbe Puanı ödülünü ver (4 x Stake)
       const potPrize = room.stake * 4;
       const isDraw = !!(data.isDraw || data.finishType === 'draw' || data.winnerIndex < 0);
       const winnerSeat = isDraw ? -1 : data.winnerIndex;
@@ -885,14 +1174,26 @@ class RoomManager {
 
       if (!isDraw && winnerPlayer && !winnerPlayer.isBot && winnerPlayer.dbId) {
         dbManager.updateUserChips(winnerPlayer.dbId, potPrize);
-        dbManager.updateUserLevelAndXp(winnerPlayer.dbId, 250); // XP ödülü
+        dbManager.updateUserLevelAndXp(winnerPlayer.dbId, 250);
+        dbManager.incrementUserStats(winnerPlayer.dbId, { wins: 1, games: 1 });
+        const fType = String(data.finishType || 'normal').toLowerCase();
+        const rpGain = (fType.includes('okey') || fType.includes('double') || fType.includes('cift')) ? 50 : 35;
+        dbManager.addRankPoints(winnerPlayer.dbId, rpGain);
+      }
+      // Diğer insan oyuncuların oynanan oyun sayısını artır
+      for (const s of room.seats) {
+        if (s && !s.isBot && s.dbId && (!winnerPlayer || s.dbId !== winnerPlayer.dbId)) {
+          dbManager.incrementUserStats(s.dbId, { games: 1 });
+        }
       }
 
+      this.broadcastGameState(room, 'round_end');
       this.broadcastToRoom(room, {
         type: 'round_end',
         result: data,
         potPrize: isDraw ? 0 : potPrize,
         isDraw,
+        winnerSeat,
         winnerName: isDraw ? null : (winnerPlayer ? winnerPlayer.name : (data.winnerName || null))
       });
     });

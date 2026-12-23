@@ -61,7 +61,7 @@ export class GameSession {
     // Oyun durumu
     this.hands = [[], [], [], []];
     this.activePlayer = 0; // 0..3
-    this.dealerIndex = 3;  // Başlangıçta 0 ilk başlasın diye dealer 3'tür
+    this.dealerIndex = 2;  // İlk elde startRound() +1 yapınca dealer=3, firstPlayer=0 (Oda sahibi) olur
     this.turnPhase = 'draw'; // 'draw' | 'play'
     this.hasDrawn = false;
     this.takenDiscardTile = null; // Soldan alınan taş (bu tur kullanılmak zorunda)
@@ -192,7 +192,7 @@ export class GameSession {
       playerIndex,
       playerName: this.players[playerIndex].name,
       source: 'deck',
-      tile: playerIndex === 0 ? tile : null, // Botların çektiği gizli tutulur
+      tile, // RoomManager / istemci görünürlüğü koltuk bazlı filtreler
       remainingCount: this.deck.remainingCount
     });
 
@@ -404,6 +404,12 @@ export class GameSession {
     this.hands[playerIndex].splice(handIdx, 1);
     res.newMeld.playerIndex = meld.playerIndex;
     this.tableMelds[tableMeldIndex] = res.newMeld;
+    if (this.playerMelds && typeof meld.playerIndex === 'number' && this.playerMelds[meld.playerIndex]) {
+      const pmIdx = this.playerMelds[meld.playerIndex].indexOf(meld);
+      if (pmIdx !== -1) {
+        this.playerMelds[meld.playerIndex][pmIdx] = res.newMeld;
+      }
+    }
 
     if (this.takenDiscardTile && this.takenDiscardTile.id === tileId) {
       this.takenDiscardTile = null;

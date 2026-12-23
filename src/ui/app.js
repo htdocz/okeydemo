@@ -12,7 +12,7 @@
 
 import { GameSession } from '../core/GameSession.js';
 import { sound } from './sound.js';
-import { COLOR_NAMES_TR } from '../core/Tile.js';
+import { Tile, COLOR_NAMES_TR } from '../core/Tile.js';
 import { MeldValidator } from '../core/MeldValidator.js';
 import { BotAI } from '../core/BotAI.js';
 import { ICONS } from './icons.js';
@@ -32,6 +32,9 @@ class AppController {
     this.graceTimerInterval = null;
     this.giftCountdownTimer = null;
     this.isSpectator = false;
+    this.isServerAuthoritative = false;
+    this.serverSeatIndex = 0;
+    this.lastServerTurnKey = null;
     this.pendingSpectateRoom = null;
     this.botHelper = new BotAI({ name: 'helper', seat: 0 });
     this.roomSeats = [null, null, null, null];
@@ -1735,6 +1738,10 @@ class AppController {
       if (btnFillBots) btnFillBots.style.display = 'none';
       if (msg.seats) this.updateTableSeats(msg.seats);
       this.startHumanMatch(msg);
+    } else if (msg.type === 'game_state_sync' && msg.state) {
+      this.applyServerGameState(msg.state, msg.event || 'sync', msg);
+    } else if (msg.type === 'game_action_error') {
+      this.showToast(msg.reason || 'Geçersiz hamle.', true);
     } else if (msg.type === 'fill_bots_response') {
       if (!msg.success && msg.reason) {
         this.showToast(msg.reason, true);
@@ -1752,7 +1759,7 @@ class AppController {
       document.getElementById('modal-scoreboard')?.classList.remove('open');
       this.stopCelebrationConfetti();
       this.showToast('Yeni el başladı! (Oda sahibi oyunu başlattı)');
-      if (this.game) {
+      if (this.game && !this.isServerAuthoritative) {
         this.game.startRound();
       }
     } else if (msg.type === 'yt_sync' || msg.type === 'yt_heartbeat_sync') {
@@ -2248,54 +2255,276 @@ class AppController {
   }
 
   startHumanMatch(msg) {
-    if (this.game) {
+    if (this.game && !this.isServerAuthoritative) {
       try { this.game.destroy(); } catch (e) {}
-      this.game = null;
     }
-
-    const seats = msg.seats || [];
-    const isDuz = this.currentRoom?.rules?.gameType === 'duz';
-
-    // Kendi koltuğumuzu bul ve bakış açısını bize (index 0) göre döndür — asla "Sıra sizde değil" takılması olmaz!
-    let mySeatIdx = 0;
-    if (this.currentUser && seats.length === 4) {
-      const found = seats.findIndex(s => s && (
-        (s.dbId && s.dbId === this.currentUser.id) ||
-        (s.name && (s.name === this.currentUser.username || s.name === this.currentUser.display_name))
-      ));
-      if (found >= 0) mySeatIdx = found;
+    this.isServerAuthoritative = true;
+    this.lastServerTurnKey = null;
+    if (msg && msg.roomInfo) {
+      this.currentRoom = { ...(this.currentRoom || {}), ...msg.roomInfo };
     }
+    if (msg && msg.seats) {
+      this.updateTableSeats(msg.seats);
+    }
+    // Sunucu game_started ardından hemen game_state_sync gönderir; gecikirse aktif olarak iste
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom) {
+      this.sendServerMove('request_sync');
+    }
+  }
 
-    const players = [0, 1, 2, 3].map(offset => {
-      const s = seats[(mySeatIdx + offset) % 4];
-      return {
-        id: s ? s.id : `p_${offset}`,
-        name: offset === 0 ? (this.currentUser?.display_name || this.currentUser?.username || s?.name || 'Siz') : (s ? s.name : `Oyuncu ${offset + 1}`),
-        isBot: offset === 0 ? false : true, // Yerel oyun motorunda diğer koltuklar donmasın, akıcı oynasın
-        isPartner: offset === 2 && !!this.currentRoom?.rules?.isEsli,
-        seat: offset
-      };
+  rehydrateTile(raw) {
+    if (!raw) return null;
+    if (raw instanceof Tile) return raw;
+    const t = new Tile({
+      id: raw.id,
+      color: raw.color,
+      value: raw.value,
+      isFakeJoker: !!(raw.isFakeJoker || raw.isFakeOkey)
+    });
+    t.isOkey = !!raw.isOkey;
+    return t;
+  }
+
+  sendServerMove(move, payload = {}) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.showToast('Sunucu bağlantısı koptu, yeniden bağlanılıyor...', true);
+      return { success: false, reason: 'Sunucu bağlantısı yok.' };
+    }
+    if (!this.currentRoom || !this.currentRoom.id) {
+      return { success: false, reason: 'Aktif masa bulunamadı.' };
+    }
+    this.ws.send(JSON.stringify({
+      action: 'game_action',
+      roomId: this.currentRoom.id,
+      move,
+      ...payload
+    }));
+    // Sunucu otoritelidir; gerçek sonuç game_state_sync / game_action_error ile döner
+    return { success: true, pending: true };
+  }
+
+  applyServerGameState(state, eventName = 'sync', meta = {}) {
+    if (!state) return;
+    this.isServerAuthoritative = true;
+
+    const mySeat = (typeof state.mySeatIndex === 'number' && state.mySeatIndex >= 0) ? state.mySeatIndex : 0;
+    this.serverSeatIndex = mySeat;
+    this.mySeatIndex = state.mySeatIndex;
+    this.isSpectator = !!state.isSpectator;
+
+    const rot = (arr, fallback = null) => [0, 1, 2, 3].map(offset => {
+      const idx = (mySeat + offset) % 4;
+      return (Array.isArray(arr) && arr[idx] !== undefined) ? arr[idx] : fallback;
     });
 
-    try {
-      this.game = new GameSession({
-        players,
-        rules: {
-          ...(this.currentRoom?.rules || {}),
-          gameType: isDuz ? 'duz' : '101'
-        }
-      });
+    const toVisualSeat = (srvSeat) => (typeof srvSeat === 'number' && srvSeat >= 0) ? ((srvSeat - mySeat + 4) % 4) : 0;
 
-      // İlk elde sıranın takılmadan doğrudan oyuncudan (seat 0) başlamasını sağla
-      this.game.dealerIndex = 2;
-      this.bindGameEvents();
-      this.game.startRound();
-      this.updateDynamicPlayerNames();
-      this.renderAll(true);
-    } catch (err) {
-      console.error('Error starting human match:', err);
-      this.showToast('Canlı oyun başlatılırken hata oluştu: ' + err.message, true);
+    const myHandTiles = (state.myHand || []).map(t => this.rehydrateTile(t)).filter(Boolean);
+    const visualHandCounts = rot(state.handCounts, 0);
+    const hands = [
+      myHandTiles,
+      new Array(visualHandCounts[1] || 0).fill(null),
+      new Array(visualHandCounts[2] || 0).fill(null),
+      new Array(visualHandCounts[3] || 0).fill(null)
+    ];
+
+    const rotatedSeats = rot(state.seats, null);
+    const players = rotatedSeats.map((s, visualIdx) => ({
+      id: s ? s.id : `p_${visualIdx}`,
+      name: s ? s.name : (visualIdx === 0 ? (this.currentUser?.display_name || this.currentUser?.username || 'Siz') : `Oyuncu ${visualIdx + 1}`),
+      isBot: s ? !!s.isBot : false,
+      isPartner: visualIdx === 2 && !!state.rules?.isEsli,
+      seat: visualIdx,
+      serverSeat: (mySeat + visualIdx) % 4
+    }));
+
+    const tableMelds = (state.tableMelds || []).map((m, idx) => {
+      const tiles = (m.tiles || []).map(t => this.rehydrateTile(t)).filter(Boolean);
+      tiles.playerIndex = toVisualSeat(m.playerIndex);
+      tiles.serverMeldIndex = (typeof m.index === 'number') ? m.index : idx;
+      return tiles;
+    });
+
+    const tableDoubles = (state.tableDoubles || []).map((p, idx) => {
+      const tiles = (p.tiles || []).map(t => this.rehydrateTile(t)).filter(Boolean);
+      tiles.playerIndex = toVisualSeat(p.playerIndex);
+      tiles.serverDoubleIndex = (typeof p.index === 'number') ? p.index : idx;
+      return tiles;
+    });
+
+    const playerMelds = rot(state.playerMelds, []).map((list, visualIdx) =>
+      (list || []).map(m => {
+        const tiles = (m || []).map(t => this.rehydrateTile(t)).filter(Boolean);
+        tiles.playerIndex = visualIdx;
+        return tiles;
+      })
+    );
+
+    const playerDoubles = rot(state.playerDoubles, []).map((list, visualIdx) =>
+      (list || []).map(p => {
+        const tiles = (p || []).map(t => this.rehydrateTile(t)).filter(Boolean);
+        tiles.playerIndex = visualIdx;
+        return tiles;
+      })
+    );
+
+    const discardPiles = rot(state.discardPiles, []).map(pile =>
+      (pile || []).map(t => this.rehydrateTile(t)).filter(Boolean)
+    );
+
+    const visualActivePlayer = toVisualSeat(state.activePlayer);
+    const totalScores = rot(state.totalScores, 0);
+    const self = this;
+
+    // Proxy GameSession nesnesi: Tüm UI fonksiyonları (render, drag-drop, butonlar) bunu okur ve hamleleri sunucuya iletir!
+    this.game = {
+      isServerProxy: true,
+      players,
+      rules: state.rules || this.currentRoom?.rules || { gameType: '101' },
+      hands,
+      activePlayer: visualActivePlayer,
+      hasDrawn: !!state.hasDrawn,
+      turnPhase: state.turnPhase || 'draw',
+      takenDiscardTile: this.rehydrateTile(state.takenDiscardTile),
+      hasOpenedSeries: rot(state.hasOpenedSeries, false),
+      hasOpenedDouble: rot(state.hasOpenedDouble, false),
+      openedScores: rot(state.openedScores, 0),
+      currentMinScore: state.currentMinScore || 101,
+      currentMinPairs: state.currentMinPairs || 5,
+      tableMelds,
+      tableDoubles,
+      playerMelds,
+      playerDoubles,
+      discardPiles,
+      gostergeClaimed: !!state.gostergeClaimed,
+      isRoundOver: !!state.isRoundOver,
+      deck: {
+        indicatorTile: this.rehydrateTile(state.indicator),
+        okeyInfo: state.okeyInfo || null,
+        remainingCount: typeof state.remainingTiles === 'number' ? state.remainingTiles : 0
+      },
+      scoreboard: {
+        playerNames: players.map(p => p.name),
+        totalScores,
+        currentRound: state.currentRound || 1,
+        totalRounds: state.totalRounds || 5,
+        isEsli: !!state.rules?.isEsli,
+        gameType: state.rules?.gameType || '101',
+        history: [],
+        isGameOver: () => (state.currentRound || 1) >= (state.totalRounds || 5),
+        getOverallWinner: () => {
+          const isDuz = state.rules?.gameType === 'duz';
+          let bestIdx = 0;
+          for (let i = 1; i < 4; i++) {
+            if (isDuz ? (totalScores[i] > totalScores[bestIdx]) : (totalScores[i] < totalScores[bestIdx])) {
+              bestIdx = i;
+            }
+          }
+          return { winnerIndex: bestIdx, winnerName: players[bestIdx]?.name || 'Oyuncu', totalScores };
+        }
+      },
+      // Sunucu Otoriteli Proxy Hamle Metodları
+      drawFromDeck: () => self.sendServerMove('draw_deck'),
+      drawFromDiscard: () => self.sendServerMove('draw_discard'),
+      returnTakenDiscard: () => self.sendServerMove('return_discard'),
+      openSeries: (pIdx, melds) => self.sendServerMove('open_series', {
+        meldTileIds: (melds || []).map(m => m.map(t => t.id))
+      }),
+      openDoubles: (pIdx, pairs) => self.sendServerMove('open_doubles', {
+        pairTileIds: (pairs || []).map(p => p.map(t => t.id))
+      }),
+      layOffTile: (pIdx, tileId, meldIdx) => {
+        const realIdx = tableMelds[meldIdx]?.serverMeldIndex ?? meldIdx;
+        return self.sendServerMove('lay_off', { tileId, tableMeldIndex: realIdx });
+      },
+      stealOkey: (pIdx, tileId, meldIdx) => {
+        const realIdx = tableMelds[meldIdx]?.serverMeldIndex ?? meldIdx;
+        return self.sendServerMove('steal_okey', { tileId, tableMeldIndex: realIdx });
+      },
+      discardTile: (pIdx, tileId) => self.sendServerMove('discard', { tileId }),
+      finishHand: (pIdx, tileId) => self.sendServerMove('finish_duz', { tileId: tileId || null }),
+      claimIndicator: () => self.sendServerMove('claim_gosterge'),
+      applyPenalty: () => {},
+      advanceTurn: () => ({ success: true }),
+      startRound: () => {},
+      replacePlayerWithBot: () => {},
+      destroy: () => {}
+    };
+
+    // Istaka Konum Koruması (Rack Preservation): Oyuncunun dizdiği taş yerlerini bozma!
+    const isFreshDeal = eventName === 'round_start' || eventName === 'game_started' || !Array.isArray(this.rackSlots) || this.rackSlots.length !== 28;
+    if (isFreshDeal) {
+      this.rackSlots = new Array(28).fill(null);
+      myHandTiles.forEach((t, idx) => {
+        if (idx < 28) this.rackSlots[idx] = t;
+      });
+      this.selectedTileIds.clear();
+      this.selectedTableMeldIndex = null;
+    } else {
+      const handMap = new Map(myHandTiles.map(t => [t.id, t]));
+      const placedIds = new Set();
+      for (let i = 0; i < this.rackSlots.length; i++) {
+        const cur = this.rackSlots[i];
+        if (cur && handMap.has(cur.id)) {
+          this.rackSlots[i] = handMap.get(cur.id);
+          placedIds.add(cur.id);
+        } else {
+          this.rackSlots[i] = null;
+        }
+      }
+      // Yeni gelen taşları ilk boş slota koy
+      for (const t of myHandTiles) {
+        if (!placedIds.has(t.id)) {
+          const emptyIdx = this.rackSlots.findIndex(s => s === null);
+          if (emptyIdx !== -1) {
+            this.rackSlots[emptyIdx] = t;
+            placedIds.add(t.id);
+          }
+        }
+      }
+      // Elden çıkan seçili taşları temizle
+      for (const sid of Array.from(this.selectedTileIds)) {
+        if (!handMap.has(sid)) this.selectedTileIds.delete(sid);
+      }
     }
+
+    if (state.seats) {
+      this.updateTableSeats(state.seats);
+    }
+    this.updateDynamicPlayerNames();
+
+    // Ses & Görsel Geri Bildirimler
+    if (eventName === 'tile_drawn') {
+      sound.playTileDraw();
+    } else if (eventName === 'tile_discarded') {
+      sound.playTileDiscard();
+    } else if (eventName === 'meld_opened') {
+      sound.playMeld();
+      if (meta.meldType === 'series' && meta.points) {
+        this.showMeld3DBanner(`SERİ ${meta.points}`);
+      } else if (meta.meldType === 'double' && meta.count) {
+        this.showMeld3DBanner(meta.laidOffOnPairOpener ? `+${meta.count} ÇİFT İŞLENDİ` : `ÇİFT ${meta.count}`);
+      }
+    } else if (eventName === 'tile_laid_off' || eventName === 'okey_stolen') {
+      sound.playClick();
+    } else if (eventName === 'penalty') {
+      sound.playPenalty();
+      if (meta.penaltyReason) {
+        this.showToast(`${meta.actorName || 'Oyuncu'}: ${meta.penaltyReason} (+${meta.penaltyPoints || 101} Ceza)`, true);
+      }
+    }
+
+    // Sıra değiştiyse zamanlayıcıyı güncelle
+    const turnKey = `${state.currentRound}_${state.activePlayer}_${state.hasDrawn ? 1 : 0}`;
+    if (turnKey !== this.lastServerTurnKey && !state.isRoundOver) {
+      const prevPlayerPart = this.lastServerTurnKey ? this.lastServerTurnKey.split('_')[1] : null;
+      this.lastServerTurnKey = turnKey;
+      if (prevPlayerPart !== String(state.activePlayer)) {
+        this.startTurnTimer();
+      }
+    }
+
+    this.renderAll(isFreshDeal);
   }
 
   updateTableSeats(seats) {
@@ -2462,6 +2691,9 @@ class AppController {
     this.currentRoom = null;
     this.mySeatIndex = null;
     this.isSpectator = false;
+    this.isServerAuthoritative = false;
+    this.serverSeatIndex = 0;
+    this.lastServerTurnKey = null;
     this.roomSeats = [null, null, null, null];
     const specBadge = document.getElementById('spectator-badge');
     if (specBadge) specBadge.style.display = 'none';
@@ -2763,6 +2995,8 @@ class AppController {
   handleTurnTimeout() {
     if (!this.game) return;
     const active = this.game.activePlayer;
+    // Sunucu otoriteli masada diğer oyuncuların veya botların sırasını istemci yönetmez
+    if (this.isServerAuthoritative && active !== 0) return;
     const activePlayerObj = this.game.players && this.game.players[active];
     const isHuman = (active === 0) || (activePlayerObj ? !activePlayerObj.isBot : false);
 
@@ -4530,6 +4764,10 @@ class AppController {
     }
 
     const selectedId = this.selectedTileIds.size === 1 ? Array.from(this.selectedTileIds)[0] : null;
+    if (this.isServerAuthoritative) {
+      this.sendServerMove('finish_duz', { tileId: selectedId });
+      return;
+    }
     const res = this.game.finishHand(0, selectedId);
     if (!res.success) {
       this.showToast(res.reason, true);
@@ -4788,6 +5026,11 @@ class AppController {
     }
     if (!this.game.hasOpenedSeries[0] && !this.game.hasOpenedDouble[0]) {
       this.showToast('Taş işleyebilmeniz için önce elinizi açmalısınız!', true);
+      return;
+    }
+
+    if (this.isServerAuthoritative) {
+      this.sendServerMove('auto_lay_off');
       return;
     }
 
