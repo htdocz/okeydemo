@@ -1196,6 +1196,30 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { success: false, reason: `Yetersiz bakiye! Bu masayı kurmak için en az ${stake.toLocaleString('tr-TR')} çipiniz olmalıdır.` });
     }
 
+    // Aynı kullanıcının hızlı tıklama / çift istek ile birden fazla boş/bekleyen masa açmasını engelle
+    for (const existing of roomManager.rooms.values()) {
+      if (existing.createdBy === user.id && !existing.isGameRunning) {
+        const humanCount = existing.seats.filter(s => s && !s.isBot).length;
+        if (humanCount <= 1) {
+          return sendJson(res, 200, {
+            success: true,
+            reused: true,
+            room: {
+              id: existing.id,
+              name: existing.name,
+              stake: existing.stake,
+              minRankPoints: existing.minRankPoints,
+              minChips: existing.minChips,
+              rules: existing.rules,
+              badge: existing.badge,
+              isPrivate: existing.isPrivate,
+              createdBy: existing.createdBy
+            }
+          });
+        }
+      }
+    }
+
     const roomId = 'M' + Math.floor(1000 + Math.random() * 9000);
     const cleanName = authManager.sanitizeInput(body.name || `${user.username}'in Masası #${roomId}`);
     const gType = body.rules?.gameType || body.gameType || '101';

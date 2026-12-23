@@ -4732,9 +4732,18 @@ body.light-theme .lobby-quick-tile {
   }
   .hand-badge-item .badge-label { font-size: 8px !important; }
 
-  /* Masa Ortası & Alt Istaka Tam Ekrana Oturur */
-  .center-board { top: 38% !important; gap: 4px !important; }
-  .player-station-bottom { bottom: 2px !important; }
+  /* Masa Ortası & Alt Istaka Tam Ekrana Oturur (Açılan taşlar ASLA ıstakanın altında kalmaz!) */
+  .center-board {
+    top: 34px !important;
+    transform: translateX(-50%) scale(var(--board-scale, 1)) !important;
+    transform-origin: top center !important;
+    gap: 4px !important;
+    z-index: 15 !important;
+  }
+  .player-station-bottom {
+    bottom: 2px !important;
+    z-index: 25 !important;
+  }
   .player-identity-strip {
     top: -30px !important;
     left: 4px !important;
@@ -5265,19 +5274,35 @@ body.light-theme .site-legal-footer a {
   }
 }
 
-/* Mobil Yatayda Daha Büyük & Parmakla Rahat Dizilen Istaka (Hiçbir Şeyi Ezmeden) */
+/* Mobil Yatayda Taşlar Ahşap Istakayı %100 Doldurur (Çift Küçülme Yok — --rack-scale zaten ölçekliyor!) */
 @media (max-width: 1024px) and (orientation: landscape) {
+  .rack {
+    width: 940px !important;
+    height: 163px !important;
+    padding: 6px 34px 9px 34px !important;
+  }
+  .rack-row {
+    height: 74px !important;
+    gap: 1.5px !important;
+  }
   .rack-slot {
-    width: clamp(36px, 5.1vw, 52px) !important;
-    height: clamp(48px, 12.8vh, 66px) !important;
-    flex: 0 0 clamp(36px, 5.1vw, 52px) !important;
+    width: 60px !important;
+    height: 74px !important;
+    flex: 0 0 60px !important;
   }
   .rack-slot .tile {
-    width: 94% !important;
-    height: 94% !important;
+    width: 97% !important;
+    height: 96% !important;
+    border-radius: 6px !important;
   }
   .rack-slot .tile .tile-number {
-    font-size: clamp(16px, 2.5vw, 22px) !important;
+    font-size: 27px !important;
+    line-height: 1 !important;
+  }
+  .rack-slot .tile .tile-dot {
+    width: 6px !important;
+    height: 6px !important;
+    margin-top: 3px !important;
   }
 }
 
@@ -5455,14 +5480,32 @@ body.light-theme .site-legal-footer a {
 
 @media (max-width: 1024px) and (orientation: landscape) {
   #table-melds-container.unified-real-table {
-    gap: 5px !important;
+    gap: 4px !important;
     width: 96% !important;
+    padding: 2px 4px !important;
   }
   #unified-table-melds.unified-table-melds {
-    gap: 5px 8px;
-    max-height: 26vh;
-    padding: 2px 4px;
+    gap: 4px 7px !important;
+    max-height: 122px !important;
+    padding: 3px 6px !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    background: rgba(0, 0, 0, 0.14) !important;
+    border-radius: 8px !important;
   }
+  #unified-table-melds .table-meld .tile {
+    width: 26px !important;
+    height: 36px !important;
+  }
+  #unified-table-melds .table-meld .tile .tile-number {
+    font-size: 14px !important;
+  }
+}
+
+button.is-loading {
+  opacity: 0.78 !important;
+  cursor: wait !important;
+  pointer-events: none !important;
 }
 
 /* ========================================================

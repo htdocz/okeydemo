@@ -2022,54 +2022,77 @@ class AppController {
 
   bindLobbyControls() {
     document.getElementById('btn-quick-play')?.addEventListener('click', async () => {
+      if (this._quickPlayBusy) return;
       sound.playClick();
       if (!this.currentUser) {
         this.openAuthModal('login');
         return;
       }
 
-      // Hızlı Başla: Önce boş yeri olan ve giriş şartı tutan açık bir canlı odaya at!
-      try {
-        const res = await fetch('/api/rooms');
-        const data = await res.json();
-        const myChips = this.currentUser.chips || 0;
-        const myRank = this.currentUser.rank_points || 0;
-        const openRoom = (data.rooms || []).find(r =>
-          !r.isFull && (r.playersCount || 0) < 4 &&
-          (this.currentUser.role === 'admin' || myRank >= (r.minRankPoints || 0)) &&
-          myChips >= (r.minChips || r.stake || 0)
-        );
-        if (openRoom) {
-          this.showToast(`🎲 "${openRoom.name}" masasına yerleştiriliyorsunuz...`);
-          this.joinTable(openRoom, false);
-          return;
-        }
-      } catch (e) {}
+      const btn = document.getElementById('btn-quick-play');
+      const prevHtml = btn ? btn.innerHTML : '';
+      this._quickPlayBusy = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.classList.add('is-loading');
+        btn.innerHTML = '⏳ Yükleniyor...';
+      }
 
-      // Açık boş oda yoksa anında yeni bir canlı çok oyunculu masa kur ve otur
       try {
-        const createRes = await fetch('/api/rooms/create', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': this.authToken ? `Bearer ${this.authToken}` : ''
-          },
-          body: JSON.stringify({
-            name: `${this.currentUser.display_name || this.currentUser.username}'in Hızlı Masası`,
-            stake: 2500,
-            totalRounds: 5,
-            gameType: '101',
-            opponentType: 'humans',
-            isPrivate: false
-          })
-        });
-        const cd = await createRes.json();
-        if (cd.success && cd.room) {
-          this.joinTable(cd.room, false);
-          return;
+        // Hızlı Başla: Önce boş yeri olan ve giriş şartı tutan açık bir canlı odaya at!
+        try {
+          const res = await fetch('/api/rooms');
+          const data = await res.json();
+          const myChips = this.currentUser.chips || 0;
+          const myRank = this.currentUser.rank_points || 0;
+          const openRoom = (data.rooms || []).find(r =>
+            !r.isFull && (r.playersCount || 0) < 4 &&
+            (this.currentUser.role === 'admin' || myRank >= (r.minRankPoints || 0)) &&
+            myChips >= (r.minChips || r.stake || 0)
+          );
+          if (openRoom) {
+            this.showToast(`🎲 "${openRoom.name}" masasına yerleştiriliyorsunuz...`);
+            this.joinTable(openRoom, false);
+            return;
+          }
+        } catch (e) {}
+
+        // Açık boş oda yoksa anında yeni bir canlı çok oyunculu masa kur ve otur
+        try {
+          const createRes = await fetch('/api/rooms/create', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': this.authToken ? `Bearer ${this.authToken}` : ''
+            },
+            body: JSON.stringify({
+              name: `${this.currentUser.display_name || this.currentUser.username}'in Hızlı Masası`,
+              stake: 2500,
+              totalRounds: 5,
+              gameType: '101',
+              opponentType: 'humans',
+              isPrivate: false
+            })
+          });
+          const cd = await createRes.json();
+          if (cd.success && cd.room) {
+            this.joinTable(cd.room, false);
+            return;
+          }
+          if (cd.reason) {
+            this.showToast(cd.reason, true);
+            return;
+          }
+        } catch (e) {}
+        this.showToast('Şu an uygun boş masa bulunamadı. Yeni Masa Kur ile oda açabilirsiniz.', true);
+      } finally {
+        this._quickPlayBusy = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.classList.remove('is-loading');
+          btn.innerHTML = prevHtml;
         }
-      } catch (e) {}
-      this.showToast('Şu an uygun boş masa bulunamadı. Yeni Masa Kur ile oda açabilirsiniz.', true);
+      }
     });
 
     document.getElementById('btn-open-create-room')?.addEventListener('click', () => {
@@ -2096,8 +2119,17 @@ class AppController {
     });
 
     document.getElementById('btn-submit-create-room')?.addEventListener('click', async () => {
+      if (this._createRoomBusy) return;
       if (!this.currentUser) {
         this.setUser({ id: 1, username: 'Oyuncu', chips: 100000, diamonds: 500, level: 1, avatar: 'ali.webp' });
+      }
+
+      const submitBtn = document.getElementById('btn-submit-create-room');
+      const prevSubmitHtml = submitBtn ? submitBtn.innerHTML : '';
+      this._createRoomBusy = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '⏳ Masa Kuruluyor...';
       }
 
       const name = document.getElementById('create-room-name').value.trim() || 'Özel Masa';
@@ -2159,6 +2191,12 @@ class AppController {
         newRoom.createdBy = this.currentUser ? this.currentUser.id : null;
         document.getElementById('modal-create-room')?.classList.remove('open');
         this.joinTable(newRoom);
+      } finally {
+        this._createRoomBusy = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = prevSubmitHtml;
+        }
       }
     });
   }
@@ -4374,10 +4412,10 @@ class AppController {
       let boardScale;
 
       if (isMobile) {
-        // Mobilde hem 2 sıralı ıstaka hem alt aksiyon butonları ekrana %100 sığar
-        rackScale = Math.min(0.84, (w - 32) / 860, (h * 0.44) / 238);
-        boardScale = Math.min(0.76, (w - 150) / 840, (h * 0.42) / 310);
-        rackScale = Math.max(0.42, rackScale);
+        // Mobilde ıstaka ve taşlar ahşap rayı %100 doldurur; masa ortası da üstte ıstakanın üstüne taşmadan oturur
+        rackScale = Math.min(0.88, (w - 16) / 1060, (h * 0.44) / 215);
+        boardScale = Math.min(0.76, (w - 140) / 860, (h * 0.44) / 250);
+        rackScale = Math.max(0.45, rackScale);
         boardScale = Math.max(0.42, boardScale);
       } else {
         // Masaüstünde (1366px, 1920px, 2K) büyük, net ve doyurucu görünüm
