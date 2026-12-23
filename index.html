@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.7.1">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.7.2">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -228,6 +228,7 @@
         <section class="lobby-quick-bar">
           <button class="lobby-quick-tile" id="btn-open-lobby-chat" title="Lobi Genel Sohbet">
             <span class="qt-icon">💬</span><span class="qt-label">Sohbet</span>
+            <span class="notif-badge" id="badge-lobby-chat" style="display:none;">0</span>
           </button>
           <button class="lobby-quick-tile" id="btn-open-quests" title="Günlük Görevler & Ödüller">
             <span class="qt-icon">🎯</span><span class="qt-label">Görevler</span>
@@ -237,12 +238,14 @@
           </button>
           <button class="lobby-quick-tile" id="btn-open-friends" title="Arkadaş Listesi">
             <span class="qt-icon">👥</span><span class="qt-label">Arkadaşlarım</span>
+            <span class="notif-badge" id="badge-friends" style="display:none;">0</span>
           </button>
           <button class="lobby-quick-tile" id="btn-copy-invite-link" title="Davet Linki Kopyala (+25.000 Çip)">
             <span class="qt-icon">🔗</span><span class="qt-label">Davet Linki</span>
           </button>
           <button class="lobby-quick-tile" id="btn-open-support" title="Oyun İçi Destek Talebi">
             <span class="qt-icon">🎫</span><span class="qt-label">Destek</span>
+            <span class="notif-badge" id="badge-support" style="display:none;">0</span>
           </button>
           <button class="lobby-quick-tile" id="btn-toggle-theme" title="Açık / Koyu Tema Değiştir">
             <span class="qt-icon">🌙</span><span class="qt-label">Tema</span>
@@ -301,7 +304,7 @@
         <button class="btn btn-top-nav btn-host-start" id="btn-host-fill-bots" style="display: none;" title="Boşlukları botla doldur ve oyunu hemen başlat"><span class="icon-play-slot"></span> BAŞLAT</button>
         <button class="btn btn-top-nav" id="btn-voice-panel-toggle" title="Oda İçi Sesli Sohbet (Discord Tarzı)">🎙️ SES</button>
         <button class="btn btn-top-nav btn-tea-nav" id="btn-open-tea-menu" title="Çay veya Hediye Ismarla"><span>☕</span> ÇAY</button>
-        <button class="btn btn-top-nav" id="btn-top-chat" title="Masa Sohbeti"><span class="icon-chat-slot"></span> SOHBET</button>
+        <button class="btn btn-top-nav" id="btn-top-chat" title="Masa Sohbeti" style="position:relative;"><span class="icon-chat-slot"></span> SOHBET <span class="notif-badge" id="badge-table-chat" style="display:none;">0</span></button>
         <button class="btn btn-top-nav" id="btn-table-menu" title="Mağaza, Müzik, Davet, Görevler, Skor, Destek, Tema"><span class="icon-menu-slot"></span> MENÜ</button>
         <button class="btn btn-top-nav" id="btn-quick-leave-table" style="background: rgba(229, 57, 53, 0.85); border-color: #ef5350;" title="Masadan Ayrıl ve Lobiye Dön">✕ LOBİ</button>
       </div>
@@ -698,27 +701,29 @@
         </div>
       </div>
 
-      <!-- Açılır Sohbet Çekmecesi -->
-      <div class="chat-drawer" id="chat-drawer">
-        <div class="chat-drawer-header">
-          <h4>Masa Sohbeti</h4>
-          <button class="modal-close" id="btn-close-chat"></button>
-        </div>
-        <div class="chat-drawer-quick-bar">
-          <button class="quick-phrase-btn">İyi oyunlar!</button>
-          <button class="quick-phrase-btn">Hadi seri oyna</button>
-          <button class="quick-phrase-btn">Okey bende :)</button>
-          <button class="quick-phrase-btn">Tebrikler!</button>
-        </div>
-        <div class="chat-messages" id="chat-messages">
-          <div class="chat-msg system">Masaya hoş geldiniz! İyi oyunlar.</div>
-        </div>
-        <form class="chat-input-bar" id="chat-form">
-          <input type="text" id="chat-input" placeholder="Mesajınızı yazın..." maxlength="150" autocomplete="off">
-          <button type="submit" class="btn btn-success btn-sm">Gönder</button>
-        </form>
-      </div>
+      <!-- Açılır Sohbet Çekmecesi mobil transform dışına taşındı -->
     </main>
+  </div>
+
+  <!-- Masa İçi Açılır Sohbet Çekmecesi (Body seviyesinde: mobilde transform:scale etkilenmez, yazma alanı %100 görünür!) -->
+  <div class="chat-drawer" id="chat-drawer">
+    <div class="chat-drawer-header">
+      <h4>Masa Sohbeti</h4>
+      <button class="modal-close" id="btn-close-chat">✕</button>
+    </div>
+    <div class="chat-drawer-quick-bar">
+      <button class="quick-phrase-btn">İyi oyunlar!</button>
+      <button class="quick-phrase-btn">Hadi seri oyna</button>
+      <button class="quick-phrase-btn">Okey bende :)</button>
+      <button class="quick-phrase-btn">Tebrikler!</button>
+    </div>
+    <div class="chat-messages" id="chat-messages">
+      <div class="chat-msg system">Masaya hoş geldiniz! İyi oyunlar.</div>
+    </div>
+    <form class="chat-input-bar" id="chat-form">
+      <input type="text" id="chat-input" placeholder="Mesajınızı yazın..." maxlength="150" autocomplete="off">
+      <button type="submit" class="btn btn-success btn-sm">Gönder</button>
+    </form>
   </div>
 
   <!-- ========================================================
@@ -1468,6 +1473,6 @@
   </footer>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.7.1"></script>
+  <script type="module" src="./src/ui/app.js?v=2.7.2"></script>
 </body>
 </html>

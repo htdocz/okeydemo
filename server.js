@@ -1000,6 +1000,14 @@ const server = http.createServer(async (req, res) => {
     const senderRole = (isAdmin && body.asAdmin !== false && ticket.user_id !== user.id) || (isAdmin && body.asAdmin === true) ? 'admin' : 'user';
     const senderName = senderRole === 'admin' ? `${user.display_name || user.username} (Destek)` : (user.display_name || user.username);
     const added = dbManager.addTicketMessage({ ticketId, senderId: user.id, senderName, senderRole, message });
+    if (senderRole === 'admin' && ticket.user_id) {
+      sendToUser(ticket.user_id, {
+        type: 'support_ticket_reply',
+        ticketId: ticket.id,
+        subject: ticket.subject,
+        reply: message
+      });
+    }
     return sendJson(res, 200, { success: true, ticket: added.ticket, newMessage: added.message, messages: dbManager.getTicketMessages(ticketId) });
   }
 

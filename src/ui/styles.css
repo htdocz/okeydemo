@@ -5464,3 +5464,58 @@ body.light-theme .site-legal-footer a {
     padding: 2px 4px;
   }
 }
+
+/* ========================================================
+   20. CANLI BİLDİRİM ROZETLERİ (1, 2, 3...) & BODY-LEVEL MASA SOHBETİ
+   ======================================================== */
+.lobby-quick-tile {
+  position: relative !important;
+  overflow: visible !important;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 19px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.7);
+  border: 1.5px solid #08121c;
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* Masa Sohbeti body seviyesinde fixed (mobilde transform:scale etkisinden tamamen kurtuldu!) */
+#chat-drawer.chat-drawer {
+  position: fixed !important;
+  bottom: 20px;
+  right: 20px;
+  z-index: 9400 !important;
+}
+#chat-drawer.chat-drawer:not(.open) {
+  display: none !important;
+}
+#chat-drawer.chat-drawer.open {
+  display: flex !important;
+  flex-direction: column !important;
+}
+@media (max-width: 1024px) {
+  #chat-drawer.chat-drawer.open {
+    top: 0 !important;
+    bottom: 0 !important;
+    right: 0 !important;
+    left: auto !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    width: min(340px, 94vw) !important;
+    border-radius: 0 !important;
+  }
+}

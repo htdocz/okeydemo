@@ -281,6 +281,7 @@ class AppController {
     }
     if (this.lobbyChatSettings) this.applyLobbyChatSettings(this.lobbyChatSettings);
     if (typeof this.refreshLobbyChat === 'function') this.refreshLobbyChat();
+    if (typeof this.checkUnreadSupportTickets === 'function') this.checkUnreadSupportTickets();
     const avatarPath = this.getAvatarUrl(user.avatar);
 
     // Zorunlu Auth Gateway ekranını gizle, Lobi ekranını aç
@@ -1655,6 +1656,10 @@ class AppController {
       if (this.currentRoom) {
         this.addChatMessage(msg.sender, msg.message);
         this.showChatBubble(msg.sender, msg.message);
+        const drawer = document.getElementById('chat-drawer');
+        if (!drawer || !drawer.classList.contains('open')) {
+          this.incNotifBadge('table_chat');
+        }
       }
       return;
     }
@@ -1697,19 +1702,40 @@ class AppController {
     }
 
     if (msg.type === 'room_invite') {
+      this.incNotifBadge('friends');
       this.showIncomingInvite(msg);
       return;
     }
 
     if (msg.type === 'friend_added') {
-      this.showToast(`${msg.friend.username} seni arkadaş olarak ekledi!`);
+      this.incNotifBadge('friends');
+      this.showToast(`👥 ${msg.friend.username} seni arkadaş olarak ekledi!`);
+      sound.playTurnAlert();
       this.loadFriendsList();
+      return;
+    }
+
+    if (msg.type === 'support_ticket_reply') {
+      const supModal = document.getElementById('modal-support');
+      if (!supModal || !supModal.classList.contains('open')) {
+        this.incNotifBadge('support');
+      }
+      this.showToast(`🎫 Destek talebinize yanıt geldi (#${msg.ticketId})!`);
+      sound.playTurnAlert();
       return;
     }
 
     // Lobi Genel Sohbet & Global Canlı TV olayları (Masada olunmasa da LOBİDE canlı işlenmeli!)
     if (msg.type === 'lobby_chat_message' && msg.item) {
       this.appendLobbyChatMessage(msg.item);
+      const isMine = this.currentUser && Number(msg.item.user_id) === Number(this.currentUser.id);
+      const chatEl = document.getElementById('lobby-general-chat');
+      const isViewingLobbyChat = (window.innerWidth <= 1024)
+        ? !!chatEl?.classList.contains('mobile-chat-open')
+        : (document.activeElement?.id === 'lobby-chat-input');
+      if (!isMine && !isViewingLobbyChat) {
+        this.incNotifBadge('lobby_chat');
+      }
       return;
     }
     if (msg.type === 'lobby_chat_deleted' && msg.id) {
@@ -7655,7 +7681,52 @@ class AppController {
     });
 
     // Mobilde üstteki "💬 Sohbet" butonuyla tam ekran Lobi Sohbeti aç/kapa (Masaüstünde odaklan)
+    this.notifCounts = { lobby_chat: 0, table_chat: 0, friends: 0, support: 0 };
+    this.setNotifBadge = (key, count) => {
+      this.notifCounts[key] = Math.max(0, count || 0);
+      const idMap = {
+        lobby_chat: 'badge-lobby-chat',
+        table_chat: 'badge-table-chat',
+        friends: 'badge-friends',
+        support: 'badge-support'
+      };
+      const el = document.getElementById(idMap[key]);
+      if (!el) return;
+      if (this.notifCounts[key] > 0) {
+        el.textContent = this.notifCounts[key] > 99 ? '99+' : String(this.notifCounts[key]);
+        el.style.display = 'inline-flex';
+      } else {
+        el.style.display = 'none';
+      }
+    };
+    this.incNotifBadge = (key, delta = 1) => {
+      this.setNotifBadge(key, (this.notifCounts[key] || 0) + delta);
+    };
+    this.checkUnreadSupportTickets = async () => {
+      if (!this.authToken) return;
+      try {
+        const res = await fetch('/api/support/tickets', { headers: { 'Authorization': `Bearer ${this.authToken}` } });
+        const d = await res.json();
+        if (d.success && Array.isArray(d.tickets)) {
+          const lastSeen = localStorage.getItem('last_support_seen_ts') || '';
+          const unread = d.tickets.filter(t => t.status === 'answered' && (!lastSeen || (t.updated_at || '') > lastSeen)).length;
+          if (unread > 0) this.setNotifBadge('support', unread);
+        }
+      } catch (e) {}
+    };
+
+    // İlgili paneller açılınca bildirim sayaçlarını sıfırla
+    document.getElementById('btn-open-friends')?.addEventListener('click', () => this.setNotifBadge('friends', 0));
+    document.getElementById('btn-open-support')?.addEventListener('click', () => {
+      this.setNotifBadge('support', 0);
+      try { localStorage.setItem('last_support_seen_ts', new Date().toISOString().replace('T', ' ').slice(0, 19)); } catch (e) {}
+    });
+    document.getElementById('btn-top-chat')?.addEventListener('click', () => this.setNotifBadge('table_chat', 0));
+    document.getElementById('table-chat-trigger')?.addEventListener('click', () => this.setNotifBadge('table_chat', 0));
+    document.getElementById('lobby-chat-input')?.addEventListener('focus', () => this.setNotifBadge('lobby_chat', 0));
+
     document.getElementById('btn-open-lobby-chat')?.addEventListener('click', () => {
+      this.setNotifBadge('lobby_chat', 0);
       const chatEl = document.getElementById('lobby-general-chat');
       if (!chatEl) return;
       if (window.innerWidth <= 1024) {
