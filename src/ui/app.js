@@ -69,6 +69,8 @@ class AppController {
     this.initAutoPlayAndTea();
     this.initShopAndDailyRewards();
     this.initCommunityAndThemeFeatures();
+    this.initLobbyChatAndTv();
+    this.initRoomVoiceChat();
 
     // OAuth (Google / Facebook) dönüş parametrelerini yakala
     const urlParams = new URLSearchParams(window.location.search);
@@ -1810,6 +1812,21 @@ class AppController {
         giftIcon,
         giftName
       });
+    } else if (msg.type === 'lobby_chat_message' && msg.item) {
+      this.appendLobbyChatMessage(msg.item);
+    } else if (msg.type === 'lobby_chat_deleted' && msg.id) {
+      document.querySelector(`[data-lobby-msg-id="${msg.id}"]`)?.remove();
+    } else if (msg.type === 'lobby_chat_cleared') {
+      const box = document.getElementById('lobby-chat-messages');
+      if (box) box.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbet yönetici tarafından temizlendi.</div>';
+    } else if (msg.type === 'lobby_chat_settings' && msg.settings) {
+      this.applyLobbyChatSettings(msg.settings);
+    } else if (msg.type === 'lobby_chat_error') {
+      this.showToast(msg.reason || 'Mesaj gönderilemedi.', true);
+    } else if (msg.type === 'tv_broadcast_update' && msg.tv) {
+      this.applyTvBroadcast(msg.tv);
+    } else if (msg.type === 'voice_peers' || msg.type === 'voice_peer_joined' || msg.type === 'voice_peer_left' || msg.type === 'voice_signal' || msg.type === 'voice_speaking') {
+      this.handleVoiceWsMessage(msg);
     }
   }
 
@@ -2089,6 +2106,12 @@ class AppController {
     this.turnTimerInterval = null;
     clearInterval(this.graceTimerInterval);
     this.graceTimerInterval = null;
+    clearTimeout(this.autoTurnTimeout);
+    this.autoTurnTimeout = null;
+    this.stopCelebrationConfetti();
+    this.leaveVoiceChat();
+    this.rackSlots = null;
+    this.selectedTileIds.clear();
 
     this.currentRoom = room;
     this.rackSlots = null;
@@ -2689,6 +2712,12 @@ class AppController {
     this.turnTimerInterval = null;
     clearInterval(this.graceTimerInterval);
     this.graceTimerInterval = null;
+    clearTimeout(this.autoTurnTimeout);
+    this.autoTurnTimeout = null;
+    this.stopCelebrationConfetti();
+    this.leaveVoiceChat();
+    this.rackSlots = null;
+    this.selectedTileIds.clear();
 
     const leavingRoomId = this.currentRoom ? this.currentRoom.id : null;
     if (leavingRoomId && this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -7436,6 +7465,565 @@ class AppController {
       this.showToast('❌ Ödeme işlemi tamamlanamadı veya iptal edildi.', true);
       window.history.replaceState({}, document.title, window.location.pathname);
     }
+  }
+
+  // ========================================================
+  // LOBİ GENEL SOHBET + AKILLI CANLI TV / MAÇ YAYINI
+  // ========================================================
+  initLobbyChatAndTv() {
+    this.lobbyChatCooldownUntil = 0;
+    this.lobbyChatSettings = { enabled: true, adminOnly: false, cooldownSec: 15 };
+    this.activeTvState = null;
+    this.tvHlsInstance = null;
+
+    const loadInitial = async () => {
+      try {
+        const [cRes, tvRes] = await Promise.all([fetch('/api/lobby-chat'), fetch('/api/tv/status')]);
+        const cD = await cRes.json();
+        if (cD.success) {
+          if (cD.settings) this.applyLobbyChatSettings(cD.settings);
+          const box = document.getElementById('lobby-chat-messages');
+          if (box) {
+            box.innerHTML = '';
+            (cD.messages || []).forEach(m => this.appendLobbyChatMessage(m));
+            if ((cD.messages || []).length === 0) {
+              box.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>';
+            }
+          }
+        }
+        const tvD = await tvRes.json();
+        if (tvD.success && tvD.tv) this.applyTvBroadcast(tvD.tv);
+      } catch (e) {}
+    };
+    loadInitial();
+
+    document.getElementById('form-lobby-chat')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!this.authToken || !this.currentUser) return this.showToast('Lobi sohbeti için giriş yapmalısınız.', true);
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return this.showToast('Sunucu bağlantısı bekleniyor...', true);
+      const inp = document.getElementById('lobby-chat-input');
+      const text = inp?.value?.trim();
+      if (!text) return;
+      const isAdmin = this.currentUser.role === 'admin';
+      if (!isAdmin && Date.now() < this.lobbyChatCooldownUntil) {
+        const rem = Math.ceil((this.lobbyChatCooldownUntil - Date.now()) / 1000);
+        return this.showToast(`⏳ Yeni mesaj için ${rem} saniye bekleyin.`, true);
+      }
+      this.ws.send(JSON.stringify({ action: 'lobby_chat_send', message: text }));
+      if (inp) inp.value = '';
+      if (!isAdmin) {
+        const cd = (this.lobbyChatSettings?.cooldownSec || 15) * 1000;
+        this.lobbyChatCooldownUntil = Date.now() + cd;
+      }
+    });
+
+    // Canlı TV Penceresi Kontrolleri
+    document.getElementById('btn-tv-close')?.addEventListener('click', () => {
+      this.destroyTvPlayer();
+      const w = document.getElementById('tv-broadcast-widget');
+      if (w) w.style.display = 'none';
+    });
+    document.getElementById('btn-tv-minimize')?.addEventListener('click', () => {
+      const b = document.getElementById('tv-widget-body');
+      if (b) b.style.display = b.style.display === 'none' ? 'block' : 'none';
+    });
+    document.getElementById('btn-tv-popout')?.addEventListener('click', () => {
+      if (this.activeTvState && this.activeTvState.url) {
+        window.open(this.activeTvState.url, 'HanciOkeyTV', 'width=720,height=440,noopener,noreferrer');
+      }
+    });
+  }
+
+  applyLobbyChatSettings(st) {
+    this.lobbyChatSettings = st;
+    const badge = document.getElementById('lobby-chat-status-badge');
+    const inp = document.getElementById('lobby-chat-input');
+    const isAdmin = this.currentUser?.role === 'admin';
+    if (badge) {
+      if (!st.enabled) {
+        badge.textContent = '🔒 Kapalı';
+        badge.style.background = 'rgba(239,68,68,0.18)';
+        badge.style.color = '#f87171';
+      } else if (st.adminOnly) {
+        badge.textContent = '🛡️ Sadece Admin';
+        badge.style.background = 'rgba(251,191,36,0.18)';
+        badge.style.color = '#fbbf24';
+      } else {
+        badge.textContent = `${st.cooldownSec || 15}s Yavaş Mod`;
+        badge.style.background = 'rgba(16,185,129,0.16)';
+        badge.style.color = '#34d399';
+      }
+    }
+    if (inp) {
+      inp.disabled = (!st.enabled || st.adminOnly) && !isAdmin;
+      inp.placeholder = (!st.enabled && !isAdmin) ? 'Sohbet kapalı' : (st.adminOnly && !isAdmin ? 'Sadece yöneticiler yazabilir' : 'Lobiye mesaj yaz...');
+    }
+  }
+
+  appendLobbyChatMessage(item) {
+    const box = document.getElementById('lobby-chat-messages');
+    if (!box || !item) return;
+    if (box.children.length === 1 && !box.firstElementChild?.dataset?.lobbyMsgId) {
+      box.innerHTML = '';
+    }
+    // RAM koruması: DOM'da en fazla 50 mesaj tut
+    while (box.children.length >= 50) {
+      box.removeChild(box.firstElementChild);
+    }
+    const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const isAdminMsg = item.role === 'admin';
+    const canDelete = this.currentUser?.role === 'admin';
+    const row = document.createElement('div');
+    row.dataset.lobbyMsgId = item.id;
+    row.style.cssText = 'display:flex; justify-content:space-between; align-items:flex-start; gap:6px; padding:5px 7px; border-radius:7px; background:' + (isAdminMsg ? 'rgba(255,213,79,0.1)' : 'rgba(255,255,255,0.03)') + '; border-left:2px solid ' + (isAdminMsg ? '#ffd54f' : 'transparent') + ';';
+    row.innerHTML = `
+      <div style="min-width:0; flex:1; word-break:break-word; line-height:1.35;">
+        <strong style="color:${isAdminMsg ? '#ffd54f' : '#38bdf8'};">${isAdminMsg ? '🛡️ ' : ''}${esc(item.username)}:</strong>
+        <span style="color:#e2e8f0;">${esc(item.message)}</span>
+      </div>
+      ${canDelete ? `<button type="button" class="btn-del-lobby-msg" title="Mesajı Sil" style="background:none; border:none; color:#ef5350; cursor:pointer; font-size:11px; padding:0 2px;">🗑️</button>` : ''}
+    `;
+    if (canDelete) {
+      row.querySelector('.btn-del-lobby-msg')?.addEventListener('click', () => {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify({ action: 'lobby_chat_delete', id: item.id }));
+        }
+      });
+    }
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  destroyTvPlayer() {
+    if (this.tvHlsInstance) {
+      try { this.tvHlsInstance.destroy(); } catch (e) {}
+      this.tvHlsInstance = null;
+    }
+    const container = document.getElementById('tv-player-container');
+    if (container) container.innerHTML = '';
+  }
+
+  resolveSmartTvEmbed(rawUrl) {
+    const u = String(rawUrl || '').trim();
+    if (!u) return null;
+    if (/\.m3u8(\?.*)?$/i.test(u)) return { kind: 'hls', src: u };
+    if (/\.mp4(\?.*)?$/i.test(u)) return { kind: 'mp4', src: u };
+    const ytMatch = u.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|watch\?.*v=|shorts\/|live\/))([a-zA-Z0-9_-]{11})/);
+    if (ytMatch) return { kind: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&mute=1` };
+    const twitchMatch = u.match(/twitch\.tv\/([a-zA-Z0-9_]+)/i);
+    if (twitchMatch && !u.includes('player.twitch.tv')) {
+      return { kind: 'iframe', src: `https://player.twitch.tv/?channel=${twitchMatch[1]}&parent=${window.location.hostname}&muted=true` };
+    }
+    const kickMatch = u.match(/kick\.com\/([a-zA-Z0-9_-]+)/i);
+    if (kickMatch && !u.includes('player.kick.com')) {
+      return { kind: 'iframe', src: `https://player.kick.com/${kickMatch[1]}` };
+    }
+    const dmMatch = u.match(/dailymotion\.com\/video\/([a-zA-Z0-9]+)/i);
+    if (dmMatch) return { kind: 'iframe', src: `https://www.dailymotion.com/embed/video/${dmMatch[1]}?autoplay=1&mute=1` };
+    return { kind: 'iframe', src: u };
+  }
+
+  applyTvBroadcast(tv) {
+    this.activeTvState = tv;
+    const widget = document.getElementById('tv-broadcast-widget');
+    const titleEl = document.getElementById('tv-widget-title');
+    const container = document.getElementById('tv-player-container');
+    if (!widget || !container) return;
+
+    this.destroyTvPlayer();
+    if (!tv || !tv.active || !tv.url) {
+      widget.style.display = 'none';
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = `📡 ${tv.title || 'Canlı TV Yayını'}`;
+    widget.style.display = 'block';
+    const body = document.getElementById('tv-widget-body');
+    if (body) body.style.display = 'block';
+
+    const resolved = this.resolveSmartTvEmbed(tv.url);
+    if (!resolved) return;
+
+    if (resolved.kind === 'mp4') {
+      container.innerHTML = `<video src="${resolved.src}" controls autoplay muted playsinline style="width:100%; height:100%; background:#000;"></video>`;
+    } else if (resolved.kind === 'hls') {
+      const video = document.createElement('video');
+      video.controls = true;
+      video.autoplay = true;
+      video.muted = true;
+      video.playsInline = true;
+      video.style.cssText = 'width:100%; height:100%; background:#000;';
+      container.appendChild(video);
+      const startHls = () => {
+        if (window.Hls && window.Hls.isSupported()) {
+          this.tvHlsInstance = new window.Hls({ maxBufferLength: 10, maxMaxBufferLength: 20 });
+          this.tvHlsInstance.loadSource(resolved.src);
+          this.tvHlsInstance.attachMedia(video);
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = resolved.src;
+        }
+      };
+      if (window.Hls) {
+        startHls();
+      } else {
+        const sc = document.createElement('script');
+        sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+        sc.onload = startHls;
+        document.head.appendChild(sc);
+      }
+    } else {
+      const ifr = document.createElement('iframe');
+      ifr.src = resolved.src;
+      ifr.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+      ifr.allowFullscreen = true;
+      ifr.referrerPolicy = 'no-referrer-when-downgrade';
+      ifr.style.cssText = 'width:100%; height:100%; border:0;';
+      container.appendChild(ifr);
+    }
+  }
+
+  // ========================================================
+  // DİSCORD TARZI ODA İÇİ SESLİ SOHBET (WEBRTC P2P - HOSTİNG UYUMLU)
+  // ========================================================
+  initRoomVoiceChat() {
+    this.voiceJoined = false;
+    this.voiceMuted = false;
+    this.voicePttMode = false;
+    this.voicePttPressed = false;
+    this.voiceStream = null;
+    this.voicePeers = new Map(); // remoteUserId -> { pc, audioEl, username, seatIndex }
+    this.voiceAudioCtx = null;
+    this.voiceAnalyser = null;
+    this.voiceMonitorTimer = null;
+    this.voiceLastSpeaking = false;
+    this.voiceIceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+
+    const pop = document.getElementById('voice-control-popover');
+    document.getElementById('btn-voice-panel-toggle')?.addEventListener('click', () => {
+      if (!pop) return;
+      pop.style.display = pop.style.display === 'none' ? 'block' : 'none';
+    });
+    document.getElementById('btn-voice-popover-close')?.addEventListener('click', () => {
+      if (pop) pop.style.display = 'none';
+    });
+
+    document.getElementById('btn-voice-join')?.addEventListener('click', () => this.joinVoiceChat());
+    document.getElementById('btn-voice-retry-perm')?.addEventListener('click', () => this.joinVoiceChat());
+    document.getElementById('btn-voice-leave')?.addEventListener('click', () => this.leaveVoiceChat());
+
+    document.getElementById('btn-voice-mute')?.addEventListener('click', () => {
+      this.voiceMuted = !this.voiceMuted;
+      this.applyVoiceTrackEnabled();
+      this.updateVoiceButtonsUI();
+    });
+
+    document.getElementById('btn-voice-ptt-mode')?.addEventListener('click', () => {
+      this.voicePttMode = !this.voicePttMode;
+      this.voicePttPressed = false;
+      this.applyVoiceTrackEnabled();
+      this.updateVoiceButtonsUI();
+      this.showToast(this.voicePttMode ? '📻 Bas-Konuş modu açıldı (Space tuşuna veya butona basılı tutun).' : '🎤 Serbest konuşma modu açıldı.');
+    });
+
+    const pttBtn = document.getElementById('btn-voice-ptt-hold');
+    const setPtt = (down) => {
+      if (!this.voiceJoined || !this.voicePttMode) return;
+      this.voicePttPressed = down;
+      this.applyVoiceTrackEnabled();
+      if (pttBtn) pttBtn.style.filter = down ? 'brightness(1.25)' : '';
+    };
+    pttBtn?.addEventListener('pointerdown', () => setPtt(true));
+    pttBtn?.addEventListener('pointerup', () => setPtt(false));
+    pttBtn?.addEventListener('pointerleave', () => setPtt(false));
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && this.voiceJoined && this.voicePttMode && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        if (!this.voicePttPressed) setPtt(true);
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space' && this.voiceJoined && this.voicePttMode && this.voicePttPressed) {
+        setPtt(false);
+      }
+    });
+
+    document.getElementById('voice-mic-select')?.addEventListener('change', async (e) => {
+      const deviceId = e.target.value;
+      if (this.voiceJoined && deviceId) {
+        await this.switchVoiceMicrophone(deviceId);
+      }
+    });
+  }
+
+  applyVoiceTrackEnabled() {
+    if (!this.voiceStream) return;
+    const shouldSend = !this.voiceMuted && (!this.voicePttMode || this.voicePttPressed);
+    this.voiceStream.getAudioTracks().forEach(t => { t.enabled = shouldSend; });
+  }
+
+  updateVoiceButtonsUI() {
+    const muteBtn = document.getElementById('btn-voice-mute');
+    const pttModeBtn = document.getElementById('btn-voice-ptt-mode');
+    const pttHoldBtn = document.getElementById('btn-voice-ptt-hold');
+    const navBtn = document.getElementById('btn-voice-panel-toggle');
+    if (muteBtn) {
+      muteBtn.textContent = this.voiceMuted ? '🔇 Susturuldu' : '🎤 Mikrofon Açık';
+      muteBtn.style.background = this.voiceMuted ? 'rgba(239,68,68,0.28)' : '';
+    }
+    if (pttModeBtn) pttModeBtn.textContent = this.voicePttMode ? '📻 Bas-Konuş' : '🎤 Serbest';
+    if (pttHoldBtn) pttHoldBtn.style.display = (this.voiceJoined && this.voicePttMode) ? 'block' : 'none';
+    if (navBtn) {
+      navBtn.style.borderColor = this.voiceJoined ? '#34d399' : '';
+      navBtn.style.color = this.voiceJoined ? '#34d399' : '';
+    }
+  }
+
+  async populateMicDevices() {
+    const sel = document.getElementById('voice-mic-select');
+    if (!sel || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const mics = devs.filter(d => d.kind === 'audioinput');
+      sel.innerHTML = mics.map((m, i) => `<option value="${m.deviceId}">${m.label || `Mikrofon ${i + 1}`}</option>`).join('');
+    } catch (e) {}
+  }
+
+  async switchVoiceMicrophone(deviceId) {
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const newTrack = newStream.getAudioTracks()[0];
+      if (!newTrack) return;
+      if (this.voiceStream) this.voiceStream.getTracks().forEach(t => t.stop());
+      this.voiceStream = newStream;
+      this.applyVoiceTrackEnabled();
+      for (const peer of this.voicePeers.values()) {
+        const sender = peer.pc.getSenders().find(s => s.track && s.track.kind === 'audio');
+        if (sender) await sender.replaceTrack(newTrack);
+      }
+      this.startLocalVoiceMeter();
+      this.showToast('🎙️ Mikrofon değiştirildi.');
+    } catch (err) {
+      this.showToast('Mikrofon değiştirilemedi: ' + err.message, true);
+    }
+  }
+
+  async joinVoiceChat() {
+    if (!this.currentRoom?.id) return this.showToast('Sesli sohbet için bir masada olmalısınız.', true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return this.showToast('Tarayıcınız sesli sohbeti desteklemiyor (HTTPS bağlantısı gereklidir).', true);
+    }
+    const statusEl = document.getElementById('voice-status-text');
+    const retryBtn = document.getElementById('btn-voice-retry-perm');
+    try {
+      const cfgRes = await fetch('/api/voice/config');
+      const cfg = await cfgRes.json();
+      if (cfg.enabled === false) return this.showToast('Sesli sohbet şu an yönetici tarafından kapalı.', true);
+      if (Array.isArray(cfg.iceServers) && cfg.iceServers.length > 0) this.voiceIceServers = cfg.iceServers;
+    } catch (e) {}
+
+    try {
+      if (statusEl) statusEl.textContent = 'Mikrofon izni isteniyor...';
+      this.voiceStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      if (retryBtn) retryBtn.style.display = 'none';
+      this.voiceJoined = true;
+      this.voiceMuted = false;
+      this.applyVoiceTrackEnabled();
+      await this.populateMicDevices();
+      this.startLocalVoiceMeter();
+
+      document.getElementById('btn-voice-join').style.display = 'none';
+      document.getElementById('btn-voice-leave').style.display = 'inline-flex';
+      document.getElementById('voice-active-controls').style.display = 'flex';
+      if (statusEl) statusEl.textContent = '🟢 Sesli sohbete bağlandınız!';
+      this.updateVoiceButtonsUI();
+
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ action: 'voice_join', roomId: this.currentRoom.id }));
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = '⚠️ Mikrofon izni verilmedi veya cihaz bulunamadı. Tarayıcı adres çubuğundan izin verip tekrar deneyin.';
+      if (retryBtn) retryBtn.style.display = 'block';
+      this.showToast('Mikrofon izni alınamadı! Adres çubuğundan izin verip "Tekrar İste" butonuna basın.', true);
+    }
+  }
+
+  startLocalVoiceMeter() {
+    if (this.voiceMonitorTimer) clearInterval(this.voiceMonitorTimer);
+    if (this.voiceAudioCtx) { try { this.voiceAudioCtx.close(); } catch (e) {} }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.voiceAudioCtx = new AC();
+      const src = this.voiceAudioCtx.createMediaStreamSource(this.voiceStream);
+      this.voiceAnalyser = this.voiceAudioCtx.createAnalyser();
+      this.voiceAnalyser.fftSize = 256;
+      src.connect(this.voiceAnalyser);
+      const dataArr = new Uint8Array(this.voiceAnalyser.frequencyBinCount);
+
+      this.voiceMonitorTimer = setInterval(() => {
+        if (!this.voiceJoined || !this.voiceAnalyser) return;
+        const trackActive = !this.voiceMuted && (!this.voicePttMode || this.voicePttPressed);
+        let speaking = false;
+        if (trackActive) {
+          this.voiceAnalyser.getByteFrequencyData(dataArr);
+          let sum = 0;
+          for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
+          speaking = (sum / dataArr.length) > 18;
+        }
+        if (speaking !== this.voiceLastSpeaking) {
+          this.voiceLastSpeaking = speaking;
+          this.setSeatSpeakingGlow(0, speaking);
+          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
+            this.ws.send(JSON.stringify({ action: 'voice_speaking', roomId: this.currentRoom.id, speaking }));
+          }
+        }
+      }, 120);
+    } catch (e) {}
+  }
+
+  setSeatSpeakingGlow(visualSeatIndex, speaking) {
+    const el = visualSeatIndex === 0
+      ? document.getElementById('player-self-card')
+      : document.getElementById(`seat-${visualSeatIndex}`);
+    if (el) el.classList.toggle('voice-speaking', !!speaking);
+  }
+
+  createVoicePeerConnection(remoteUserId, remoteUsername, remoteSeat, isInitiator) {
+    if (this.voicePeers.has(remoteUserId)) {
+      try { this.voicePeers.get(remoteUserId).pc.close(); } catch (e) {}
+      this.voicePeers.get(remoteUserId).audioEl?.remove();
+    }
+    const pc = new RTCPeerConnection({ iceServers: this.voiceIceServers });
+    const audioEl = document.createElement('audio');
+    audioEl.autoplay = true;
+    audioEl.playsInline = true;
+    audioEl.style.display = 'none';
+    document.body.appendChild(audioEl);
+
+    if (this.voiceStream) {
+      this.voiceStream.getTracks().forEach(t => pc.addTrack(t, this.voiceStream));
+    }
+    pc.ontrack = (ev) => {
+      if (ev.streams && ev.streams[0]) {
+        audioEl.srcObject = ev.streams[0];
+        audioEl.play().catch(() => {});
+      }
+    };
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
+        this.ws.send(JSON.stringify({
+          action: 'voice_signal',
+          roomId: this.currentRoom.id,
+          targetUserId: remoteUserId,
+          signal: { candidate: ev.candidate }
+        }));
+      }
+    };
+    this.voicePeers.set(remoteUserId, { pc, audioEl, username: remoteUsername, seatIndex: remoteSeat });
+    this.renderVoicePeersList();
+
+    if (isInitiator) {
+      pc.createOffer().then(offer => pc.setLocalDescription(offer)).then(() => {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
+          this.ws.send(JSON.stringify({
+            action: 'voice_signal',
+            roomId: this.currentRoom.id,
+            targetUserId: remoteUserId,
+            signal: { sdp: pc.localDescription }
+          }));
+        }
+      }).catch(() => {});
+    }
+    return pc;
+  }
+
+  async handleVoiceWsMessage(msg) {
+    if (msg.type === 'voice_speaking') {
+      const mySeat = this.isServerAuthoritative ? (this.serverSeatIndex || 0) : 0;
+      const visualSeat = (typeof msg.seatIndex === 'number' && msg.seatIndex >= 0) ? ((msg.seatIndex - mySeat + 4) % 4) : -1;
+      if (visualSeat > 0) this.setSeatSpeakingGlow(visualSeat, !!msg.speaking);
+      return;
+    }
+    if (!this.voiceJoined) return;
+
+    if (msg.type === 'voice_peers') {
+      for (const p of (msg.peers || [])) {
+        this.createVoicePeerConnection(p.userId, p.username, p.seatIndex, true);
+      }
+      this.renderVoicePeersList();
+    } else if (msg.type === 'voice_peer_joined' && msg.peer) {
+      this.showToast(`🎙️ ${msg.peer.username} sesli sohbete katıldı.`);
+      this.renderVoicePeersList();
+    } else if (msg.type === 'voice_peer_left') {
+      const peer = this.voicePeers.get(msg.userId);
+      if (peer) {
+        try { peer.pc.close(); } catch (e) {}
+        peer.audioEl?.remove();
+        this.voicePeers.delete(msg.userId);
+        this.renderVoicePeersList();
+      }
+    } else if (msg.type === 'voice_signal' && msg.signal) {
+      let entry = this.voicePeers.get(msg.fromUserId);
+      const pc = entry ? entry.pc : this.createVoicePeerConnection(msg.fromUserId, msg.fromUsername, msg.fromSeat, false);
+      try {
+        if (msg.signal.sdp) {
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.signal.sdp));
+          if (msg.signal.sdp.type === 'offer') {
+            const ans = await pc.createAnswer();
+            await pc.setLocalDescription(ans);
+            this.ws?.send(JSON.stringify({
+              action: 'voice_signal',
+              roomId: this.currentRoom?.id,
+              targetUserId: msg.fromUserId,
+              signal: { sdp: pc.localDescription }
+            }));
+          }
+        } else if (msg.signal.candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(msg.signal.candidate));
+        }
+      } catch (e) {}
+    }
+  }
+
+  renderVoicePeersList() {
+    const el = document.getElementById('voice-peers-list');
+    if (!el) return;
+    if (this.voicePeers.size === 0) {
+      el.innerHTML = '<span style="color:#64748b;">Odada sese katılan diğer oyuncular burada görünür.</span>';
+      return;
+    }
+    el.innerHTML = Array.from(this.voicePeers.values())
+      .map(p => `<div style="padding:3px 0; color:#34d399;">🔊 ${p.username}</div>`)
+      .join('');
+  }
+
+  leaveVoiceChat() {
+    if (this.voiceJoined && this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
+      try { this.ws.send(JSON.stringify({ action: 'voice_leave', roomId: this.currentRoom.id })); } catch (e) {}
+    }
+    this.voiceJoined = false;
+    this.voiceLastSpeaking = false;
+    if (this.voiceMonitorTimer) { clearInterval(this.voiceMonitorTimer); this.voiceMonitorTimer = null; }
+    if (this.voiceAudioCtx) { try { this.voiceAudioCtx.close(); } catch (e) {} this.voiceAudioCtx = null; }
+    if (this.voiceStream) { this.voiceStream.getTracks().forEach(t => t.stop()); this.voiceStream = null; }
+    for (const peer of this.voicePeers.values()) {
+      try { peer.pc.close(); } catch (e) {}
+      peer.audioEl?.remove();
+    }
+    this.voicePeers.clear();
+    for (let i = 0; i < 4; i++) this.setSeatSpeakingGlow(i, false);
+
+    const btnJoin = document.getElementById('btn-voice-join');
+    const btnLeave = document.getElementById('btn-voice-leave');
+    const ctrl = document.getElementById('voice-active-controls');
+    const st = document.getElementById('voice-status-text');
+    if (btnJoin) btnJoin.style.display = 'inline-flex';
+    if (btnLeave) btnLeave.style.display = 'none';
+    if (ctrl) ctrl.style.display = 'none';
+    if (st) st.textContent = 'Sesli sohbetten ayrıldınız.';
+    this.updateVoiceButtonsUI();
   }
 }
 

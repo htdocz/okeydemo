@@ -1476,6 +1476,127 @@ const server = http.createServer(async (req, res) => {
       const state = broadcastGlobalMedia(act === 'yt_add' ? 'Yönetici yeni parça ekledi!' : null);
       return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
     }
+
+    // Canlı TV / Maç Yayını Yönetimi (Admin Kontrollü)
+    if (pathname === '/api/admin/tv' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      let rawUrl = String(body.url || '').trim();
+      // Eğer admin <iframe src="..."> yapıştırdıysa içinden src adresini ayıkla
+      const iframeSrc = rawUrl.match(/src\s*=\s*["']([^"']+)["']/i);
+      if (iframeSrc && iframeSrc[1]) rawUrl = iframeSrc[1].trim();
+      if (rawUrl && !/^https?:\/\//i.test(rawUrl)) {
+        return sendJson(res, 400, { success: false, reason: 'Geçerli bir http:// veya https:// yayın linki girin.' });
+      }
+      const channels = Array.isArray(body.channels)
+        ? body.channels.slice(0, 20).map(c => ({
+            name: authManager.sanitizeInput(c.name || 'Kanal').slice(0, 40),
+            url: String(c.url || '').trim().slice(0, 500)
+          })).filter(c => /^https?:\/\//i.test(c.url))
+        : undefined;
+
+      let prev = { active: false, title: '', url: '', channels: [] };
+      try { prev = JSON.parse(dbManager.getSettings().tv_broadcast_json || '{}'); } catch (e) {}
+      const nextTv = {
+        active: !!body.active && !!rawUrl,
+        title: authManager.sanitizeInput(body.title || 'Canlı TV / Maç Yayını').slice(0, 60),
+        url: rawUrl.slice(0, 500),
+        channels: channels !== undefined ? channels : (prev.channels || [])
+      };
+      dbManager.updateSettings({ tv_broadcast_json: JSON.stringify(nextTv) });
+      const tvPayload = JSON.stringify({ type: 'tv_broadcast_update', tv: nextTv });
+      for (const s of allSockets) {
+        try { s.send(tvPayload); } catch (e) {}
+      }
+      return sendJson(res, 200, { success: true, tv: nextTv });
+    }
+
+    // Lobi Genel Sohbet Moderasyon Ayarları (Admin)
+    if (pathname === '/api/admin/lobby-chat/settings' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const upd = {};
+      if (body.enabled !== undefined) upd.lobby_chat_enabled = body.enabled ? 'true' : 'false';
+      if (body.adminOnly !== undefined) upd.lobby_chat_admin_only = body.adminOnly ? 'true' : 'false';
+      if (body.blockLinks !== undefined) upd.lobby_chat_block_links = body.blockLinks ? 'true' : 'false';
+      if (body.cooldownSec !== undefined) upd.lobby_chat_cooldown_sec = String(Math.max(1, Math.min(300, parseInt(body.cooldownSec, 10) || 15)));
+      if (body.blockedWords !== undefined) upd.lobby_chat_blocked_words = String(body.blockedWords || '').slice(0, 1000);
+      dbManager.updateSettings(upd);
+      const st = dbManager.getSettings();
+      const cfgPayload = JSON.stringify({
+        type: 'lobby_chat_settings',
+        settings: {
+          enabled: st.lobby_chat_enabled !== 'false',
+          adminOnly: st.lobby_chat_admin_only === 'true',
+          cooldownSec: parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15
+        }
+      });
+      for (const s of allSockets) {
+        try { s.send(cfgPayload); } catch (e) {}
+      }
+      return sendJson(res, 200, { success: true, settings: st });
+    }
+
+    if (pathname === '/api/admin/lobby-chat/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const msgId = parseInt(body.id, 10);
+      if (msgId) {
+        dbManager.deleteLobbyChatMessage(msgId);
+        const delPayload = JSON.stringify({ type: 'lobby_chat_deleted', id: msgId });
+        for (const s of allSockets) {
+          try { s.send(delPayload); } catch (e) {}
+        }
+      }
+      return sendJson(res, 200, { success: true });
+    }
+
+    if (pathname === '/api/admin/lobby-chat/clear' && req.method === 'POST') {
+      dbManager.clearLobbyChat();
+      const clrPayload = JSON.stringify({ type: 'lobby_chat_cleared' });
+      for (const s of allSockets) {
+        try { s.send(clrPayload); } catch (e) {}
+      }
+      return sendJson(res, 200, { success: true });
+    }
+  }
+
+  // Canlı TV / Maç Yayını Durumu (Herkese Açık)
+  if (pathname === '/api/tv/status' && req.method === 'GET') {
+    let tv = { active: false, title: '', url: '', channels: [] };
+    try { tv = JSON.parse(dbManager.getSettings().tv_broadcast_json || '{}'); } catch (e) {}
+    return sendJson(res, 200, { success: true, tv });
+  }
+
+  // Lobi Genel Sohbet Geçmişi & Ayarları
+  if (pathname === '/api/lobby-chat' && req.method === 'GET') {
+    const st = dbManager.getSettings();
+    return sendJson(res, 200, {
+      success: true,
+      messages: dbManager.getLobbyChat(50),
+      settings: {
+        enabled: st.lobby_chat_enabled !== 'false',
+        adminOnly: st.lobby_chat_admin_only === 'true',
+        cooldownSec: parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15
+      }
+    });
+  }
+
+  // Oda İçi Sesli Sohbet ICE/TURN Yapılandırması
+  if (pathname === '/api/voice/config' && req.method === 'GET') {
+    const st = dbManager.getSettings();
+    const iceServers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ];
+    if (st.voice_turn_url) {
+      const turnObj = { urls: st.voice_turn_url };
+      if (st.voice_turn_user) turnObj.username = st.voice_turn_user;
+      if (st.voice_turn_pass) turnObj.credential = st.voice_turn_pass;
+      iceServers.push(turnObj);
+    }
+    return sendJson(res, 200, {
+      success: true,
+      enabled: st.voice_chat_enabled !== 'false',
+      iceServers
+    });
   }
 
   // Global Canlı Radyo / YouTube Durumu (Herkese Açık Salt Okunur)
@@ -1969,8 +2090,157 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
+      // 8.9. Lobi Genel Sohbet (15 sn Yavaş Mod, Sadece Admin Modu, Küfür/Link Filtresi)
+      if (action === 'lobby_chat_send') {
+        const st = dbManager.getSettings();
+        const isAdmin = currentUser.role === 'admin';
+        if (st.lobby_chat_enabled === 'false' && !isAdmin) {
+          ws.send(JSON.stringify({ type: 'lobby_chat_error', reason: 'Lobi sohbeti şu an yönetici tarafından kapatılmıştır.' }));
+          return;
+        }
+        if (st.lobby_chat_admin_only === 'true' && !isAdmin) {
+          ws.send(JSON.stringify({ type: 'lobby_chat_error', reason: '🔒 Lobi sohbeti şu an sadece yöneticilere açıktır.' }));
+          return;
+        }
+        const cooldownSec = Math.max(1, parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15);
+        if (!isAdmin) {
+          const lastAt = rateLimits.get('lobby_chat') || 0;
+          const diff = Date.now() - lastAt;
+          if (diff < cooldownSec * 1000) {
+            const rem = Math.ceil((cooldownSec * 1000 - diff) / 1000);
+            ws.send(JSON.stringify({ type: 'lobby_chat_error', reason: `⏳ Yeni mesaj göndermek için ${rem} saniye bekleyin.`, remainingSec: rem }));
+            return;
+          }
+          rateLimits.set('lobby_chat', Date.now());
+        }
+        let cleanMsg = authManager.sanitizeInput(data.message || '').trim();
+        if (!cleanMsg || cleanMsg.length > 180) return;
+
+        // Link filtresi (admin muaf)
+        if (!isAdmin && st.lobby_chat_block_links !== 'false') {
+          if (/(https?:\/\/|www\.|[a-z0-9-]+\.(com|net|org|xyz|io|gg|me|tv|tr)\b)/i.test(cleanMsg)) {
+            ws.send(JSON.stringify({ type: 'lobby_chat_error', reason: '🚫 Lobi sohbetinde link paylaşımı yasaktır.' }));
+            return;
+          }
+        }
+        // Yasaklı kelime filtresi (admin muaf)
+        if (!isAdmin && st.lobby_chat_blocked_words) {
+          const words = st.lobby_chat_blocked_words.split(',').map(w => w.trim().toLowerCase()).filter(Boolean);
+          const lowerMsg = cleanMsg.toLowerCase();
+          for (const w of words) {
+            if (w.length >= 2 && lowerMsg.includes(w)) {
+              ws.send(JSON.stringify({ type: 'lobby_chat_error', reason: '🚫 Mesajınız yasaklı kelime filtresine takıldı.' }));
+              return;
+            }
+          }
+        }
+
+        const saved = dbManager.saveLobbyChat({
+          userId: currentUser.id,
+          username: currentUser.display_name || currentUser.username,
+          role: currentUser.role || 'user',
+          avatar: currentUser.avatar || 'ali.webp',
+          message: cleanMsg
+        });
+        const out = JSON.stringify({ type: 'lobby_chat_message', item: saved });
+        for (const s of allSockets) {
+          try { s.send(out); } catch (e) {}
+        }
+        return;
+      }
+
+      if (action === 'lobby_chat_delete') {
+        if (currentUser.role !== 'admin') return;
+        const msgId = parseInt(data.id, 10);
+        if (msgId) {
+          dbManager.deleteLobbyChatMessage(msgId);
+          const out = JSON.stringify({ type: 'lobby_chat_deleted', id: msgId });
+          for (const s of allSockets) {
+            try { s.send(out); } catch (e) {}
+          }
+        }
+        return;
+      }
+
+      // 8.95. Odaya Özel Sesli Sohbet (WebRTC P2P Sinyalizasyon - Hosting Uyumlu & Ultra Hafif)
+      const leaveVoiceFromAllRooms = (targetWs, targetUid) => {
+        for (const r of roomManager.rooms.values()) {
+          if (r.voicePeers && r.voicePeers.has(targetWs)) {
+            const peerInfo = r.voicePeers.get(targetWs);
+            r.voicePeers.delete(targetWs);
+            const leftPayload = JSON.stringify({ type: 'voice_peer_left', userId: peerInfo.userId || targetUid });
+            for (const [pWs] of r.voicePeers.entries()) {
+              try { pWs.send(leftPayload); } catch (e) {}
+            }
+          }
+        }
+      };
+
+      if (action === 'voice_join') {
+        const room = roomManager.getRoom(data.roomId);
+        if (!room || (!room.clients.has(ws) && !room.spectators.has(ws))) return;
+        if (!room.voicePeers) room.voicePeers = new Map();
+        const clientInfo = room.clients.get(ws);
+        const myPeer = {
+          userId: currentUser.id,
+          username: currentUser.display_name || currentUser.username,
+          seatIndex: clientInfo ? clientInfo.seatIndex : -1
+        };
+        const existingPeers = [];
+        for (const [pWs, pInfo] of room.voicePeers.entries()) {
+          if (pWs !== ws) {
+            existingPeers.push(pInfo);
+            try { pWs.send(JSON.stringify({ type: 'voice_peer_joined', peer: myPeer })); } catch (e) {}
+          }
+        }
+        room.voicePeers.set(ws, myPeer);
+        ws.send(JSON.stringify({ type: 'voice_peers', peers: existingPeers, mySeatIndex: myPeer.seatIndex }));
+        return;
+      }
+
+      if (action === 'voice_leave') {
+        leaveVoiceFromAllRooms(ws, currentUser.id);
+        return;
+      }
+
+      if (action === 'voice_signal') {
+        const room = roomManager.getRoom(data.roomId);
+        if (!room || !room.voicePeers || !room.voicePeers.has(ws)) return;
+        const fromInfo = room.voicePeers.get(ws);
+        const targetUid = parseInt(data.targetUserId, 10);
+        for (const [pWs, pInfo] of room.voicePeers.entries()) {
+          if (pInfo.userId === targetUid) {
+            try {
+              pWs.send(JSON.stringify({
+                type: 'voice_signal',
+                fromUserId: fromInfo.userId,
+                fromUsername: fromInfo.username,
+                fromSeat: fromInfo.seatIndex,
+                signal: data.signal
+              }));
+            } catch (e) {}
+            break;
+          }
+        }
+        return;
+      }
+
+      if (action === 'voice_speaking') {
+        const room = roomManager.getRoom(data.roomId);
+        if (!room || !room.voicePeers || !room.voicePeers.has(ws)) return;
+        const fromInfo = room.voicePeers.get(ws);
+        roomManager.broadcastToRoom(room, {
+          type: 'voice_speaking',
+          userId: fromInfo.userId,
+          seatIndex: fromInfo.seatIndex,
+          speaking: !!data.speaking
+        }, ws);
+        return;
+      }
+
       // 9. Masadan Ayrılma (Asla istemciden gelen userId'ye güvenme!)
       if (action === 'leave_room') {
+        leaveVoiceFromAllRooms(ws, currentUser.id);
         roomManager.leaveRoom(ws, currentUser.id, data.roomId);
         try {
           ws.send(JSON.stringify({ type: 'leave_room_success', roomId: data.roomId }));
@@ -1991,13 +2261,25 @@ wsServer.on('connection', (ws, req) => {
         onlineSockets.delete(uid);
       }
     }
+    // Sesli sohbetten temizle
+    for (const r of roomManager.rooms.values()) {
+      if (r.voicePeers && r.voicePeers.has(ws)) {
+        const pInfo = r.voicePeers.get(ws);
+        r.voicePeers.delete(ws);
+        const leftPayload = JSON.stringify({ type: 'voice_peer_left', userId: pInfo.userId || uid });
+        for (const [pWs] of r.voicePeers.entries()) {
+          try { pWs.send(leftPayload); } catch (e) {}
+        }
+      }
+    }
     roomManager.leaveRoom(ws, uid);
     broadcastOnlineCount();
   });
 });
 
-// Masalarda çalan YouTube videoları için 4 saniyede bir otoriter zaman eşitleme (Heartbeat Sync)
+// Masalarda çalan YouTube videoları için 4 saniyede bir otoriter zaman eşitleme (Heartbeat Sync - sadece aktif oda varsa)
 setInterval(() => {
+  if (roomManager.rooms.size === 0) return;
   for (const room of roomManager.rooms.values()) {
     if (room.mediaSync && room.mediaSync.isPlaying && room.mediaSync.videoId) {
       const state = roomManager.getRoomMediaState(room);
@@ -2008,6 +2290,23 @@ setInterval(() => {
     }
   }
 }, 4000);
+
+// Periyodik RAM & CPU Temizleyici (Her 5 dakikada bir: hayalet odalar, kapalı soketler ve eski loglar)
+setInterval(() => {
+  try {
+    for (const s of Array.from(allSockets)) {
+      if (!s || (s.socket && s.socket.destroyed)) allSockets.delete(s);
+    }
+    for (const [uid, set] of Array.from(onlineSockets.entries())) {
+      for (const s of Array.from(set)) {
+        if (!s || (s.socket && s.socket.destroyed)) set.delete(s);
+      }
+      if (set.size === 0) onlineSockets.delete(uid);
+    }
+    roomManager.cleanupIdleRooms();
+    dbManager.pruneOldData();
+  } catch (e) {}
+}, 5 * 60 * 1000);
 
 server.listen(PORT, HOST, () => {
   const cfg = getRuntimeConfig();

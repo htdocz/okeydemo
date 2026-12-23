@@ -261,6 +261,17 @@ class DatabaseManager {
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         paid_at TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS lobby_chat (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        username TEXT NOT NULL,
+        role TEXT DEFAULT 'user',
+        avatar TEXT DEFAULT 'ali.webp',
+        message TEXT NOT NULL,
+        is_deleted INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // OAuth, Mağaza, İstatistik, Rütbe, Görünen İsim & Oyuncu ID kolonları
@@ -296,6 +307,16 @@ class DatabaseManager {
       ['daily_bonus_diamonds', '50'],
       ['site_name', 'HancıOkey'],
       ['maintenance_mode', 'false'],
+      ['lobby_chat_enabled', 'true'],
+      ['lobby_chat_cooldown_sec', '15'],
+      ['lobby_chat_admin_only', 'false'],
+      ['lobby_chat_block_links', 'true'],
+      ['lobby_chat_blocked_words', 'reklam,bahis,casino,kumar'],
+      ['tv_broadcast_json', '{"active":false,"title":"","url":"","channels":[]}'],
+      ['voice_chat_enabled', 'true'],
+      ['voice_turn_url', ''],
+      ['voice_turn_user', ''],
+      ['voice_turn_pass', ''],
       ['app_domain', ''],
       ['google_client_id', ''],
       ['google_client_secret', ''],
@@ -1101,6 +1122,46 @@ class DatabaseManager {
       player_code: u.player_code || String(100000 + u.id),
       rankInfo: this.getRankInfo(u.rank_points || 0)
     }));
+  }
+
+  // --- LOBİ GENEL SOHBET (MODERE EDİLEBİLİR) ---
+  saveLobbyChat({ userId = null, username = 'Oyuncu', role = 'user', avatar = 'ali.webp', message }) {
+    const res = this.db.prepare(`
+      INSERT INTO lobby_chat (user_id, username, role, avatar, message)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(userId, username, role, avatar, message);
+    try {
+      this.db.prepare('DELETE FROM lobby_chat WHERE id NOT IN (SELECT id FROM lobby_chat ORDER BY id DESC LIMIT 200)').run();
+    } catch (e) {}
+    return this.db.prepare('SELECT * FROM lobby_chat WHERE id = ?').get(res.lastInsertRowid);
+  }
+
+  getLobbyChat(limit = 50) {
+    return this.db.prepare('SELECT * FROM lobby_chat WHERE is_deleted = 0 ORDER BY id DESC LIMIT ?').all(limit).reverse();
+  }
+
+  deleteLobbyChatMessage(id) {
+    this.db.prepare('UPDATE lobby_chat SET is_deleted = 1 WHERE id = ?').run(id);
+    return true;
+  }
+
+  clearLobbyChat() {
+    this.db.prepare('DELETE FROM lobby_chat').run();
+    return true;
+  }
+
+  pruneOldData() {
+    try {
+      this.db.prepare('DELETE FROM chat_logs WHERE id NOT IN (SELECT id FROM chat_logs ORDER BY id DESC LIMIT 500)').run();
+      this.db.prepare('DELETE FROM lobby_chat WHERE id NOT IN (SELECT id FROM lobby_chat ORDER BY id DESC LIMIT 200)').run();
+    } catch (e) {}
+  }
+
+  updateSettings(obj = {}) {
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) this.updateSetting(k, String(v));
+    }
+    return this.getSettings();
   }
 }
 

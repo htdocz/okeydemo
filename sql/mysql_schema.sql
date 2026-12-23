@@ -100,6 +100,17 @@ CREATE TABLE IF NOT EXISTS support_messages (
   INDEX idx_support_msg_ticket (ticket_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS lobby_chat (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NULL,
+  username VARCHAR(64) NOT NULL,
+  role VARCHAR(20) DEFAULT 'user',
+  avatar VARCHAR(255) DEFAULT 'ali.webp',
+  message TEXT NOT NULL,
+  is_deleted TINYINT(1) DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS announcements (
   id INT AUTO_INCREMENT PRIMARY KEY,
   title VARCHAR(160) NOT NULL,

@@ -1037,6 +1037,29 @@ class RoomManager {
     return this.leaveRoom(ws, userId);
   }
 
+  // Periyodik RAM Temizliği: Boş/hayalet odaları ve bitmiş timer'ları temizle
+  cleanupIdleRooms() {
+    let cleaned = 0;
+    for (const [id, room] of Array.from(this.rooms.entries())) {
+      const hasOpenClient = Array.from(room.clients.keys()).some(w => w && (!w.socket || !w.socket.destroyed));
+      const hasOpenSpec = Array.from(room.spectators.keys()).some(w => w && (!w.socket || !w.socket.destroyed));
+      if (!hasOpenClient && !hasOpenSpec) {
+        if (room.game) {
+          try { room.game.destroy(); } catch (e) {}
+          room.game = null;
+        }
+        room.clients.clear();
+        room.spectators.clear();
+        if (room.voicePeers) room.voicePeers.clear();
+        this.rooms.delete(id);
+        try { dbManager.deleteRoom(id); } catch (e) {}
+        cleaned++;
+      }
+    }
+    if (cleaned > 0) this.notifyLobby();
+    return cleaned;
+  }
+
   // Masaya Mesaj Yayınlama (Hem Oyunculara Hem İzleyicilere)
   broadcastToRoom(room, payload, excludeWs = null) {
     const msg = JSON.stringify(payload);

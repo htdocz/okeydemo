@@ -177,13 +177,28 @@
     </div>
 
     <main class="lobby-content lobby-layout-grid">
-      <!-- Sol Dikey Haberler & Duyurular Paneli -->
+      <!-- Sol Dikey Haberler, Duyurular & Lobi Genel Sohbet Paneli -->
       <aside class="lobby-news-sidebar" id="lobby-news-sidebar">
         <div class="news-sidebar-head">
           <span>📰 Haberler & Duyurular</span>
         </div>
-        <div class="news-sidebar-list" id="lobby-news-list">
+        <div class="news-sidebar-list" id="lobby-news-list" style="max-height:200px;">
           <div class="news-empty-state">Henüz yeni bir haber veya duyuru bulunmuyor.</div>
+        </div>
+
+        <!-- Lobi Genel Sohbet Alanı (15 sn Yavaş Mod & Admin Moderasyonlu) -->
+        <div class="lobby-general-chat" id="lobby-general-chat" style="margin-top:12px; display:flex; flex-direction:column; flex:1; min-height:280px; max-height:420px; border-top:1px solid rgba(255,213,79,0.18); padding-top:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; padding:0 2px;">
+            <span style="font-size:12px; font-weight:900; color:#ffd54f;">💬 Lobi Genel Sohbet</span>
+            <span id="lobby-chat-status-badge" style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(16,185,129,0.16); color:#34d399;">15s Yavaş Mod</span>
+          </div>
+          <div id="lobby-chat-messages" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:8px; background:rgba(4,10,16,0.55); border:1px solid rgba(255,255,255,0.07); border-radius:10px; font-size:12px;">
+            <div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>
+          </div>
+          <form id="form-lobby-chat" style="display:flex; gap:6px; margin-top:8px;">
+            <input type="text" id="lobby-chat-input" class="form-control" placeholder="Lobiye mesaj yaz..." maxlength="180" autocomplete="off" style="flex:1; padding:7px 10px; font-size:12px;">
+            <button type="submit" id="btn-lobby-chat-send" class="btn btn-gold" style="padding:7px 12px; font-size:12px; font-weight:800;">Gönder</button>
+          </form>
         </div>
       </aside>
 
@@ -277,12 +292,57 @@
       <!-- Sağ: Sade & Minimalist Masa Kontrol Çubuğu (Diğer Araçlar Menü İçinde) -->
       <div class="table-actions-strip">
         <button class="btn btn-top-nav btn-host-start" id="btn-host-fill-bots" style="display: none;" title="Boşlukları botla doldur ve oyunu hemen başlat"><span class="icon-play-slot"></span> BAŞLAT</button>
+        <button class="btn btn-top-nav" id="btn-voice-panel-toggle" title="Oda İçi Sesli Sohbet (Discord Tarzı)">🎙️ SES</button>
         <button class="btn btn-top-nav btn-tea-nav" id="btn-open-tea-menu" title="Çay veya Hediye Ismarla"><span>☕</span> ÇAY</button>
         <button class="btn btn-top-nav" id="btn-top-chat" title="Masa Sohbeti"><span class="icon-chat-slot"></span> SOHBET</button>
         <button class="btn btn-top-nav" id="btn-table-menu" title="Mağaza, Müzik, Davet, Görevler, Skor, Destek, Tema"><span class="icon-menu-slot"></span> MENÜ</button>
         <button class="btn btn-top-nav" id="btn-quick-leave-table" style="background: rgba(229, 57, 53, 0.85); border-color: #ef5350;" title="Masadan Ayrıl ve Lobiye Dön">✕ LOBİ</button>
       </div>
     </header>
+
+    <!-- Oda İçi Discord Tarzı Sesli Sohbet Kontrol Paneli -->
+    <div id="voice-control-popover" style="display:none; position:fixed; top:56px; right:14px; z-index:9200; width:280px; max-width:92vw; background:rgba(10,18,28,0.96); border:1px solid rgba(52,211,153,0.45); border-radius:14px; padding:14px; box-shadow:0 14px 36px rgba(0,0,0,0.65); color:#f8fafc;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+        <strong style="font-size:13px; color:#34d399;">🎙️ Oda Sesli Sohbeti</strong>
+        <button type="button" id="btn-voice-popover-close" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:15px;">✕</button>
+      </div>
+      <div id="voice-status-text" style="font-size:11px; color:#94a3b8; margin-bottom:10px;">Sese bağlı değilsiniz. Katılmak için aşağıya tıklayın.</div>
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button type="button" id="btn-voice-join" class="btn btn-success" style="flex:1; padding:8px; font-size:12px; font-weight:800;">🎧 Sese Katıl</button>
+        <button type="button" id="btn-voice-leave" class="btn btn-danger" style="display:none; flex:1; padding:8px; font-size:12px; font-weight:800;">📞 Ayrıl</button>
+      </div>
+      <div id="voice-active-controls" style="display:none; flex-direction:column; gap:8px;">
+        <div style="display:flex; gap:6px;">
+          <button type="button" id="btn-voice-mute" class="btn btn-secondary" style="flex:1; padding:7px; font-size:11px;">🎤 Mikrofon Açık</button>
+          <button type="button" id="btn-voice-ptt-mode" class="btn btn-secondary" style="flex:1; padding:7px; font-size:11px;">📻 Serbest</button>
+        </div>
+        <button type="button" id="btn-voice-ptt-hold" class="btn btn-gold" style="display:none; padding:10px; font-size:12px; font-weight:900;">🎙️ KONUŞMAK İÇİN BASILI TUT (Space)</button>
+        <div>
+          <label style="font-size:10px; color:#94a3b8; display:block; margin-bottom:3px;">Mikrofon Seçimi</label>
+          <select id="voice-mic-select" class="form-control" style="padding:6px 8px; font-size:11px;"></select>
+        </div>
+        <div id="voice-peers-list" style="font-size:11px; color:#cbd5e1; border-top:1px solid rgba(255,255,255,0.08); padding-top:8px;"></div>
+      </div>
+      <button type="button" id="btn-voice-retry-perm" class="btn btn-gold" style="display:none; width:100%; margin-top:8px; padding:8px; font-size:11px;">🔄 Mikrofon İznini Tekrar İste</button>
+    </div>
+
+    <!-- Akıllı Canlı TV / Maç İzle Penceresi (Admin Kontrollü, Küçültülebilir, Pop-out Destekli) -->
+    <div id="tv-broadcast-widget" style="display:none; position:fixed; bottom:14px; right:14px; z-index:9100; width:340px; max-width:92vw; background:#09111a; border:1px solid rgba(239,68,68,0.55); border-radius:12px; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,0.7);">
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:7px 10px; background:linear-gradient(90deg,#1a1016,#0e1824); border-bottom:1px solid rgba(255,255,255,0.08); gap:6px;">
+        <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+          <span style="width:8px; height:8px; border-radius:50%; background:#ef4444; flex-shrink:0;"></span>
+          <strong id="tv-widget-title" style="font-size:11px; color:#f8fafc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📡 Canlı TV</strong>
+        </div>
+        <div style="display:flex; gap:4px; flex-shrink:0;">
+          <button type="button" id="btn-tv-popout" title="Ayrı Pencerede İzle (Pop-out)" style="background:rgba(56,189,248,0.18); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; border-radius:6px; padding:2px 6px; font-size:10px; font-weight:800; cursor:pointer;">↗️ Dışarıda Aç</button>
+          <button type="button" id="btn-tv-minimize" title="Küçült / Büyüt" style="background:rgba(255,255,255,0.08); border:none; color:#cbd5e1; border-radius:6px; padding:2px 6px; font-size:11px; cursor:pointer;">⤢</button>
+          <button type="button" id="btn-tv-close" title="Gizle" style="background:rgba(255,255,255,0.08); border:none; color:#cbd5e1; border-radius:6px; padding:2px 6px; font-size:11px; cursor:pointer;">✕</button>
+        </div>
+      </div>
+      <div id="tv-widget-body" style="width:100%; aspect-ratio:16/9; background:#000; position:relative;">
+        <div id="tv-player-container" style="width:100%; height:100%;"></div>
+      </div>
+    </div>
 
     <!-- Eşzamanlı YouTube Müzik & Video Oynatıcı Penceresi (Hafif, Gizle/Göster, Katlanabilir) -->
     <div id="yt-sync-widget" class="yt-sync-widget minimized" style="display: none;">
@@ -1414,6 +1474,6 @@
   </footer>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.5.3"></script>
+  <script type="module" src="./src/ui/app.js?v=2.6.0"></script>
 </body>
 </html>

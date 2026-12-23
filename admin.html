@@ -600,8 +600,18 @@
         </button>
       </li>
       <li class="nav-item">
+        <button onclick="switchPane('tv')">
+          <span class="icon">📡</span> Canlı TV / Maç Yayını
+        </button>
+      </li>
+      <li class="nav-item">
         <button onclick="switchPane('settings')">
           <span class="icon">⚙️</span> Sistem & Ekonomi
+        </button>
+      </li>
+      <li class="nav-item">
+        <button onclick="switchPane('guide')">
+          <span class="icon">📘</span> Kullanım Kılavuzu
         </button>
       </li>
     </ul>
@@ -763,8 +773,42 @@
         </div>
       </section>
 
-      <!-- 4. CHAT LOGS PANE -->
+      <!-- 4. CHAT LOGS & LOBİ SOHBET MODERASYON PANE -->
       <section class="pane" id="pane-chat">
+        <!-- Lobi Genel Sohbet Moderasyon Ayarları -->
+        <div class="card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <div class="card-title">🛡️ Lobi Genel Sohbet Moderasyonu (Yavaş Mod, Sadece Admin & Filtre)</div>
+            <button class="btn btn-danger btn-sm" onclick="clearLobbyChatAdmin()">🧹 Lobi Sohbetini Temizle</button>
+          </div>
+          <div style="padding:18px 20px; display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px;">
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; background:rgba(15,23,42,0.6); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
+              <input type="checkbox" id="mod-lobby-enabled" checked>
+              <span>💬 Lobi Genel Sohbet Açık</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; background:rgba(15,23,42,0.6); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
+              <input type="checkbox" id="mod-lobby-admin-only">
+              <span>🔒 Sadece Yönetici Yazabilsin</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; background:rgba(15,23,42,0.6); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
+              <input type="checkbox" id="mod-lobby-block-links" checked>
+              <span>🚫 Link Paylaşımını Engelle</span>
+            </label>
+            <div style="background:rgba(15,23,42,0.6); padding:8px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.08);">
+              <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">⏳ Yavaş Mod Süresi (Saniye)</label>
+              <input type="number" id="mod-lobby-cooldown" class="form-control" value="15" min="1" max="300" style="padding:6px 10px;">
+            </div>
+          </div>
+          <div style="padding:0 20px 18px; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+            <div style="flex:1; min-width:260px;">
+              <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">🤬 Yasaklı Kelimeler (Virgülle ayırın)</label>
+              <input type="text" id="mod-lobby-words" class="form-control" placeholder="reklam,bahis,casino,kumar">
+            </div>
+            <button class="btn btn-success" onclick="saveLobbyChatSettings()">💾 Moderasyon Ayarlarını Kaydet</button>
+          </div>
+          <div id="admin-lobby-chat-live" style="padding:0 20px 18px; max-height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <div class="card-title">💬 Canlı Masa & Genel Sohbet Kayıtları</div>
@@ -1179,6 +1223,77 @@
         </div>
       </section>
 
+      <!-- PANE: CANLI TV / MAÇ YAYINI YÖNETİMİ -->
+      <section class="pane" id="pane-tv">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>📡 Canlı TV & Maç Yayını Kontrol Merkezi</h3>
+            <span id="admin-tv-status-pill" style="font-size:12px; font-weight:800; padding:4px 12px; border-radius:999px; background:rgba(148,163,184,0.16); color:#94a3b8;">⏹️ Yayın Kapalı</span>
+          </div>
+          <div style="padding:20px; display:flex; flex-direction:column; gap:16px;">
+            <div style="background:rgba(56,189,248,0.09); border:1px solid rgba(56,189,248,0.3); border-radius:10px; padding:12px 14px; font-size:12px; color:#cbd5e1; line-height:1.6;">
+              <strong style="color:#38bdf8;">ℹ️ Hangi Linkler Nasıl Çalışır?</strong><br>
+              • <b>YouTube Canlı Yayın</b> (ATV, A Spor, TRT Spor vb.), <b>Twitch</b>, <b>Kick</b>, <b>Dailymotion</b>, <b>Embed (&lt;iframe&gt;)</b> veya <b>.m3u8</b> akış linkleri oyuncuların ekranında <u>doğrudan gömülü mini TV</u> içinde oynar.<br>
+              • <code>atv.com.tr/canli-yayin</code> gibi tarayıcı güvenliği (<code>X-Frame-Options</code>) nedeniyle iframe engelleyen normal web sitelerinde ise oyuncular mini TV başlığındaki <b>"↗️ Ayrı Pencerede İzle (Pop-out)"</b> butonuyla tek tıkla maçı yan pencerede açabilir.
+            </div>
+            <div style="display:grid; grid-template-columns:220px 1fr; gap:10px; flex-wrap:wrap;">
+              <div>
+                <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Kanal / Maç Başlığı</label>
+                <input type="text" id="admin-tv-title" class="form-control" placeholder="Örn: Ziraat Türkiye Kupası (A Spor)">
+              </div>
+              <div>
+                <label style="font-size:11px; color:#94a3b8; display:block; margin-bottom:4px;">Yayın Linki veya &lt;iframe&gt; Embed Kodu</label>
+                <input type="text" id="admin-tv-url" class="form-control" placeholder="https://www.youtube.com/watch?v=... veya .m3u8 veya <iframe src='...'>">
+              </div>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-success" onclick="saveAdminTv(true)">🔴 Yayını Başlat / Güncelle</button>
+              <button type="button" class="btn btn-danger" onclick="saveAdminTv(false)">⏹️ Yayını Durdur</button>
+              <button type="button" class="btn btn-secondary" onclick="addAdminTvChannel()">➕ Kanal Listesine Kaydet</button>
+            </div>
+            <div>
+              <h4 style="font-size:13px; color:#ffd54f; margin:6px 0 10px;">📋 Kayıtlı Hızlı Kanallar (Tek Tıkla Yayına Al)</h4>
+              <div id="admin-tv-channels-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANE: KAPSAMLI KULLANIM KILAVUZU & TEKNİK REHBER -->
+      <section class="pane" id="pane-guide">
+        <div class="panel-card">
+          <div class="panel-head">
+            <h3>📘 HancıOkey Yönetici Kullanım Kılavuzu & Sistem Rehberi</h3>
+          </div>
+          <div style="padding:20px; display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; font-size:13px; color:#cbd5e1; line-height:1.6;">
+            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(255,213,79,0.25); border-radius:12px; padding:16px;">
+              <h4 style="color:#ffd54f; margin:0 0 8px;">🚀 1. Hosting & Kurulum (PHP + Node.js)</h4>
+              <p style="margin:0;">Script hem <b>cPanel/Plesk Node.js hosting</b> hem de <b>VPS (Ubuntu)</b> ile uyumludur. İlk kurulum için <code>/install.php</code> açılır; SQLite (sıfır kurulum) veya MySQL bilgileri girilir. <code>install.lock</code> oluştuktan sonra kurulum sihirbazı otomatik kilitlenir.</p>
+            </div>
+            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(56,189,248,0.25); border-radius:12px; padding:16px;">
+              <h4 style="color:#38bdf8; margin:0 0 8px;">📡 2. Canlı TV / Maç Yayını</h4>
+              <p style="margin:0;"><b>En sorunsuz yöntem:</b> YouTube Canlı Yayın (ATV, A Spor, TRT Spor), Twitch, Kick, <code>&lt;iframe&gt;</code> embed kodu veya <code>.m3u8</code> akış linki eklemektir. Normal TV siteleri tarayıcı engeli koyduğunda oyuncular penceredeki <b>"↗️ Pop-out"</b> butonuyla tek tıkla ayrı pencerede izleyebilir.</p>
+            </div>
+            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(16,185,129,0.25); border-radius:12px; padding:16px;">
+              <h4 style="color:#34d399; margin:0 0 8px;">🎙️ 3. Oda İçi Sesli Sohbet (WebRTC)</h4>
+              <p style="margin:0;">Hosting uyumlu ultra-hafif <b>WebRTC P2P</b> mimarisiyle çalışır; sunucuda ekstra CPU/RAM harcamaz (VPS şart değildir). Tarayıcının mikrofona izin vermesi için sitenizin <b>HTTPS (SSL)</b> ile açılması zorunludur. Çok katı 4.5G/modem ağları için isterseniz <b>Sistem & Ekonomi</b> sekmesinden ücretsiz Cloudflare/Metered TURN bilgisi girebilirsiniz.</p>
+            </div>
+            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(251,191,36,0.25); border-radius:12px; padding:16px;">
+              <h4 style="color:#fbbf24; margin:0 0 8px;">💬 4. Lobi Genel Sohbet Moderasyonu</h4>
+              <p style="margin:0;"><b>Sohbet & Moderasyon</b> sekmesinden lobi sohbetini tamamen kapatabilir, <b>Sadece Yönetici Yazabilsin</b> modunu açabilir, yavaş mod süresini (varsayılan 15 sn) değiştirebilir, link/yasaklı kelime filtresi koyabilir ve dilediğiniz mesajı anında tüm oyunculardan silebilirsiniz.</p>
+            </div>
+            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(168,85,247,0.25); border-radius:12px; padding:16px;">
+              <h4 style="color:#c084fc; margin:0 0 8px;">💳 5. PayTR Ödeme & Mağaza Yönetimi</h4>
+              <p style="margin:0;"><b>Mağaza Yönetimi</b> sekmesinden ürünlerin para birimini (Çip / Elmas / TL), paket adedini ve fiyatını değiştirebilirsiniz. TL ürünleri yalnızca <b>PayTR iFrame</b> ile alınır ve <code>HMAC-SHA256</code> imza doğrulaması olmadan bakiye eklenmez. PayTR panelinde Bildirim URL olarak <code>https://domain.com/api/paytr/callback</code> tanımlanmalıdır.</p>
+            </div>
+            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(244,63,94,0.25); border-radius:12px; padding:16px;">
+              <h4 style="color:#fb7185; margin:0 0 8px;">🛡️ 6. Anti-Hile, Güvenlik & Performans</h4>
+              <p style="margin:0;">Tüm oyun hamleleri, el açma barajları, çip/XP/rütbe ödülleri <b>%100 sunucu otoritelidir</b>; istemci hileleri reddedilir. Aynı hesaptan 2. giriş eski oturumu kapatır. Sunucu her 5 dakikada bir hayalet odaları, kapalı soketleri ve eski logları temizleyerek RAM kullanımını minimumda tutar.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- PANE: DESTEK TALEPLERİ (CANLI SOHBET TİPİ DESTEK MASASI) -->
       <section class="pane" id="pane-tickets">
         <div class="panel-card" style="overflow:hidden;">
@@ -1393,17 +1508,20 @@
         youtube: '<span>📺</span><span>HancıOkey Global YouTube / Canlı Radyo</span>',
         shop: '<span>🛒</span><span>Mağaza Ürün Yönetimi (Ekle / Düzenle / Sil)</span>',
         tickets: '<span>🎫</span><span>Oyun İçi Destek Talepleri</span>',
-        chat: '<span>💬</span><span>Canlı Sohbet Kayıtları & Moderasyon</span>',
-        settings: '<span>⚙️</span><span>Sistem & Ekonomi Yapılandırması</span>'
+        chat: '<span>💬</span><span>Canlı Sohbet Kayıtları & Lobi Moderasyonu</span>',
+        tv: '<span>📡</span><span>Canlı TV / Maç Yayını Kontrol Merkezi</span>',
+        settings: '<span>⚙️</span><span>Sistem & Ekonomi Yapılandırması</span>',
+        guide: '<span>📘</span><span>Yönetici Kullanım Kılavuzu & Rehber</span>'
       };
       document.getElementById('pane-title').innerHTML = titles[name] || '';
 
       if (name === 'users') fetchUsers();
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
+      if (name === 'tv') loadAdminTv();
       if (name === 'shop') loadAdminShopItems();
       if (name === 'tickets') loadAdminTickets();
-      if (name === 'chat') fetchChatLogs();
+      if (name === 'chat') { fetchChatLogs(); loadLobbyChatMod(); }
       if (name === 'settings') { loadAdminAnnouncements(); loadAdminTickets(); }
     }
 
@@ -2420,6 +2538,169 @@
           </div>
         </div>
       `).join('') || '<div style="color:#94a3b8; font-size:13px;">Mağazada ürün yok.</div>';
+    }
+
+    // ==========================================
+    // CANLI TV / MAÇ YAYINI YÖNETİMİ
+    // ==========================================
+    let adminTvState = { active: false, title: '', url: '', channels: [] };
+
+    async function loadAdminTv() {
+      try {
+        const res = await adminFetch('/api/tv/status');
+        const d = await res.json();
+        if (d.success && d.tv) {
+          adminTvState = d.tv;
+          document.getElementById('admin-tv-title').value = d.tv.title || '';
+          document.getElementById('admin-tv-url').value = d.tv.url || '';
+          const pill = document.getElementById('admin-tv-status-pill');
+          if (pill) {
+            pill.textContent = d.tv.active ? `🔴 CANLI: ${d.tv.title || 'Yayın Aktif'}` : '⏹️ Yayın Kapalı';
+            pill.style.background = d.tv.active ? 'rgba(239,68,68,0.2)' : 'rgba(148,163,184,0.16)';
+            pill.style.color = d.tv.active ? '#f87171' : '#94a3b8';
+          }
+          renderAdminTvChannels();
+        }
+      } catch (e) {}
+    }
+
+    function renderAdminTvChannels() {
+      const box = document.getElementById('admin-tv-channels-list');
+      if (!box) return;
+      const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const list = adminTvState.channels || [];
+      box.innerHTML = list.map((ch, idx) => `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:rgba(15,23,42,0.75); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 14px;">
+          <div style="min-width:0; flex:1;">
+            <div style="font-size:13px; font-weight:800; color:#f8fafc;">📺 ${esc(ch.name)}</div>
+            <div style="font-size:11px; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(ch.url)}</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button type="button" class="btn btn-success btn-sm" onclick="goLiveTvChannel(${idx})">▶ Yayına Al</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminTvChannel(${idx})">Sil</button>
+          </div>
+        </div>
+      `).join('') || '<div style="font-size:12px; color:#64748b;">Henüz kayıtlı hızlı kanal yok. Yukarıdan kanal adı + link girip "Kanal Listesine Kaydet" butonuna basabilirsiniz.</div>';
+    }
+
+    async function saveAdminTv(active) {
+      const title = document.getElementById('admin-tv-title')?.value?.trim() || 'Canlı TV Yayını';
+      const url = document.getElementById('admin-tv-url')?.value?.trim() || '';
+      if (active && !url) return showToast('Yayın başlatmak için bir link veya embed kodu girin!', 'error');
+      try {
+        const res = await adminFetch('/api/admin/tv', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ active, title, url, channels: adminTvState.channels || [] })
+        });
+        const d = await res.json();
+        if (d.success) {
+          showToast(active ? '🔴 Canlı TV yayını tüm sitede başlatıldı!' : '⏹️ Canlı TV yayını durduruldu.');
+          loadAdminTv();
+        } else {
+          showToast(d.reason || 'İşlem başarısız.', 'error');
+        }
+      } catch (e) { showToast('Sunucuya bağlanılamadı.', 'error'); }
+    }
+
+    async function addAdminTvChannel() {
+      const name = document.getElementById('admin-tv-title')?.value?.trim();
+      let url = document.getElementById('admin-tv-url')?.value?.trim();
+      const iframeSrc = url.match(/src\s*=\s*["']([^"']+)["']/i);
+      if (iframeSrc && iframeSrc[1]) url = iframeSrc[1].trim();
+      if (!name || !/^https?:\/\//i.test(url)) return showToast('Geçerli bir kanal adı ve http/https linki girin!', 'error');
+      const channels = [...(adminTvState.channels || []), { name, url }];
+      const res = await adminFetch('/api/admin/tv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: adminTvState.active, title: adminTvState.title, url: adminTvState.url, channels })
+      });
+      const d = await res.json();
+      if (d.success) { showToast('✅ Kanal kaydedildi!'); loadAdminTv(); }
+    }
+
+    async function goLiveTvChannel(idx) {
+      const ch = (adminTvState.channels || [])[idx];
+      if (!ch) return;
+      document.getElementById('admin-tv-title').value = ch.name;
+      document.getElementById('admin-tv-url').value = ch.url;
+      await saveAdminTv(true);
+    }
+
+    async function deleteAdminTvChannel(idx) {
+      const channels = (adminTvState.channels || []).filter((_, i) => i !== idx);
+      const res = await adminFetch('/api/admin/tv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: adminTvState.active, title: adminTvState.title, url: adminTvState.url, channels })
+      });
+      const d = await res.json();
+      if (d.success) { showToast('Kanal silindi.'); loadAdminTv(); }
+    }
+
+    // ==========================================
+    // LOBİ GENEL SOHBET MODERASYONU
+    // ==========================================
+    async function loadLobbyChatMod() {
+      try {
+        const [stRes, chatRes] = await Promise.all([
+          adminFetch('/api/admin/stats'),
+          adminFetch('/api/lobby-chat')
+        ]);
+        const stD = await stRes.json();
+        const chD = await chatRes.json();
+        const s = (stD.settings || {});
+        if (document.getElementById('mod-lobby-enabled')) document.getElementById('mod-lobby-enabled').checked = s.lobby_chat_enabled !== 'false';
+        if (document.getElementById('mod-lobby-admin-only')) document.getElementById('mod-lobby-admin-only').checked = s.lobby_chat_admin_only === 'true';
+        if (document.getElementById('mod-lobby-block-links')) document.getElementById('mod-lobby-block-links').checked = s.lobby_chat_block_links !== 'false';
+        if (document.getElementById('mod-lobby-cooldown')) document.getElementById('mod-lobby-cooldown').value = s.lobby_chat_cooldown_sec || '15';
+        if (document.getElementById('mod-lobby-words')) document.getElementById('mod-lobby-words').value = s.lobby_chat_blocked_words || '';
+
+        const box = document.getElementById('admin-lobby-chat-live');
+        if (box && chD.success) {
+          const esc = t => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          box.innerHTML = (chD.messages || []).slice(-25).reverse().map(m => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:rgba(15,23,42,0.7); padding:7px 10px; border-radius:8px; font-size:12px;">
+              <div style="min-width:0; flex:1;"><strong style="color:${m.role === 'admin' ? '#fbbf24' : '#38bdf8'};">${m.role === 'admin' ? '🛡️ ' : ''}${esc(m.username)}:</strong> <span style="color:#e2e8f0;">${esc(m.message)}</span></div>
+              <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px; font-size:11px;" onclick="deleteLobbyMsg(${m.id})">Sil</button>
+            </div>
+          `).join('') || '<div style="font-size:12px; color:#64748b;">Lobi sohbetinde henüz mesaj yok.</div>';
+        }
+      } catch (e) {}
+    }
+
+    async function saveLobbyChatSettings() {
+      try {
+        const res = await adminFetch('/api/admin/lobby-chat/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            enabled: document.getElementById('mod-lobby-enabled')?.checked,
+            adminOnly: document.getElementById('mod-lobby-admin-only')?.checked,
+            blockLinks: document.getElementById('mod-lobby-block-links')?.checked,
+            cooldownSec: parseInt(document.getElementById('mod-lobby-cooldown')?.value || '15', 10),
+            blockedWords: document.getElementById('mod-lobby-words')?.value || ''
+          })
+        });
+        const d = await res.json();
+        if (d.success) showToast('✅ Lobi sohbet moderasyon ayarları kaydedildi!');
+      } catch (e) { showToast('Kaydedilemedi.', 'error'); }
+    }
+
+    async function deleteLobbyMsg(id) {
+      await adminFetch('/api/admin/lobby-chat/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      loadLobbyChatMod();
+    }
+
+    async function clearLobbyChatAdmin() {
+      if (!confirm('Lobi genel sohbetindeki tüm mesajlar silinsin mi?')) return;
+      await adminFetch('/api/admin/lobby-chat/clear', { method: 'POST' });
+      showToast('🧹 Lobi sohbeti temizlendi.');
+      loadLobbyChatMod();
     }
 
     // Başlangıç
