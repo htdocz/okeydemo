@@ -280,6 +280,7 @@ class AppController {
       }
     }
     if (this.lobbyChatSettings) this.applyLobbyChatSettings(this.lobbyChatSettings);
+    if (typeof this.refreshLobbyChat === 'function') this.refreshLobbyChat();
     const avatarPath = this.getAvatarUrl(user.avatar);
 
     // Zorunlu Auth Gateway ekranını gizle, Lobi ekranını aç
@@ -1703,6 +1704,39 @@ class AppController {
     if (msg.type === 'friend_added') {
       this.showToast(`${msg.friend.username} seni arkadaş olarak ekledi!`);
       this.loadFriendsList();
+      return;
+    }
+
+    // Lobi Genel Sohbet & Global Canlı TV olayları (Masada olunmasa da LOBİDE canlı işlenmeli!)
+    if (msg.type === 'lobby_chat_message' && msg.item) {
+      this.appendLobbyChatMessage(msg.item);
+      return;
+    }
+    if (msg.type === 'lobby_chat_deleted' && msg.id) {
+      document.querySelector(`[data-lobby-msg-id="${msg.id}"]`)?.remove();
+      return;
+    }
+    if (msg.type === 'lobby_chat_cleared') {
+      const box = document.getElementById('lobby-chat-messages');
+      if (box) box.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbet yönetici tarafından temizlendi.</div>';
+      return;
+    }
+    if (msg.type === 'lobby_chat_settings' && msg.settings) {
+      this.applyLobbyChatSettings(msg.settings);
+      return;
+    }
+    if (msg.type === 'lobby_chat_error') {
+      this.showToast(msg.reason || 'Mesaj gönderilemedi.', true);
+      return;
+    }
+    if (msg.type === 'tv_broadcast_update' && msg.tv) {
+      this.applyTvBroadcast(msg.tv);
+      return;
+    }
+    if (msg.type === 'yt_sync' || msg.type === 'yt_heartbeat_sync') {
+      const mediaState = msg.mediaState || msg.media;
+      if (mediaState) this.syncWithServerMedia(mediaState);
+      if (msg.message) this.showToast(msg.message);
       return;
     }
 
@@ -7551,7 +7585,7 @@ class AppController {
     this.activeTvState = null;
     this.tvHlsInstance = null;
 
-    const loadInitial = async () => {
+    this.refreshLobbyChat = async () => {
       try {
         const [cRes, tvRes] = await Promise.all([fetch('/api/lobby-chat'), fetch('/api/tv/status')]);
         const cD = await cRes.json();
@@ -7570,7 +7604,7 @@ class AppController {
         if (tvD.success && tvD.tv) this.applyTvBroadcast(tvD.tv);
       } catch (e) {}
     };
-    loadInitial();
+    this.refreshLobbyChat();
 
     document.getElementById('form-lobby-chat')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -7609,6 +7643,18 @@ class AppController {
       }
     });
 
+    document.getElementById('btn-lobby-chat-clear-all')?.addEventListener('click', async () => {
+      if (this.currentUser?.role !== 'admin' || !this.authToken) return;
+      if (!confirm('Lobi sohbetindeki TÜM mesajlar silinsin mi?')) return;
+      try {
+        const res = await fetch('/api/admin/lobby-chat/clear', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${this.authToken}` }
+        });
+        if (res.ok) this.showToast('🧹 Lobi sohbeti temizlendi.');
+      } catch (e) {}
+    });
+
     // Canlı TV Penceresi Kontrolleri
     document.getElementById('btn-tv-close')?.addEventListener('click', () => {
       this.destroyTvPlayer();
@@ -7630,7 +7676,9 @@ class AppController {
     this.lobbyChatSettings = st;
     const badge = document.getElementById('lobby-chat-status-badge');
     const inp = document.getElementById('lobby-chat-input');
+    const clearBtn = document.getElementById('btn-lobby-chat-clear-all');
     const isAdmin = this.currentUser?.role === 'admin';
+    if (clearBtn) clearBtn.style.display = isAdmin ? 'inline-block' : 'none';
     if (badge) {
       if (!st.enabled) {
         badge.textContent = '🔒 Kapalı';
@@ -8022,6 +8070,8 @@ class AppController {
       audioEl.srcObject = stream;
       audioEl.muted = false;
       audioEl.volume = 1.0;
+      peerEntry.connState = 'connected';
+      this.renderVoicePeersList();
       const playPromise = audioEl.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
@@ -8032,10 +8082,15 @@ class AppController {
     };
 
     const updateConnState = () => {
-      const st = pc.iceConnectionState || pc.connectionState;
-      if (st === 'connected' || st === 'completed') peerEntry.connState = 'connected';
-      else if (st === 'failed' || st === 'disconnected' || st === 'closed') peerEntry.connState = 'failed';
-      else peerEntry.connState = 'connecting';
+      const ice = pc.iceConnectionState;
+      const conn = pc.connectionState;
+      if (ice === 'connected' || ice === 'completed' || conn === 'connected') {
+        peerEntry.connState = 'connected';
+      } else if (ice === 'failed' || conn === 'failed' || ice === 'closed' || conn === 'closed') {
+        peerEntry.connState = 'failed';
+      } else {
+        peerEntry.connState = 'connecting';
+      }
       this.renderVoicePeersList();
     };
     pc.oniceconnectionstatechange = updateConnState;
@@ -8043,11 +8098,16 @@ class AppController {
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate && this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
+        const candObj = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
+          candidate: ev.candidate.candidate,
+          sdpMid: ev.candidate.sdpMid,
+          sdpMLineIndex: ev.candidate.sdpMLineIndex
+        };
         this.ws.send(JSON.stringify({
           action: 'voice_signal',
           roomId: this.currentRoom.id,
           targetUserId: remoteUserId,
-          signal: { candidate: ev.candidate }
+          signal: { candidate: candObj }
         }));
       }
     };
@@ -8058,16 +8118,16 @@ class AppController {
       pc.createOffer({ offerToReceiveAudio: true })
         .then(offer => pc.setLocalDescription(offer))
         .then(() => {
-          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id && pc.localDescription) {
             this.ws.send(JSON.stringify({
               action: 'voice_signal',
               roomId: this.currentRoom.id,
               targetUserId: remoteUserId,
-              signal: { sdp: pc.localDescription }
+              signal: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }
             }));
           }
         })
-        .catch(() => {});
+        .catch(err => console.warn('Voice offer error:', err));
     }
     return peerEntry;
   }
@@ -8120,7 +8180,7 @@ class AppController {
               action: 'voice_signal',
               roomId: this.currentRoom?.id,
               targetUserId: msg.fromUserId,
-              signal: { sdp: pc.localDescription }
+              signal: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }
             }));
           }
         } else if (msg.signal.candidate) {
@@ -8130,7 +8190,9 @@ class AppController {
             entry.pendingCandidates.push(msg.signal.candidate);
           }
         }
-      } catch (e) {}
+      } catch (e) {
+        console.warn('Voice signal handling error:', e);
+      }
     }
   }
 

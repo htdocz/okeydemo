@@ -183,7 +183,10 @@
         <div class="lobby-general-chat" id="lobby-general-chat" style="display:flex; flex-direction:column; min-height:200px; max-height:340px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid rgba(255,213,79,0.18);">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px; padding:0 2px;">
             <span style="font-size:12px; font-weight:900; color:#ffd54f;">💬 Lobi Genel Sohbet</span>
-            <span id="lobby-chat-status-badge" style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(16,185,129,0.16); color:#34d399;">15s Yavaş Mod</span>
+            <div style="display:flex; align-items:center; gap:5px;">
+              <button type="button" id="btn-lobby-chat-clear-all" style="display:none; background:rgba(239,68,68,0.2); border:1px solid rgba(239,68,68,0.45); color:#f87171; border-radius:6px; padding:2px 6px; font-size:10px; font-weight:800; cursor:pointer;" title="Tüm Lobi Mesajlarını Sil">🧹 Temizle</button>
+              <span id="lobby-chat-status-badge" style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(16,185,129,0.16); color:#34d399;">15s Yavaş Mod</span>
+            </div>
           </div>
           <div id="lobby-chat-messages" style="flex:1; min-height:95px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:8px; background:rgba(4,10,16,0.55); border:1px solid rgba(255,255,255,0.07); border-radius:10px; font-size:12px;">
             <div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>
@@ -1474,6 +1477,6 @@
   </footer>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.6.3"></script>
+  <script type="module" src="./src/ui/app.js?v=2.6.4"></script>
 </body>
 </html>
