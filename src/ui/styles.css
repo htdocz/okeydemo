@@ -5249,19 +5249,19 @@ body.light-theme .site-legal-footer a {
   }
 }
 
-/* Daha Büyük ve Rahat Istaka (Masaüstü) */
+/* Daha Büyük ve Rahat Istaka (Masaüstü — 1280px laptoplarda kenarları asla kesmez) */
 @media (min-width: 1025px) {
   .rack-slot {
-    width: 64px !important;
-    height: 82px !important;
-    flex: 0 0 64px !important;
+    width: clamp(46px, 4.3vw, 60px) !important;
+    height: clamp(64px, 7.8vh, 78px) !important;
+    flex: 0 0 clamp(46px, 4.3vw, 60px) !important;
   }
   .rack-slot .tile {
-    width: 60px !important;
-    height: 78px !important;
+    width: 94% !important;
+    height: 94% !important;
   }
   .rack-slot .tile .tile-number {
-    font-size: 27px !important;
+    font-size: clamp(20px, 1.9vw, 26px) !important;
   }
 }
 
