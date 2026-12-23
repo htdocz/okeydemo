@@ -81,11 +81,23 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   username VARCHAR(64) NOT NULL,
   subject VARCHAR(160) NOT NULL,
   category VARCHAR(40) DEFAULT 'Genel',
+  priority VARCHAR(20) DEFAULT 'normal',
   message TEXT NOT NULL,
   status VARCHAR(20) DEFAULT 'open',
   admin_reply TEXT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  ticket_id INT NOT NULL,
+  sender_id INT NULL,
+  sender_name VARCHAR(64) NOT NULL,
+  sender_role VARCHAR(16) DEFAULT 'user',
+  message TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_support_msg_ticket (ticket_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS announcements (

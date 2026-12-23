@@ -964,7 +964,7 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // Oyun İçi Destek Sistemi (Kullanıcı Talepleri)
+  // Oyun İçi Destek Sistemi (Kullanıcı Talepleri + Canlı Sohbet Mesajları)
   if (pathname === '/api/support/tickets' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
@@ -977,12 +977,71 @@ const server = http.createServer(async (req, res) => {
     const body = await parseJsonBody(req);
     const subject = authManager.sanitizeInput(body.subject || '');
     const category = authManager.sanitizeInput(body.category || 'Genel');
+    const priority = ['low', 'normal', 'high', 'urgent'].includes(body.priority) ? body.priority : 'normal';
     const message = authManager.sanitizeInput(body.message || '');
     if (subject.length < 3 || message.length < 5) {
       return sendJson(res, 400, { success: false, reason: 'Konu en az 3, mesaj en az 5 karakter olmalıdır.' });
     }
-    const ticket = dbManager.createSupportTicket({ userId: user.id, username: user.username, subject, category, message });
-    return sendJson(res, 200, { success: true, message: '🎫 Destek talebiniz oluşturuldu! Yöneticiler en kısa sürede yanıtlayacaktır.', ticket });
+    const ticket = dbManager.createSupportTicket({ userId: user.id, username: user.display_name || user.username, subject, category, priority, message });
+    const messages = dbManager.getTicketMessages(ticket.id);
+    return sendJson(res, 200, { success: true, message: '🎫 Destek talebiniz oluşturuldu! Sohbet üzerinden takip edebilirsiniz.', ticket, messages });
+  }
+
+  const ticketMsgMatch = pathname.match(/^\/api\/support\/tickets\/(\d+)\/messages$/);
+  if (ticketMsgMatch && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const ticketId = parseInt(ticketMsgMatch[1], 10);
+    const ticket = dbManager.getSupportTicketById(ticketId);
+    if (!ticket) return sendJson(res, 404, { success: false, reason: 'Destek talebi bulunamadı.' });
+    if (ticket.user_id !== user.id && user.role !== 'admin') {
+      return sendJson(res, 403, { success: false, reason: 'Bu talebi görüntüleme yetkiniz yok.' });
+    }
+    return sendJson(res, 200, { success: true, ticket, messages: dbManager.getTicketMessages(ticketId) });
+  }
+
+  if (ticketMsgMatch && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const ticketId = parseInt(ticketMsgMatch[1], 10);
+    const ticket = dbManager.getSupportTicketById(ticketId);
+    if (!ticket) return sendJson(res, 404, { success: false, reason: 'Destek talebi bulunamadı.' });
+    const isAdmin = user.role === 'admin';
+    if (ticket.user_id !== user.id && !isAdmin) {
+      return sendJson(res, 403, { success: false, reason: 'Bu talebe mesaj gönderme yetkiniz yok.' });
+    }
+    if (ticket.status === 'closed' && !isAdmin) {
+      return sendJson(res, 400, { success: false, reason: 'Bu destek talebi kapatılmıştır. Yeni talep açabilirsiniz.' });
+    }
+    const body = await parseJsonBody(req);
+    const message = authManager.sanitizeInput(body.message || '');
+    if (message.length < 1 || message.length > 1500) {
+      return sendJson(res, 400, { success: false, reason: 'Mesaj boş olamaz (en fazla 1500 karakter).' });
+    }
+    const senderRole = (isAdmin && body.asAdmin !== false && ticket.user_id !== user.id) || (isAdmin && body.asAdmin === true) ? 'admin' : 'user';
+    const senderName = senderRole === 'admin' ? `${user.display_name || user.username} (Destek)` : (user.display_name || user.username);
+    const added = dbManager.addTicketMessage({ ticketId, senderId: user.id, senderName, senderRole, message });
+    return sendJson(res, 200, { success: true, ticket: added.ticket, newMessage: added.message, messages: dbManager.getTicketMessages(ticketId) });
+  }
+
+  const ticketStatusMatch = pathname.match(/^\/api\/support\/tickets\/(\d+)\/status$/);
+  if (ticketStatusMatch && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const ticketId = parseInt(ticketStatusMatch[1], 10);
+    const ticket = dbManager.getSupportTicketById(ticketId);
+    if (!ticket) return sendJson(res, 404, { success: false, reason: 'Destek talebi bulunamadı.' });
+    const isAdmin = user.role === 'admin';
+    if (ticket.user_id !== user.id && !isAdmin) {
+      return sendJson(res, 403, { success: false, reason: 'Yetkiniz yok.' });
+    }
+    const body = await parseJsonBody(req);
+    const requested = body.status || 'closed';
+    if (!isAdmin && requested !== 'closed') {
+      return sendJson(res, 403, { success: false, reason: 'Sadece talebi kapatabilirsiniz.' });
+    }
+    const updated = dbManager.updateTicketStatus(ticketId, requested);
+    return sendJson(res, 200, { success: true, ticket: updated });
   }
 
   // Site İçi Duyurular (Herkese Açık)

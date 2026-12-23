@@ -2494,27 +2494,32 @@ class AppController {
     this.updateDynamicPlayerNames();
 
     // Ses & Görsel Geri Bildirimler
-    if (eventName === 'tile_drawn') {
-      sound.playTileDraw();
-    } else if (eventName === 'tile_discarded') {
-      sound.playTileDiscard();
-    } else if (eventName === 'meld_opened') {
-      sound.playMeld();
-      if (meta.meldType === 'series' && meta.points) {
-        this.showMeld3DBanner(`SERİ ${meta.points}`);
-      } else if (meta.meldType === 'double' && meta.count) {
-        this.showMeld3DBanner(meta.laidOffOnPairOpener ? `+${meta.count} ÇİFT İŞLENDİ` : `ÇİFT ${meta.count}`);
+    try {
+      if (eventName === 'tile_drawn') {
+        sound.playClick();
+      } else if (eventName === 'tile_discarded') {
+        sound.playDiscard();
+      } else if (eventName === 'meld_opened') {
+        sound.playMeld();
+        if (meta.meldType === 'series' && meta.points) {
+          this.showMeld3DBanner(`SERİ ${meta.points}`);
+        } else if (meta.meldType === 'double' && meta.count) {
+          this.showMeld3DBanner(meta.laidOffOnPairOpener ? `+${meta.count} ÇİFT İŞLENDİ` : `ÇİFT ${meta.count}`);
+        }
+      } else if (eventName === 'tile_laid_off' || eventName === 'okey_stolen') {
+        sound.playClick();
+      } else if (eventName === 'penalty') {
+        sound.playPenalty();
+        if (meta.penaltyReason) {
+          this.showToast(`${meta.actorName || 'Oyuncu'}: ${meta.penaltyReason} (+${meta.penaltyPoints || 101} Ceza)`, true);
+        }
       }
-    } else if (eventName === 'tile_laid_off' || eventName === 'okey_stolen') {
-      sound.playClick();
-    } else if (eventName === 'penalty') {
-      sound.playPenalty();
-      if (meta.penaltyReason) {
-        this.showToast(`${meta.actorName || 'Oyuncu'}: ${meta.penaltyReason} (+${meta.penaltyPoints || 101} Ceza)`, true);
-      }
-    }
+    } catch (soundErr) {}
 
-    // Sıra değiştiyse zamanlayıcıyı ve Oto Çek / Oto Oyna tetikleyicisini güncelle
+    // Önce arayüzü çiz ki tüm DOM elemanları güncel sıraya göre hazır olsun
+    this.renderAll(isFreshDeal);
+
+    // Sıra değiştiyse geri sayımı ve Oto Çek / Oto Oyna tetikleyicisini güncelle
     if (visualActivePlayer !== 0 && this.graceTimerInterval) {
       clearInterval(this.graceTimerInterval);
       this.graceTimerInterval = null;
@@ -2524,16 +2529,13 @@ class AppController {
       const prevPlayerPart = this.lastServerTurnKey ? this.lastServerTurnKey.split('_')[1] : null;
       this.lastServerTurnKey = turnKey;
       if (prevPlayerPart !== String(state.activePlayer)) {
-        this.startTurnTimer();
-      }
-      if (visualActivePlayer === 0 && !this.isSpectator) {
+        this.startTurnCountdown();
+      } else if (visualActivePlayer === 0 && !this.isSpectator) {
         this.maybeTriggerAutoTurn();
       }
     } else if (visualActivePlayer === 0 && !state.isRoundOver && !this.isSpectator && (this.autoPlay || (this.autoDraw && !state.hasDrawn))) {
       this.maybeTriggerAutoTurn();
     }
-
-    this.renderAll(isFreshDeal);
   }
 
   updateTableSeats(seats) {
@@ -6819,62 +6821,263 @@ class AppController {
     document.getElementById('btn-menu-leaderboard')?.addEventListener('click', openLeaderboard);
     document.getElementById('btn-close-leaderboard')?.addEventListener('click', () => document.getElementById('modal-leaderboard')?.classList.remove('open'));
 
-    // 5. Oyun İçi Destek (Support Tickets)
-    const loadMyTickets = async () => {
-      if (!this.authToken) return;
+    // 5. Tam Sayfa Canlı Sohbet Destek Merkezi (Support Tickets & Live Chat)
+    let supportTicketsCache = [];
+    let activeSupportTicketId = null;
+    let supportFilter = 'all';
+    let supportPollInterval = null;
+
+    const statusBadgeInfo = (st) => {
+      if (st === 'answered') return { text: 'Yanıtlandı ✓', bg: 'rgba(16,185,129,0.16)', color: '#34d399' };
+      if (st === 'closed') return { text: 'Kapalı 🔒', bg: 'rgba(148,163,184,0.16)', color: '#94a3b8' };
+      return { text: 'Açık ●', bg: 'rgba(255,213,79,0.16)', color: '#ffd54f' };
+    };
+
+    const escapeHtmlSupport = (str) => String(str || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const showSupportNewPane = () => {
+      activeSupportTicketId = null;
+      const paneNew = document.getElementById('support-pane-new');
+      const paneChat = document.getElementById('support-pane-chat');
+      if (paneNew) paneNew.style.display = 'block';
+      if (paneChat) paneChat.style.display = 'none';
+      renderSupportTicketsList();
+    };
+
+    const renderSupportChatMessages = (ticket, messages) => {
+      const paneNew = document.getElementById('support-pane-new');
+      const paneChat = document.getElementById('support-pane-chat');
+      if (paneNew) paneNew.style.display = 'none';
+      if (paneChat) paneChat.style.display = 'flex';
+
+      const idEl = document.getElementById('support-chat-id');
+      const subjEl = document.getElementById('support-chat-subject');
+      const metaEl = document.getElementById('support-chat-meta');
+      const statusEl = document.getElementById('support-chat-status');
+      const closeBtn = document.getElementById('btn-support-close-ticket');
+      const replyForm = document.getElementById('form-support-chat-reply');
+      const closedBar = document.getElementById('support-chat-closed-bar');
+      const msgBox = document.getElementById('support-chat-messages');
+
+      if (idEl) idEl.textContent = `#${ticket.id}`;
+      if (subjEl) subjEl.textContent = ticket.subject;
+      if (metaEl) metaEl.textContent = `${ticket.category || 'Genel'} • ${ticket.created_at || ''}`;
+      const st = statusBadgeInfo(ticket.status);
+      if (statusEl) {
+        statusEl.textContent = st.text;
+        statusEl.style.background = st.bg;
+        statusEl.style.color = st.color;
+      }
+
+      const isClosed = ticket.status === 'closed';
+      if (closeBtn) closeBtn.style.display = isClosed ? 'none' : 'inline-flex';
+      if (replyForm) replyForm.style.display = isClosed ? 'none' : 'flex';
+      if (closedBar) closedBar.style.display = isClosed ? 'block' : 'none';
+
+      if (msgBox) {
+        const wasAtBottom = (msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight) < 80;
+        msgBox.innerHTML = (messages || []).map(m => {
+          const isAdmin = m.sender_role === 'admin';
+          return `
+            <div style="display:flex; flex-direction:column; align-items:${isAdmin ? 'flex-start' : 'flex-end'};">
+              <div style="max-width:78%; padding:10px 14px; border-radius:${isAdmin ? '4px 14px 14px 14px' : '14px 4px 14px 14px'}; background:${isAdmin ? 'linear-gradient(135deg,#132a24,#0f221d)' : 'linear-gradient(135deg,#2a2312,#1f1a0d)'}; border:1px solid ${isAdmin ? 'rgba(16,185,129,0.38)' : 'rgba(255,213,79,0.35)'}; color:#f8fafc; box-shadow:0 4px 12px rgba(0,0,0,0.22);">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px;">
+                  <span style="font-size:11px; font-weight:800; color:${isAdmin ? '#34d399' : '#ffd54f'};">${isAdmin ? '🛡️ ' : '👤 '}${escapeHtmlSupport(m.sender_name)}</span>
+                  <span style="font-size:10px; color:#94a3b8;">${escapeHtmlSupport(m.created_at || '')}</span>
+                </div>
+                <div style="font-size:13px; line-height:1.45; white-space:pre-wrap; word-break:break-word;">${escapeHtmlSupport(m.message)}</div>
+              </div>
+            </div>
+          `;
+        }).join('') || '<div style="text-align:center; color:#64748b; padding:24px;">Henüz mesaj yok.</div>';
+        if (wasAtBottom) msgBox.scrollTop = msgBox.scrollHeight;
+      }
+    };
+
+    const openSupportTicketChat = async (ticketId) => {
+      if (!this.authToken || !ticketId) return;
+      activeSupportTicketId = ticketId;
+      renderSupportTicketsList();
+      try {
+        const res = await fetch(`/api/support/tickets/${ticketId}/messages`, {
+          headers: { 'Authorization': `Bearer ${this.authToken}` }
+        });
+        const d = await res.json();
+        if (d.success && d.ticket) {
+          renderSupportChatMessages(d.ticket, d.messages || []);
+          const msgBox = document.getElementById('support-chat-messages');
+          if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+        }
+      } catch (e) {}
+    };
+
+    const renderSupportTicketsList = () => {
       const list = document.getElementById('support-tickets-list');
       if (!list) return;
+      const filtered = supportTicketsCache.filter(t => supportFilter === 'all' || t.status === supportFilter);
+      if (filtered.length === 0) {
+        list.innerHTML = '<div style="font-size:12px; color:#64748b; text-align:center; padding:20px;">Bu filtrede destek talebiniz bulunmuyor.</div>';
+        return;
+      }
+      list.innerHTML = filtered.map(t => {
+        const st = statusBadgeInfo(t.status);
+        const isActive = Number(t.id) === Number(activeSupportTicketId);
+        const preview = (t.last_message || t.message || '').slice(0, 68);
+        return `
+          <div class="support-ticket-row" data-ticket-id="${t.id}" style="padding:11px 12px; border-radius:10px; cursor:pointer; background:${isActive ? 'rgba(255,213,79,0.12)' : 'rgba(255,255,255,0.03)'}; border:1px solid ${isActive ? 'rgba(255,213,79,0.5)' : 'rgba(255,255,255,0.07)'}; transition:all .15s;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <span style="font-size:12px; font-weight:800; color:#f8fafc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">#${t.id} ${escapeHtmlSupport(t.subject)}</span>
+              <span style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:${st.bg}; color:${st.color}; flex-shrink:0;">${st.text}</span>
+            </div>
+            <div style="font-size:11px; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtmlSupport(preview)}</div>
+            <div style="display:flex; justify-content:space-between; margin-top:6px; font-size:10px; color:#64748b;">
+              <span>${escapeHtmlSupport(t.category || 'Genel')}</span>
+              <span>💬 ${t.msg_count || 1} mesaj</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('.support-ticket-row').forEach(el => {
+        el.addEventListener('click', () => {
+          const tid = parseInt(el.dataset.ticketId, 10);
+          openSupportTicketChat(tid);
+        });
+      });
+    };
+
+    const loadMyTickets = async (autoOpenFirst = false) => {
+      if (!this.authToken) return;
       try {
         const res = await fetch('/api/support/tickets', { headers: { 'Authorization': `Bearer ${this.authToken}` } });
         const d = await res.json();
         if (d.success) {
-          list.innerHTML = (d.tickets || []).map(t => `
-            <div class="ticket-card">
-              <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800;">
-                <span>#${t.id} • ${t.subject} (${t.category})</span>
-                <span style="color:${t.status === 'answered' ? '#10b981' : '#ffd54f'};">${t.status === 'answered' ? 'Yanıtlandı ✓' : 'Açık'}</span>
-              </div>
-              <div style="font-size:11px; color:#cbd5e1;">${t.message}</div>
-              ${t.admin_reply ? `<div class="ticket-reply-box"><b>Yönetici Yanıtı:</b> ${t.admin_reply}</div>` : ''}
-            </div>
-          `).join('') || '<div style="font-size:12px; color:#94a3b8; text-align:center; padding:10px;">Henüz destek talebiniz yok.</div>';
+          supportTicketsCache = d.tickets || [];
+          renderSupportTicketsList();
+          if (autoOpenFirst && supportTicketsCache.length > 0 && !activeSupportTicketId) {
+            openSupportTicketChat(supportTicketsCache[0].id);
+          } else if (activeSupportTicketId) {
+            const resM = await fetch(`/api/support/tickets/${activeSupportTicketId}/messages`, {
+              headers: { 'Authorization': `Bearer ${this.authToken}` }
+            });
+            const dm = await resM.json();
+            if (dm.success && dm.ticket) renderSupportChatMessages(dm.ticket, dm.messages || []);
+          }
         }
       } catch (e) {}
     };
+
     const openSupport = () => {
       if (!this.authToken) return this.showToast('Destek talebi için giriş yapmalısınız.', true);
       document.getElementById('modal-table-menu')?.classList.remove('open');
       document.getElementById('modal-support')?.classList.add('open');
-      loadMyTickets();
+      loadMyTickets(true);
+      clearInterval(supportPollInterval);
+      supportPollInterval = setInterval(() => {
+        if (document.getElementById('modal-support')?.classList.contains('open')) {
+          loadMyTickets(false);
+        } else {
+          clearInterval(supportPollInterval);
+        }
+      }, 5000);
     };
+
+    const closeSupport = () => {
+      clearInterval(supportPollInterval);
+      supportPollInterval = null;
+      document.getElementById('modal-support')?.classList.remove('open');
+    };
+
     document.getElementById('btn-open-support')?.addEventListener('click', openSupport);
     document.getElementById('btn-menu-support')?.addEventListener('click', openSupport);
-    document.getElementById('btn-close-support')?.addEventListener('click', () => document.getElementById('modal-support')?.classList.remove('open'));
+    document.getElementById('btn-close-support')?.addEventListener('click', closeSupport);
+    document.getElementById('btn-support-new-view')?.addEventListener('click', showSupportNewPane);
+
+    document.querySelectorAll('.support-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        supportFilter = btn.dataset.filter || 'all';
+        document.querySelectorAll('.support-filter-btn').forEach(b => {
+          const act = b === btn;
+          b.style.background = act ? 'rgba(255,213,79,0.16)' : 'transparent';
+          b.style.borderColor = act ? 'rgba(255,213,79,0.35)' : 'rgba(255,255,255,0.1)';
+          b.style.color = act ? '#ffd54f' : '#cbd5e1';
+        });
+        renderSupportTicketsList();
+      });
+    });
 
     document.getElementById('form-support-ticket')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const subject = document.getElementById('support-subject')?.value?.trim();
       const category = document.getElementById('support-category')?.value || 'Genel';
+      const priority = document.getElementById('support-priority')?.value || 'normal';
       const message = document.getElementById('support-message')?.value?.trim();
       if (!subject || !message) return;
       try {
         const res = await fetch('/api/support/tickets', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
-          body: JSON.stringify({ subject, category, message })
+          body: JSON.stringify({ subject, category, priority, message })
         });
         const d = await res.json();
         if (res.ok && d.success) {
           this.showToast(d.message);
           document.getElementById('support-subject').value = '';
           document.getElementById('support-message').value = '';
-          loadMyTickets();
+          await loadMyTickets(false);
+          if (d.ticket && d.ticket.id) {
+            openSupportTicketChat(d.ticket.id);
+          }
         } else {
           this.showToast(d.reason || 'Talep gönderilemedi.', true);
         }
       } catch (err) {
         this.showToast('Destek servisine bağlanılamadı.', true);
       }
+    });
+
+    document.getElementById('form-support-chat-reply')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeSupportTicketId || !this.authToken) return;
+      const inp = document.getElementById('support-chat-input');
+      const message = inp?.value?.trim();
+      if (!message) return;
+      try {
+        const res = await fetch(`/api/support/tickets/${activeSupportTicketId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ message, asAdmin: false })
+        });
+        const d = await res.json();
+        if (res.ok && d.success) {
+          if (inp) inp.value = '';
+          renderSupportChatMessages(d.ticket, d.messages || []);
+          const msgBox = document.getElementById('support-chat-messages');
+          if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+          loadMyTickets(false);
+        } else {
+          this.showToast(d.reason || 'Mesaj gönderilemedi.', true);
+        }
+      } catch (err) {
+        this.showToast('Mesaj gönderilemedi.', true);
+      }
+    });
+
+    document.getElementById('btn-support-close-ticket')?.addEventListener('click', async () => {
+      if (!activeSupportTicketId || !this.authToken) return;
+      try {
+        const res = await fetch(`/api/support/tickets/${activeSupportTicketId}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ status: 'closed' })
+        });
+        const d = await res.json();
+        if (res.ok && d.success) {
+          this.showToast('Destek talebi kapatıldı.');
+          openSupportTicketChat(activeSupportTicketId);
+          loadMyTickets(false);
+        }
+      } catch (e) {}
     });
 
     // 6. Link Olarak Arkadaş Davet Etme (HTTP/Mobil Kopyalama + Anında Paylaşım Penceresi)

@@ -1215,28 +1215,108 @@
     </div>
   </div>
 
-  <!-- 16. Oyun İçi Destek (Ticket) Modalı -->
-  <div class="modal-overlay" id="modal-support">
-    <div class="modal-card" style="width: 580px; max-width: 96%;">
-      <div class="modal-header">
-        <h2>🎫 Oyun İçi Destek Sistemi</h2>
-        <button class="modal-close" id="btn-close-support">✕</button>
-      </div>
-      <form id="form-support-ticket" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
-        <div style="display: grid; grid-template-columns: 1fr 140px; gap: 8px;">
-          <input type="text" id="support-subject" class="form-control" placeholder="Konu (Örn: Çip yükleme / Hata bildirimi)" required>
-          <select id="support-category" class="form-control">
-            <option value="Genel">Genel</option>
-            <option value="Ödeme / Çip">Ödeme / Çip</option>
-            <option value="Teknik Hata">Teknik Hata</option>
-            <option value="Şikayet">Şikayet</option>
-          </select>
+  <!-- 16. Tam Sayfa Canlı Sohbet Destek Merkezi (Support Ticket Desk) -->
+  <div class="modal-overlay" id="modal-support" style="padding:0; background:rgba(4,9,14,0.92);">
+    <div class="support-page-shell" style="width:100vw; height:100vh; max-width:1280px; max-height:100vh; margin:0 auto; display:flex; flex-direction:column; background:#0b131d; border-left:1px solid rgba(255,213,79,0.16); border-right:1px solid rgba(255,213,79,0.16); overflow:hidden;">
+      <!-- Üst Bar -->
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 20px; background:linear-gradient(90deg,#101d2c,#0d1722); border-bottom:1px solid rgba(255,213,79,0.2); flex-shrink:0;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <span style="font-size:24px;">🎫</span>
+          <div>
+            <h2 style="margin:0; font-size:17px; color:#ffd54f; font-weight:900;">Destek Merkezi & Canlı Talep Sohbeti</h2>
+            <div style="font-size:11px; color:#94a3b8;">Yeni destek talebi açın veya açık talepleriniz üzerinden ekibimizle anlık yazışın.</div>
+          </div>
         </div>
-        <textarea id="support-message" class="form-control" rows="3" placeholder="Sorununuzu detaylıca yazın..." required></textarea>
-        <button type="submit" class="btn btn-gold">📩 Destek Talebi Gönder</button>
-      </form>
-      <h4 style="font-size: 12px; color: #94a3b8; margin-bottom: 8px;">Önceki Taleplerim</h4>
-      <div id="support-tickets-list" class="support-tickets-list"></div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="btn btn-gold" id="btn-support-new-view" style="padding:8px 14px; font-size:12px;">＋ Yeni Talep Aç</button>
+          <button type="button" class="btn btn-secondary" id="btn-close-support" style="padding:8px 14px; font-size:12px;">✕ Kapat</button>
+        </div>
+      </div>
+
+      <!-- 2 Sütunlu Gövde: Sol Talepler Listesi | Sağ Sohbet / Yeni Talep -->
+      <div class="support-desk-grid" style="flex:1; min-height:0; display:grid; grid-template-columns:320px 1fr; overflow:hidden;">
+        <!-- Sol Panel: Taleplerim -->
+        <div style="display:flex; flex-direction:column; border-right:1px solid rgba(255,255,255,0.08); background:#0e1824; min-height:0;">
+          <div style="padding:10px 12px; display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid rgba(255,255,255,0.06);">
+            <button type="button" class="support-filter-btn active" data-filter="all" style="flex:1; padding:6px 8px; border-radius:8px; border:1px solid rgba(255,213,79,0.3); background:rgba(255,213,79,0.16); color:#ffd54f; font-size:11px; font-weight:800; cursor:pointer;">Tümü</button>
+            <button type="button" class="support-filter-btn" data-filter="open" style="flex:1; padding:6px 8px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:transparent; color:#cbd5e1; font-size:11px; font-weight:700; cursor:pointer;">Açık</button>
+            <button type="button" class="support-filter-btn" data-filter="answered" style="flex:1; padding:6px 8px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:transparent; color:#cbd5e1; font-size:11px; font-weight:700; cursor:pointer;">Yanıtlı</button>
+            <button type="button" class="support-filter-btn" data-filter="closed" style="flex:1; padding:6px 8px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:transparent; color:#cbd5e1; font-size:11px; font-weight:700; cursor:pointer;">Kapalı</button>
+          </div>
+          <div id="support-tickets-list" style="flex:1; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:8px;"></div>
+        </div>
+
+        <!-- Sağ Panel: Yeni Talep Formu VEYA Canlı Sohbet Ekranı -->
+        <div style="display:flex; flex-direction:column; min-height:0; background:#09111a; position:relative;">
+          <!-- A) Yeni Talep Formu -->
+          <div id="support-pane-new" style="flex:1; overflow-y:auto; padding:24px; max-width:680px; width:100%; margin:0 auto;">
+            <h3 style="margin:0 0 6px; color:#f8fafc; font-size:16px;">📩 Yeni Destek Talebi Oluştur</h3>
+            <p style="margin:0 0 18px; color:#94a3b8; font-size:12px;">Ödeme, teknik hata, hesap veya öneri konularında detaylı bilgi yazın; ekibimiz canlı sohbetten hemen dönüş yapsın.</p>
+            <form id="form-support-ticket" style="display:flex; flex-direction:column; gap:12px;">
+              <div>
+                <label style="display:block; font-size:11px; color:#94a3b8; margin-bottom:4px; font-weight:700;">Konu Başlığı</label>
+                <input type="text" id="support-subject" class="form-control" placeholder="Örn: Çip paketim hesaba yansımadı / Masa hatası" required>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                  <label style="display:block; font-size:11px; color:#94a3b8; margin-bottom:4px; font-weight:700;">Kategori</label>
+                  <select id="support-category" class="form-control">
+                    <option value="Genel">📌 Genel Destek</option>
+                    <option value="Ödeme / Çip">💳 Ödeme & Çip / Elmas</option>
+                    <option value="Teknik Hata">🐞 Teknik Hata / Bug</option>
+                    <option value="Hesap / Güvenlik">🛡️ Hesap & Güvenlik</option>
+                    <option value="Şikayet">⚠️ Oyuncu Şikayeti</option>
+                    <option value="Öneri">💡 Öneri & Geri Bildirim</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:#94a3b8; margin-bottom:4px; font-weight:700;">Öncelik</label>
+                  <select id="support-priority" class="form-control">
+                    <option value="normal">🟢 Normal</option>
+                    <option value="high">🟠 Yüksek</option>
+                    <option value="urgent">🔴 Acil (Ödeme / Erişim)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label style="display:block; font-size:11px; color:#94a3b8; margin-bottom:4px; font-weight:700;">Mesajınız</label>
+                <textarea id="support-message" class="form-control" rows="5" placeholder="Yaşadığınız durumu mümkün olduğunca detaylı açıklayın..." required></textarea>
+              </div>
+              <button type="submit" class="btn btn-gold" style="padding:12px 18px; font-size:14px; font-weight:900;">🚀 Talebi Oluştur ve Sohbeti Başlat</button>
+            </form>
+          </div>
+
+          <!-- B) Aktif Talep Canlı Sohbet Ekranı -->
+          <div id="support-pane-chat" style="display:none; flex:1; flex-direction:column; min-height:0;">
+            <!-- Sohbet Üst Bilgisi -->
+            <div style="padding:12px 18px; background:#0e1824; border-bottom:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span id="support-chat-id" style="font-size:11px; font-weight:900; color:#ffd54f; background:rgba(255,213,79,0.14); padding:2px 8px; border-radius:6px;">#0</span>
+                  <strong id="support-chat-subject" style="font-size:14px; color:#f8fafc;">Talep Konusu</strong>
+                </div>
+                <div id="support-chat-meta" style="font-size:11px; color:#94a3b8; margin-top:3px;">Kategori • Tarih</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="support-chat-status" style="font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; background:rgba(255,213,79,0.15); color:#ffd54f;">Açık</span>
+                <button type="button" id="btn-support-close-ticket" class="btn btn-secondary" style="padding:6px 10px; font-size:11px;">✓ Talebi Kapat</button>
+              </div>
+            </div>
+
+            <!-- Mesaj Balonları -->
+            <div id="support-chat-messages" style="flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:12px;"></div>
+
+            <!-- Alt Mesaj Yazma Kutusu -->
+            <form id="form-support-chat-reply" style="padding:12px 16px; background:#0e1824; border-top:1px solid rgba(255,255,255,0.08); display:flex; gap:10px; align-items:center;">
+              <input type="text" id="support-chat-input" class="form-control" placeholder="Destek ekibine mesajınızı yazın..." autocomplete="off" style="flex:1;">
+              <button type="submit" id="btn-support-chat-send" class="btn btn-gold" style="padding:10px 18px; font-weight:800;">Gönder ➤</button>
+            </form>
+            <div id="support-chat-closed-bar" style="display:none; padding:12px; text-align:center; background:rgba(148,163,184,0.1); color:#94a3b8; font-size:12px; border-top:1px solid rgba(255,255,255,0.08);">
+              🔒 Bu destek talebi kapatılmıştır. Yeni bir sorununuz varsa yukarıdan <b>+ Yeni Talep Aç</b> butonunu kullanabilirsiniz.
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1334,6 +1414,6 @@
   </footer>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.5.1"></script>
+  <script type="module" src="./src/ui/app.js?v=2.5.2"></script>
 </body>
 </html>

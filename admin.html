@@ -1179,20 +1179,48 @@
         </div>
       </section>
 
-      <!-- PANE: DESTEK TALEPLERİ (AYRI & TAM SAYFA) -->
+      <!-- PANE: DESTEK TALEPLERİ (CANLI SOHBET TİPİ DESTEK MASASI) -->
       <section class="pane" id="pane-tickets">
-        <div class="panel-card">
+        <div class="panel-card" style="overflow:hidden;">
           <div class="panel-head">
-            <h3>🎫 Oyun İçi Destek Talepleri Merkezi</h3>
+            <h3>🎫 Canlı Destek Talepleri Merkezi</h3>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('all')">Tümü</button>
               <button type="button" class="btn btn-warning" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('open')">Açık</button>
               <button type="button" class="btn btn-success" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('answered')">Yanıtlandı</button>
+              <button type="button" class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="filterAdminTickets('closed')">Kapalı</button>
               <button type="button" class="btn btn-primary" style="padding:5px 10px; font-size:12px;" onclick="loadAdminTickets()">🔄 Yenile</button>
             </div>
           </div>
-          <div id="admin-tickets-page-list" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
-            <div style="font-size:13px; color:#94a3b8;">Destek talepleri yükleniyor...</div>
+          <div style="display:grid; grid-template-columns:340px 1fr; min-height:540px; max-height:72vh;">
+            <!-- Sol: Talep Listesi -->
+            <div id="admin-tickets-page-list" style="border-right:1px solid rgba(255,255,255,0.08); overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; background:rgba(15,23,42,0.5);">
+              <div style="font-size:13px; color:#94a3b8; padding:12px;">Destek talepleri yükleniyor...</div>
+            </div>
+            <!-- Sağ: Seçili Talep Sohbet Alanı -->
+            <div style="display:flex; flex-direction:column; min-height:0; background:rgba(2,6,23,0.55);">
+              <div id="admin-ticket-chat-empty" style="flex:1; display:flex; align-items:center; justify-content:center; color:#64748b; font-size:13px; padding:24px;">
+                💬 Sohbeti görüntülemek ve yanıtlamak için soldan bir destek talebi seçin.
+              </div>
+              <div id="admin-ticket-chat-wrap" style="display:none; flex:1; flex-direction:column; min-height:0;">
+                <div style="padding:12px 16px; border-bottom:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:rgba(15,23,42,0.8);">
+                  <div>
+                    <div id="admin-chat-title" style="font-size:14px; font-weight:800; color:#f8fafc;">#0 • Konu</div>
+                    <div id="admin-chat-meta" style="font-size:11px; color:#94a3b8;">Kullanıcı • Kategori</div>
+                  </div>
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <span id="admin-chat-status-badge" style="font-size:11px; font-weight:800; padding:3px 10px; border-radius:999px;">Açık</span>
+                    <button type="button" class="btn btn-secondary" style="padding:5px 10px; font-size:11px;" onclick="setAdminTicketStatus('closed')">🔒 Kapat</button>
+                    <button type="button" class="btn btn-warning" style="padding:5px 10px; font-size:11px;" onclick="setAdminTicketStatus('open')">🔄 Aç</button>
+                  </div>
+                </div>
+                <div id="admin-chat-messages" style="flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:10px;"></div>
+                <form onsubmit="sendAdminTicketMessage(event)" style="padding:12px 14px; border-top:1px solid rgba(255,255,255,0.08); display:flex; gap:8px; background:rgba(15,23,42,0.8);">
+                  <input type="text" id="admin-chat-input" class="form-control" placeholder="Oyuncuya canlı destek yanıtı yazın..." autocomplete="off" style="flex:1;">
+                  <button type="submit" class="btn btn-success" style="white-space:nowrap;">📤 Gönder</button>
+                </form>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2025,27 +2053,113 @@
       const box = document.getElementById('admin-tickets-page-list');
       if (!box) return;
       const filtered = adminTicketsCache.filter(t => {
-        if (adminTicketFilter === 'open') return t.status !== 'answered';
+        if (adminTicketFilter === 'open') return t.status === 'open';
         if (adminTicketFilter === 'answered') return t.status === 'answered';
+        if (adminTicketFilter === 'closed') return t.status === 'closed';
         return true;
       });
-      box.innerHTML = filtered.map(t => `
-        <div style="background:rgba(15,23,42,0.75); border:1px solid ${t.status === 'answered' ? 'rgba(16,185,129,0.35)' : 'rgba(251,191,36,0.4)'}; border-radius:12px; padding:14px 16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
-            <div style="font-size:14px; font-weight:800; color:#fff;">#${t.id} • ${t.username} — <span style="color:#38bdf8;">${t.subject}</span></div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <span style="font-size:11px; padding:2px 8px; border-radius:10px; background:rgba(255,255,255,0.06); color:#cbd5e1;">${t.category || 'Genel'}</span>
-              <span style="font-size:11px; font-weight:800; padding:2px 10px; border-radius:10px; background:${t.status === 'answered' ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.18)'}; color:${t.status === 'answered' ? '#34d399' : '#fbbf24'};">${t.status === 'answered' ? '✅ Yanıtlandı' : '🟡 Açık Bekliyor'}</span>
+      const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      box.innerHTML = filtered.map(t => {
+        const isSel = Number(t.id) === Number(window._activeAdminTicketId);
+        const stColor = t.status === 'answered' ? '#34d399' : (t.status === 'closed' ? '#94a3b8' : '#fbbf24');
+        const stText = t.status === 'answered' ? 'Yanıtlı ✓' : (t.status === 'closed' ? 'Kapalı 🔒' : 'Açık ●');
+        return `
+          <div onclick="openAdminTicketChat(${t.id})" style="cursor:pointer; background:${isSel ? 'rgba(56,189,248,0.14)' : 'rgba(15,23,42,0.75)'}; border:1px solid ${isSel ? 'rgba(56,189,248,0.55)' : 'rgba(255,255,255,0.08)'}; border-radius:10px; padding:11px 12px; transition:all .15s;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <div style="font-size:12px; font-weight:800; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">#${t.id} • ${esc(t.username)}</div>
+              <span style="font-size:10px; font-weight:800; color:${stColor}; flex-shrink:0;">${stText}</span>
+            </div>
+            <div style="font-size:12px; color:#38bdf8; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(t.subject)}</div>
+            <div style="font-size:11px; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px;">${esc((t.last_message || t.message || '').slice(0, 70))}</div>
+            <div style="display:flex; justify-content:space-between; font-size:10px; color:#64748b; margin-top:5px;">
+              <span>${esc(t.category || 'Genel')}</span>
+              <span>💬 ${t.msg_count || 1} mesaj</span>
             </div>
           </div>
-          <div style="font-size:13px; color:#e2e8f0; margin-bottom:10px; line-height:1.45; background:rgba(0,0,0,0.22); padding:10px 12px; border-radius:8px;">${t.message}</div>
-          ${t.admin_reply ? `<div style="font-size:12px; color:#6ee7b7; margin-bottom:10px; padding:8px 12px; background:rgba(16,185,129,0.1); border-left:3px solid #10b981; border-radius:6px;"><b>Yönetici Yanıtı:</b> ${t.admin_reply}</div>` : ''}
-          <div style="display:flex; gap:8px;">
-            <input type="text" class="form-control ticket-reply-input" placeholder="Oyuncuya yanıt yazın..." value="${(t.admin_reply || '').replace(/"/g, '&quot;')}">
-            <button type="button" class="btn btn-success" style="white-space:nowrap;" onclick="replyTicket(${t.id}, this)">📤 Yanıtla</button>
-          </div>
-        </div>
-      `).join('') || '<div style="font-size:13px; color:#94a3b8; padding:20px; text-align:center;">Bu filtrede destek talebi bulunmuyor.</div>';
+        `;
+      }).join('') || '<div style="font-size:13px; color:#94a3b8; padding:20px; text-align:center;">Bu filtrede destek talebi bulunmuyor.</div>';
+    }
+
+    async function openAdminTicketChat(ticketId) {
+      window._activeAdminTicketId = ticketId;
+      renderAdminTicketsList();
+      try {
+        const res = await adminFetch(`/api/support/tickets/${ticketId}/messages`);
+        const d = await res.json();
+        if (!d.success || !d.ticket) return;
+        const t = d.ticket;
+        const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        document.getElementById('admin-ticket-chat-empty').style.display = 'none';
+        document.getElementById('admin-ticket-chat-wrap').style.display = 'flex';
+        document.getElementById('admin-chat-title').textContent = `#${t.id} • ${t.subject}`;
+        document.getElementById('admin-chat-meta').textContent = `Oyuncu: ${t.username} • ${t.category || 'Genel'} • ${t.created_at || ''}`;
+        const badge = document.getElementById('admin-chat-status-badge');
+        if (badge) {
+          badge.textContent = t.status === 'answered' ? '✅ Yanıtlandı' : (t.status === 'closed' ? '🔒 Kapalı' : '🟡 Açık');
+          badge.style.background = t.status === 'answered' ? 'rgba(16,185,129,0.16)' : (t.status === 'closed' ? 'rgba(148,163,184,0.16)' : 'rgba(245,158,11,0.18)');
+          badge.style.color = t.status === 'answered' ? '#34d399' : (t.status === 'closed' ? '#94a3b8' : '#fbbf24');
+        }
+        const msgEl = document.getElementById('admin-chat-messages');
+        msgEl.innerHTML = (d.messages || []).map(m => {
+          const isAdmin = m.sender_role === 'admin';
+          return `
+            <div style="display:flex; flex-direction:column; align-items:${isAdmin ? 'flex-end' : 'flex-start'};">
+              <div style="max-width:78%; padding:10px 14px; border-radius:${isAdmin ? '14px 4px 14px 14px' : '4px 14px 14px 14px'}; background:${isAdmin ? 'rgba(16,185,129,0.16)' : 'rgba(30,41,59,0.9)'}; border:1px solid ${isAdmin ? 'rgba(16,185,129,0.4)' : 'rgba(148,163,184,0.2)'}; color:#f8fafc;">
+                <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:4px; font-size:11px;">
+                  <strong style="color:${isAdmin ? '#34d399' : '#38bdf8'};">${isAdmin ? '🛡️ ' : '👤 '}${esc(m.sender_name)}</strong>
+                  <span style="color:#94a3b8; font-size:10px;">${esc(m.created_at || '')}</span>
+                </div>
+                <div style="font-size:13px; line-height:1.45; white-space:pre-wrap; word-break:break-word;">${esc(m.message)}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        msgEl.scrollTop = msgEl.scrollHeight;
+      } catch (e) {}
+    }
+
+    async function sendAdminTicketMessage(e) {
+      e.preventDefault();
+      const ticketId = window._activeAdminTicketId;
+      const inp = document.getElementById('admin-chat-input');
+      const message = (inp ? inp.value : '').trim();
+      if (!ticketId || !message) return;
+      try {
+        const res = await adminFetch(`/api/support/tickets/${ticketId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, asAdmin: true })
+        });
+        const d = await res.json();
+        if (d.success) {
+          if (inp) inp.value = '';
+          showToast('✅ Yanıt oyuncuya iletildi!');
+          await loadAdminTickets();
+          await openAdminTicketChat(ticketId);
+        } else {
+          showToast(d.reason || 'Yanıt gönderilemedi!', 'error');
+        }
+      } catch (err) {
+        showToast('Sunucuya bağlanılamadı!', 'error');
+      }
+    }
+
+    async function setAdminTicketStatus(status) {
+      const ticketId = window._activeAdminTicketId;
+      if (!ticketId) return;
+      try {
+        const res = await adminFetch(`/api/support/tickets/${ticketId}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        const d = await res.json();
+        if (d.success) {
+          showToast(status === 'closed' ? '🔒 Talep kapatıldı.' : '🔄 Talep yeniden açıldı.');
+          await loadAdminTickets();
+          await openAdminTicketChat(ticketId);
+        }
+      } catch (e) {}
     }
 
     async function loadAdminTickets() {
@@ -2055,6 +2169,11 @@
         if (d.success) {
           adminTicketsCache = d.tickets || [];
           renderAdminTicketsList();
+          if (window._activeAdminTicketId) {
+            openAdminTicketChat(window._activeAdminTicketId);
+          } else if (adminTicketsCache.length > 0) {
+            openAdminTicketChat(adminTicketsCache[0].id);
+          }
         } else {
           showToast(d.reason || 'Destek talepleri alınamadı!', 'error');
         }

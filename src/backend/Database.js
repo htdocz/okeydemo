@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 101 Okey Pro - SQLite Database Manager (Node 26 Native & PHP 8.4 Compatible)
  * Saf native node:sqlite kullanarak sıfır npm bağımlılığı ile çalışır.
  * SQL Injection saldırılarına karşı %100 Prepared Statements ile korunmuştur.
@@ -173,7 +173,7 @@ class DatabaseManager {
       );
     `);
 
-    // 8. Oyun İçi Destek Talepleri (Support Tickets)
+    // 8. Oyun İçi Destek Talepleri (Support Tickets & Sohbet Mesajları)
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS support_tickets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -181,13 +181,24 @@ class DatabaseManager {
         username TEXT NOT NULL,
         subject TEXT NOT NULL,
         category TEXT DEFAULT 'Genel',
+        priority TEXT DEFAULT 'normal',
         message TEXT NOT NULL,
         status TEXT DEFAULT 'open',
         admin_reply TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS support_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER NOT NULL,
+        sender_id INTEGER,
+        sender_name TEXT NOT NULL,
+        sender_role TEXT DEFAULT 'user',
+        message TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
     `);
+    try { this.db.exec("ALTER TABLE support_tickets ADD COLUMN priority TEXT DEFAULT 'normal'"); } catch (e) {}
 
     // 9. Toplu Duyurular (Site İçi & Mail)
     this.db.exec(`
@@ -726,26 +737,132 @@ class DatabaseManager {
     this.db.prepare('UPDATE user_quests SET claimed = 1 WHERE user_id = ? AND quest_key = ? AND quest_date = ?').run(userId, questKey, dateStr);
   }
 
-  // --- OYUN İÇİ DESTEK TALEPLERİ (SUPPORT TICKETS) ---
-  createSupportTicket({ userId, username, subject, category = 'Genel', message }) {
+  // --- OYUN İÇİ DESTEK TALEPLERİ (CANLI SOHBET TİPİ SUPPORT TICKETS) ---
+  createSupportTicket({ userId, username, subject, category = 'Genel', priority = 'normal', message }) {
     const res = this.db.prepare(`
-      INSERT INTO support_tickets (user_id, username, subject, category, message, status)
-      VALUES (?, ?, ?, ?, ?, 'open')
-    `).run(userId, username, subject, category, message);
-    return this.db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(res.lastInsertRowid);
+      INSERT INTO support_tickets (user_id, username, subject, category, priority, message, status)
+      VALUES (?, ?, ?, ?, ?, ?, 'open')
+    `).run(userId, username, subject, category, priority, message);
+    const ticketId = Number(res.lastInsertRowid);
+    this.db.prepare(`
+      INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, message)
+      VALUES (?, ?, ?, 'user', ?)
+    `).run(ticketId, userId, username, message);
+    return this.getSupportTicketById(ticketId);
+  }
+
+  getSupportTicketById(ticketId) {
+    return this.db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(ticketId);
+  }
+
+  getTicketMessages(ticketId) {
+    let msgs = this.db.prepare('SELECT * FROM support_messages WHERE ticket_id = ? ORDER BY id ASC').all(ticketId);
+    // Eski taleplerde support_messages boşsa ilk mesajı ve admin yanıtını geriye dönük oluştur
+    if (msgs.length === 0) {
+      const t = this.getSupportTicketById(ticketId);
+      if (t) {
+        msgs = [{
+          id: 0,
+          ticket_id: t.id,
+          sender_id: t.user_id,
+          sender_name: t.username,
+          sender_role: 'user',
+          message: t.message,
+          created_at: t.created_at
+        }];
+        if (t.admin_reply) {
+          msgs.push({
+            id: 1,
+            ticket_id: t.id,
+            sender_id: 0,
+            sender_name: 'Destek Ekibi',
+            sender_role: 'admin',
+            message: t.admin_reply,
+            created_at: t.updated_at || t.created_at
+          });
+        }
+      }
+    }
+    return msgs;
+  }
+
+  addTicketMessage({ ticketId, senderId, senderName, senderRole = 'user', message }) {
+    const ticket = this.getSupportTicketById(ticketId);
+    if (!ticket) return null;
+
+    // Eski kayıt için ilk mesajı support_messages'a taşı (yoksa)
+    const cntRow = this.db.prepare('SELECT COUNT(*) as c FROM support_messages WHERE ticket_id = ?').get(ticketId);
+    if (!cntRow || cntRow.c === 0) {
+      this.db.prepare('INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, message, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(ticketId, ticket.user_id, ticket.username, 'user', ticket.message, ticket.created_at);
+      if (ticket.admin_reply) {
+        this.db.prepare('INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, message, created_at) VALUES (?, 0, ?, ?, ?, ?)')
+          .run(ticketId, 'Destek Ekibi', 'admin', ticket.admin_reply, ticket.updated_at || ticket.created_at);
+      }
+    }
+
+    const res = this.db.prepare(`
+      INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, message)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(ticketId, senderId || null, senderName, senderRole, message);
+
+    const newStatus = senderRole === 'admin' ? 'answered' : 'open';
+    if (senderRole === 'admin') {
+      this.db.prepare('UPDATE support_tickets SET admin_reply = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .run(message, newStatus, ticketId);
+    } else {
+      this.db.prepare('UPDATE support_tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .run(newStatus, ticketId);
+    }
+
+    return {
+      message: this.db.prepare('SELECT * FROM support_messages WHERE id = ?').get(res.lastInsertRowid),
+      ticket: this.getSupportTicketById(ticketId)
+    };
+  }
+
+  updateTicketStatus(ticketId, status) {
+    const allowed = ['open', 'answered', 'closed'];
+    const safeStatus = allowed.includes(status) ? status : 'open';
+    this.db.prepare('UPDATE support_tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(safeStatus, ticketId);
+    return this.getSupportTicketById(ticketId);
   }
 
   getUserTickets(userId) {
-    return this.db.prepare('SELECT * FROM support_tickets WHERE user_id = ? ORDER BY id DESC LIMIT 30').all(userId);
+    return this.db.prepare(`
+      SELECT t.*,
+        (SELECT COUNT(*) FROM support_messages m WHERE m.ticket_id = t.id) AS msg_count,
+        (SELECT m.message FROM support_messages m WHERE m.ticket_id = t.id ORDER BY m.id DESC LIMIT 1) AS last_message
+      FROM support_tickets t
+      WHERE t.user_id = ?
+      ORDER BY t.updated_at DESC, t.id DESC
+      LIMIT 50
+    `).all(userId);
   }
 
   getAllTickets(limit = 100) {
-    return this.db.prepare("SELECT * FROM support_tickets ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, id DESC LIMIT ?").all(limit);
+    return this.db.prepare(`
+      SELECT t.*,
+        (SELECT COUNT(*) FROM support_messages m WHERE m.ticket_id = t.id) AS msg_count,
+        (SELECT m.message FROM support_messages m WHERE m.ticket_id = t.id ORDER BY m.id DESC LIMIT 1) AS last_message
+      FROM support_tickets t
+      ORDER BY CASE WHEN t.status = 'open' THEN 0 WHEN t.status = 'answered' THEN 1 ELSE 2 END, t.updated_at DESC, t.id DESC
+      LIMIT ?
+    `).all(limit);
   }
 
-  replySupportTicket(ticketId, adminReply, status = 'answered') {
-    this.db.prepare('UPDATE support_tickets SET admin_reply = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(adminReply, status, ticketId);
-    return this.db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(ticketId);
+  replySupportTicket(ticketId, adminReply, status = 'answered', adminName = 'Destek Ekibi', adminId = null) {
+    const added = this.addTicketMessage({
+      ticketId,
+      senderId: adminId,
+      senderName: adminName,
+      senderRole: 'admin',
+      message: adminReply
+    });
+    if (status && status !== 'answered') {
+      return this.updateTicketStatus(ticketId, status);
+    }
+    return added ? added.ticket : this.getSupportTicketById(ticketId);
   }
 
   // --- TOPLU DUYURULAR (SITE + MAIL) ---
