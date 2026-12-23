@@ -1877,6 +1877,12 @@ wsServer.on('connection', (ws, req) => {
       const data = JSON.parse(text);
       const action = data.action || data.type;
 
+      // Bağlantı canlı tutma (Keepalive Ping)
+      if (action === 'ping') {
+        try { ws.send(JSON.stringify({ type: 'pong', t: Date.now() })); } catch (e) {}
+        return;
+      }
+
       // Genel Anti-Spam Koruması
       if (action === 'send_chat' && isRateLimited('chat', 1200)) return;
       if ((action === 'tea_treat' || action === 'tea_thanks') && isRateLimited('tea', 4500)) return;

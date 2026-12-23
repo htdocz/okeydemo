@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.4.2">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.6.3">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -177,28 +177,28 @@
     </div>
 
     <main class="lobby-content lobby-layout-grid">
-      <!-- Sol Dikey Haberler, Duyurular & Lobi Genel Sohbet Paneli -->
+      <!-- Sol Dikey Lobi Genel Sohbet + Haberler & Duyurular Paneli -->
       <aside class="lobby-news-sidebar" id="lobby-news-sidebar">
-        <div class="news-sidebar-head">
-          <span>📰 Haberler & Duyurular</span>
-        </div>
-        <div class="news-sidebar-list" id="lobby-news-list" style="max-height:200px;">
-          <div class="news-empty-state">Henüz yeni bir haber veya duyuru bulunmuyor.</div>
-        </div>
-
-        <!-- Lobi Genel Sohbet Alanı (15 sn Yavaş Mod & Admin Moderasyonlu) -->
-        <div class="lobby-general-chat" id="lobby-general-chat" style="margin-top:12px; display:flex; flex-direction:column; flex:1; min-height:280px; max-height:420px; border-top:1px solid rgba(255,213,79,0.18); padding-top:10px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; padding:0 2px;">
+        <!-- Lobi Genel Sohbet Alanı (ÜSTTE: Mobilde & Masaüstünde Anında Görünür!) -->
+        <div class="lobby-general-chat" id="lobby-general-chat" style="display:flex; flex-direction:column; min-height:200px; max-height:340px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid rgba(255,213,79,0.18);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px; padding:0 2px;">
             <span style="font-size:12px; font-weight:900; color:#ffd54f;">💬 Lobi Genel Sohbet</span>
             <span id="lobby-chat-status-badge" style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(16,185,129,0.16); color:#34d399;">15s Yavaş Mod</span>
           </div>
-          <div id="lobby-chat-messages" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:8px; background:rgba(4,10,16,0.55); border:1px solid rgba(255,255,255,0.07); border-radius:10px; font-size:12px;">
+          <div id="lobby-chat-messages" style="flex:1; min-height:95px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:8px; background:rgba(4,10,16,0.55); border:1px solid rgba(255,255,255,0.07); border-radius:10px; font-size:12px;">
             <div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>
           </div>
-          <form id="form-lobby-chat" style="display:flex; gap:6px; margin-top:8px;">
+          <form id="form-lobby-chat" style="display:flex; gap:6px; margin-top:6px; flex-shrink:0;">
             <input type="text" id="lobby-chat-input" class="form-control" placeholder="Lobiye mesaj yaz..." maxlength="180" autocomplete="off" style="flex:1; padding:7px 10px; font-size:12px;">
             <button type="submit" id="btn-lobby-chat-send" class="btn btn-gold" style="padding:7px 12px; font-size:12px; font-weight:800;">Gönder</button>
           </form>
+        </div>
+
+        <div class="news-sidebar-head">
+          <span>📰 Haberler & Duyurular</span>
+        </div>
+        <div class="news-sidebar-list" id="lobby-news-list" style="max-height:180px;">
+          <div class="news-empty-state">Henüz yeni bir haber veya duyuru bulunmuyor.</div>
         </div>
       </aside>
 
@@ -1474,6 +1474,6 @@
   </footer>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.6.2"></script>
+  <script type="module" src="./src/ui/app.js?v=2.6.3"></script>
 </body>
 </html>

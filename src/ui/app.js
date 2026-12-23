@@ -1546,6 +1546,9 @@ class AppController {
   // 4. WEBSOCKET BAĞLANTISI (CANLI MULTIPLAYER & SOHBET)
   // ========================================================
   connectWebSocket() {
+    if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
+      return;
+    }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host || 'localhost:3000';
     const wsUrl = `${protocol}//${host}/ws`;
@@ -1555,8 +1558,14 @@ class AppController {
 
       this.ws.onopen = () => {
         if (this.authToken) {
-          this.ws.send(JSON.stringify({ type: 'auth', token: this.authToken }));
+          this.ws.send(JSON.stringify({ action: 'auth', token: this.authToken }));
         }
+        clearInterval(this.wsPingInterval);
+        this.wsPingInterval = setInterval(() => {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            try { this.ws.send(JSON.stringify({ action: 'ping' })); } catch (e) {}
+          }
+        }, 25000);
       };
 
       this.ws.onmessage = event => {
@@ -1567,9 +1576,19 @@ class AppController {
       };
 
       this.ws.onclose = () => {
+        clearInterval(this.wsPingInterval);
         if (this.sessionKicked) return;
-        setTimeout(() => this.connectWebSocket(), 4000);
+        setTimeout(() => this.connectWebSocket(), 2500);
       };
+
+      if (!this._wsVisibilityBound) {
+        this._wsVisibilityBound = true;
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && !this.sessionKicked && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
+            this.connectWebSocket();
+          }
+        });
+      }
     } catch (e) {}
   }
 
