@@ -1,15 +1,18 @@
--- 101 Okey Pro - Harici SQL (MySQL / MariaDB) Veritabanı Şeması
--- config.json içinde "database": { "type": "mysql", ... } seçildiğinde kullanılır.
+-- HancıOkey (hanciokey.com) - Tam Güncel MySQL / MariaDB Veritabanı Şeması
+-- install.php kurulum sihirbazı veya harici MySQL bağlantısında kullanılır.
 
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  player_code VARCHAR(32) NULL UNIQUE,
   username VARCHAR(64) NOT NULL UNIQUE,
+  display_name VARCHAR(64) NULL UNIQUE,
   password_hash TEXT NOT NULL,
   salt VARCHAR(64) NOT NULL,
   chips BIGINT DEFAULT 100000,
   diamonds INT DEFAULT 500,
   level INT DEFAULT 1,
   xp INT DEFAULT 0,
+  rank_points INT DEFAULT 0,
   avatar TEXT,
   role VARCHAR(20) DEFAULT 'user',
   is_banned TINYINT(1) DEFAULT 0,
@@ -25,6 +28,41 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(160) NULL,
   referred_by VARCHAR(64) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS shop_items (
+  id VARCHAR(64) PRIMARY KEY,
+  category VARCHAR(32) NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  icon VARCHAR(16) DEFAULT '🎁',
+  description TEXT,
+  currency VARCHAR(16) DEFAULT 'chips',
+  price INT DEFAULT 0,
+  price_label VARCHAR(64) DEFAULT '',
+  chips_amount BIGINT DEFAULT 0,
+  diamonds_amount INT DEFAULT 0,
+  pack_qty INT DEFAULT 1,
+  badge VARCHAR(32) DEFAULT '',
+  active TINYINT(1) DEFAULT 1,
+  sort_order INT DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS paytr_orders (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  merchant_oid VARCHAR(64) NOT NULL UNIQUE,
+  user_id INT NOT NULL,
+  username VARCHAR(64) NOT NULL,
+  item_id VARCHAR(64) NOT NULL,
+  item_name VARCHAR(128) NOT NULL,
+  item_category VARCHAR(32) NOT NULL,
+  amount_kurus INT NOT NULL,
+  chips_amount BIGINT DEFAULT 0,
+  diamonds_amount INT DEFAULT 0,
+  pack_qty INT DEFAULT 1,
+  status VARCHAR(20) DEFAULT 'pending',
+  fail_reason VARCHAR(255) DEFAULT '',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  paid_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS user_quests (
@@ -77,6 +115,7 @@ CREATE TABLE IF NOT EXISTS user_inventory (
   user_id INT NOT NULL,
   item_id VARCHAR(64) NOT NULL,
   item_type VARCHAR(32) NOT NULL,
+  quantity INT DEFAULT 1,
   purchased_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_user_item (user_id, item_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
