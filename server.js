@@ -1579,6 +1579,62 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // Lobi Genel Sohbet Mesaj Gönderme (HTTP + Anlık WS Yayın — F5'siz %100 Canlı!)
+  if (pathname === '/api/lobby-chat/send' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Lobi sohbeti için giriş yapmalısınız.' });
+    const body = await parseJsonBody(req);
+    const st = dbManager.getSettings();
+    const isAdmin = user.role === 'admin';
+    if (st.lobby_chat_enabled === 'false' && !isAdmin) {
+      return sendJson(res, 403, { success: false, reason: 'Lobi sohbeti şu an yönetici tarafından kapatılmıştır.' });
+    }
+    if (st.lobby_chat_admin_only === 'true' && !isAdmin) {
+      return sendJson(res, 403, { success: false, reason: '🔒 Lobi sohbeti şu an sadece yöneticilere açıktır.' });
+    }
+    const cooldownSec = Math.max(1, parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15);
+    if (!global._lobbyChatCooldowns) global._lobbyChatCooldowns = new Map();
+    if (!isAdmin) {
+      const lastAt = global._lobbyChatCooldowns.get(user.id) || 0;
+      const diff = Date.now() - lastAt;
+      if (diff < cooldownSec * 1000) {
+        const rem = Math.ceil((cooldownSec * 1000 - diff) / 1000);
+        return sendJson(res, 429, { success: false, reason: `⏳ Yeni mesaj göndermek için ${rem} saniye bekleyin.`, remainingSec: rem });
+      }
+    }
+    const cleanMsg = authManager.sanitizeInput(body.message || '').trim();
+    if (!cleanMsg || cleanMsg.length > 180) {
+      return sendJson(res, 400, { success: false, reason: 'Mesaj 1-180 karakter arasında olmalıdır.' });
+    }
+    if (!isAdmin && st.lobby_chat_block_links !== 'false') {
+      if (/(https?:\/\/|www\.|[a-z0-9-]+\.(com|net|org|xyz|io|gg|me|tv|tr)\b)/i.test(cleanMsg)) {
+        return sendJson(res, 400, { success: false, reason: '🚫 Lobi sohbetinde link paylaşımı yasaktır.' });
+      }
+    }
+    if (!isAdmin && st.lobby_chat_blocked_words) {
+      const words = st.lobby_chat_blocked_words.split(',').map(w => w.trim().toLowerCase()).filter(Boolean);
+      const lowerMsg = cleanMsg.toLowerCase();
+      for (const w of words) {
+        if (w.length >= 2 && lowerMsg.includes(w)) {
+          return sendJson(res, 400, { success: false, reason: '🚫 Mesajınız yasaklı kelime filtresine takıldı.' });
+        }
+      }
+    }
+    if (!isAdmin) global._lobbyChatCooldowns.set(user.id, Date.now());
+    const saved = dbManager.saveLobbyChat({
+      userId: user.id,
+      username: user.display_name || user.username,
+      role: user.role || 'user',
+      avatar: user.avatar || 'ali.webp',
+      message: cleanMsg
+    });
+    const out = JSON.stringify({ type: 'lobby_chat_message', item: saved });
+    for (const s of allSockets) {
+      try { s.send(out); } catch (e) {}
+    }
+    return sendJson(res, 200, { success: true, item: saved });
+  }
+
   // Oda İçi Sesli Sohbet ICE/TURN Yapılandırması
   if (pathname === '/api/voice/config' && req.method === 'GET') {
     const st = dbManager.getSettings();

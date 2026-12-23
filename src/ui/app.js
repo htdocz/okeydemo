@@ -270,6 +270,16 @@ class AppController {
 
   setUser(user) {
     this.currentUser = user;
+    this.sessionKicked = false;
+    // Giriş/kayıt sonrası açık WebSocket bağlantısını anında kimliklendir (F5 atmadan canlı sohbet & oyun çalışsın!)
+    if (this.authToken) {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        try { this.ws.send(JSON.stringify({ action: 'auth', token: this.authToken })); } catch (e) {}
+      } else if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+        this.connectWebSocket();
+      }
+    }
+    if (this.lobbyChatSettings) this.applyLobbyChatSettings(this.lobbyChatSettings);
     const avatarPath = this.getAvatarUrl(user.avatar);
 
     // Zorunlu Auth Gateway ekranını gizle, Lobi ekranını aç
@@ -7497,11 +7507,11 @@ class AppController {
     };
     loadInitial();
 
-    document.getElementById('form-lobby-chat')?.addEventListener('submit', (e) => {
+    document.getElementById('form-lobby-chat')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!this.authToken || !this.currentUser) return this.showToast('Lobi sohbeti için giriş yapmalısınız.', true);
-      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return this.showToast('Sunucu bağlantısı bekleniyor...', true);
       const inp = document.getElementById('lobby-chat-input');
+      const btn = document.getElementById('btn-lobby-chat-send');
       const text = inp?.value?.trim();
       if (!text) return;
       const isAdmin = this.currentUser.role === 'admin';
@@ -7509,11 +7519,28 @@ class AppController {
         const rem = Math.ceil((this.lobbyChatCooldownUntil - Date.now()) / 1000);
         return this.showToast(`⏳ Yeni mesaj için ${rem} saniye bekleyin.`, true);
       }
-      this.ws.send(JSON.stringify({ action: 'lobby_chat_send', message: text }));
-      if (inp) inp.value = '';
-      if (!isAdmin) {
-        const cd = (this.lobbyChatSettings?.cooldownSec || 15) * 1000;
-        this.lobbyChatCooldownUntil = Date.now() + cd;
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/lobby-chat/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ message: text })
+        });
+        const d = await res.json();
+        if (res.ok && d.success && d.item) {
+          if (inp) inp.value = '';
+          this.appendLobbyChatMessage(d.item);
+          if (!isAdmin) {
+            const cd = (this.lobbyChatSettings?.cooldownSec || 15) * 1000;
+            this.lobbyChatCooldownUntil = Date.now() + cd;
+          }
+        } else {
+          this.showToast(d.reason || 'Mesaj gönderilemedi.', true);
+        }
+      } catch (err) {
+        this.showToast('Sunucuya bağlanılamadı, tekrar deneyin.', true);
+      } finally {
+        if (btn) btn.disabled = false;
       }
     });
 
@@ -7563,6 +7590,8 @@ class AppController {
   appendLobbyChatMessage(item) {
     const box = document.getElementById('lobby-chat-messages');
     if (!box || !item) return;
+    // Aynı mesaj WS + HTTP üzerinden iki kez gelirse mükerrer ekleme
+    if (item.id && box.querySelector(`[data-lobby-msg-id="${item.id}"]`)) return;
     if (box.children.length === 1 && !box.firstElementChild?.dataset?.lobbyMsgId) {
       box.innerHTML = '';
     }

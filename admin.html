@@ -1259,36 +1259,120 @@
         </div>
       </section>
 
-      <!-- PANE: KAPSAMLI KULLANIM KILAVUZU & TEKNİK REHBER -->
+      <!-- PANE: KAPSAMLI ADMİN PANELİ KULLANIM KILAVUZU (NE NEREDE, NE YAPARSAN NE OLUR?) -->
       <section class="pane" id="pane-guide">
         <div class="panel-card">
           <div class="panel-head">
-            <h3>📘 HancıOkey Yönetici Kullanım Kılavuzu & Sistem Rehberi</h3>
+            <h3>📘 Admin Paneli Kullanım Kılavuzu (Her Sekme & Her Ayar Ne İşe Yarar?)</h3>
           </div>
-          <div style="padding:20px; display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; font-size:13px; color:#cbd5e1; line-height:1.6;">
-            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(255,213,79,0.25); border-radius:12px; padding:16px;">
-              <h4 style="color:#ffd54f; margin:0 0 8px;">🚀 1. Hosting & Kurulum (PHP + Node.js)</h4>
-              <p style="margin:0;">Script hem <b>cPanel/Plesk Node.js hosting</b> hem de <b>VPS (Ubuntu)</b> ile uyumludur. İlk kurulum için <code>/install.php</code> açılır; SQLite (sıfır kurulum) veya MySQL bilgileri girilir. <code>install.lock</code> oluştuktan sonra kurulum sihirbazı otomatik kilitlenir.</p>
+          <div style="padding:20px; display:flex; flex-direction:column; gap:16px; font-size:13px; color:#cbd5e1; line-height:1.65;">
+            <div style="background:rgba(255,213,79,0.08); border:1px solid rgba(255,213,79,0.3); border-radius:12px; padding:14px 16px;">
+              <strong style="color:#ffd54f; font-size:14px;">👋 Hoş Geldiniz! Bu Kılavuz Ne İçin Var?</strong><br>
+              Bu sayfada yönetim panelindeki <b>her bir sekmenin, kutunun ve butonun</b> tam olarak ne işe yaradığını ve <i>"şunu değiştirirsem sitede ne olur?"</i> sorusunun cevabını bulabilirsiniz.
             </div>
-            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(56,189,248,0.25); border-radius:12px; padding:16px;">
-              <h4 style="color:#38bdf8; margin:0 0 8px;">📡 2. Canlı TV / Maç Yayını</h4>
-              <p style="margin:0;"><b>En sorunsuz yöntem:</b> YouTube Canlı Yayın (ATV, A Spor, TRT Spor), Twitch, Kick, <code>&lt;iframe&gt;</code> embed kodu veya <code>.m3u8</code> akış linki eklemektir. Normal TV siteleri tarayıcı engeli koyduğunda oyuncular penceredeki <b>"↗️ Pop-out"</b> butonuyla tek tıkla ayrı pencerede izleyebilir.</p>
-            </div>
-            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(16,185,129,0.25); border-radius:12px; padding:16px;">
-              <h4 style="color:#34d399; margin:0 0 8px;">🎙️ 3. Oda İçi Sesli Sohbet (WebRTC)</h4>
-              <p style="margin:0;">Hosting uyumlu ultra-hafif <b>WebRTC P2P</b> mimarisiyle çalışır; sunucuda ekstra CPU/RAM harcamaz (VPS şart değildir). Tarayıcının mikrofona izin vermesi için sitenizin <b>HTTPS (SSL)</b> ile açılması zorunludur. Çok katı 4.5G/modem ağları için isterseniz <b>Sistem & Ekonomi</b> sekmesinden ücretsiz Cloudflare/Metered TURN bilgisi girebilirsiniz.</p>
-            </div>
-            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(251,191,36,0.25); border-radius:12px; padding:16px;">
-              <h4 style="color:#fbbf24; margin:0 0 8px;">💬 4. Lobi Genel Sohbet Moderasyonu</h4>
-              <p style="margin:0;"><b>Sohbet & Moderasyon</b> sekmesinden lobi sohbetini tamamen kapatabilir, <b>Sadece Yönetici Yazabilsin</b> modunu açabilir, yavaş mod süresini (varsayılan 15 sn) değiştirebilir, link/yasaklı kelime filtresi koyabilir ve dilediğiniz mesajı anında tüm oyunculardan silebilirsiniz.</p>
-            </div>
-            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(168,85,247,0.25); border-radius:12px; padding:16px;">
-              <h4 style="color:#c084fc; margin:0 0 8px;">💳 5. PayTR Ödeme & Mağaza Yönetimi</h4>
-              <p style="margin:0;"><b>Mağaza Yönetimi</b> sekmesinden ürünlerin para birimini (Çip / Elmas / TL), paket adedini ve fiyatını değiştirebilirsiniz. TL ürünleri yalnızca <b>PayTR iFrame</b> ile alınır ve <code>HMAC-SHA256</code> imza doğrulaması olmadan bakiye eklenmez. PayTR panelinde Bildirim URL olarak <code>https://domain.com/api/paytr/callback</code> tanımlanmalıdır.</p>
-            </div>
-            <div style="background:rgba(15,23,42,0.75); border:1px solid rgba(244,63,94,0.25); border-radius:12px; padding:16px;">
-              <h4 style="color:#fb7185; margin:0 0 8px;">🛡️ 6. Anti-Hile, Güvenlik & Performans</h4>
-              <p style="margin:0;">Tüm oyun hamleleri, el açma barajları, çip/XP/rütbe ödülleri <b>%100 sunucu otoritelidir</b>; istemci hileleri reddedilir. Aynı hesaptan 2. giriş eski oturumu kapatır. Sunucu her 5 dakikada bir hayalet odaları, kapalı soketleri ve eski logları temizleyerek RAM kullanımını minimumda tutar.</p>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:14px;">
+              <!-- 1. Genel Bakış -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(56,189,248,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#38bdf8; margin:0 0 8px;">📊 1. Genel Bakış (Dashboard)</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Toplam Oyuncu / Aktif Masa / Çip & Elmas:</b> Sitenin anlık ekonomisini canlı gösterir.</li>
+                  <li><b>Sunucu Süresi & Bellek:</b> Node.js sunucusunun kaç saattir açık olduğunu ve RAM kullanımını gösterir (sunucu her 5 dakikada bir boş odaları ve eski logları otomatik temizler).</li>
+                </ul>
+              </div>
+
+              <!-- 2. Kullanıcı Yönetimi -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(16,185,129,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#34d399; margin:0 0 8px;">👥 2. Kullanıcı Yönetimi</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Düzenle (Çip / Elmas / Seviye / Rol):</b> Oyuncunun bakiyesini anında değiştirir. Rolü <code>admin</code> yaparsanız o kişi de bu panele girebilir; <code>user</code> yaparsanız admin butonu gizlenir.</li>
+                  <li><b>Banla / Ban Kaldır:</b> Banlanan oyuncu giriş yapamaz ve açık oturumu varsa atılır.</li>
+                  <li><b>Şifre Sıfırla:</b> Şifresini unutan oyuncuya yeni şifre atarsınız.</li>
+                  <li><b>Tek Aktif Oturum:</b> Aynı hesaptan 2. cihaz girerse eski cihaz otomatik kapanır.</li>
+                </ul>
+              </div>
+
+              <!-- 3. Canlı Masalar -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(251,191,36,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#fbbf24; margin:0 0 8px;">🎲 3. Canlı Masalar</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li>O an açık olan tüm 101 Okey ve Düz Okey masalarını, bahis tutarını ve oturanları listeler.</li>
+                  <li><b>Masayı Kapat:</b> Sorunlu veya istenmeyen bir masayı tek tıkla kapatıp oyuncuları lobiye gönderir.</li>
+                </ul>
+              </div>
+
+              <!-- 4. Global YouTube / Canlı Radyo -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(244,63,94,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#fb7185; margin:0 0 8px;">🎵 4. Global YouTube / Canlı Radyo</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Link Ekle & Oynat:</b> Buradan bir YouTube şarkısı eklediğinizde <u>sitedeki tüm oyuncularda aynı anda ve aynı saniyede</u> çalmaya başlar.</li>
+                  <li><b>Duraklat / İleri-Geri / Sonraki:</b> Siz ne yaparsanız herkeste eşzamanlı uygulanır. Oyuncular sadece kendi seslerini açıp kapatabilir (şarkı değiştiremez).</li>
+                </ul>
+              </div>
+
+              <!-- 5. Canlı TV / Maç Yayını -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(239,68,68,0.32); border-radius:12px; padding:16px;">
+                <h4 style="color:#f87171; margin:0 0 8px;">📡 5. Canlı TV / Maç Yayını</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Yayını Başlat:</b> Kanal başlığı + link girip başlatınca tüm oyuncuların sağ alt köşesinde mini TV açılır.</li>
+                  <li><b>Doğrudan Gömülü Açılanlar:</b> YouTube Canlı Yayın (ATV, A Spor, TRT Spor), Twitch, Kick, Dailymotion, <code>&lt;iframe&gt;</code> embed kodları ve <code>.m3u8</code> linkleri.</li>
+                  <li><b>Normal TV Siteleri (atv.com.tr vb.):</b> Bu siteler güvenlik engeli koyduğu için tarayıcı iframe içinde göstermeyebilir; bu durumda oyuncular mini TV üstündeki <b>"↗️ Dışarıda Aç"</b> butonuyla tek tıkla ayrı pencerede izler.</li>
+                  <li><b>Hızlı Kanallar:</b> Sık açtığınız kanalları kaydedip maç saatinde tek tıkla yayına alabilirsiniz.</li>
+                </ul>
+              </div>
+
+              <!-- 6. Mağaza Yönetimi -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(168,85,247,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#c084fc; margin:0 0 8px;">🛒 6. Mağaza Yönetimi</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Para Birimi (Çip / Elmas / TL):</b> Ürünü <b>TL</b> seçerseniz oyuncu o ürünü yalnızca <b>PayTR güvenli ödeme ekranı</b> ile alabilir; Çip veya Elmas seçerseniz oyun içi bakiyeden düşer.</li>
+                  <li><b>Paket Adedi (pack_qty):</b> Gül, havai fişek gibi hediyeler kalıcı değil adetlidir (ör. 100 Elmas = 10 adet). Oyuncu tek kişiye atınca 1, tüm masaya atınca 3 adet düşer.</li>
+                </ul>
+              </div>
+
+              <!-- 7. Destek Talepleri -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(20,184,166,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#2dd4bf; margin:0 0 8px;">🎫 7. Canlı Sohbet Destek Talepleri</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li>Sol listeden bir talebe tıkladığınızda oyuncuyla olan tüm yazışma WhatsApp/canlı sohbet şeklinde sağda açılır.</li>
+                  <li><b>Yanıt Gönder:</b> Yanıtladığınızda durum otomatik <b>Yanıtlandı</b> olur; oyuncu tekrar yazarsa tekrar <b>Açık</b> listesine düşer.</li>
+                  <li><b>🔒 Kapat / 🔄 Aç:</b> Çözülen talebi kapattığınızda oyuncu artık o talebe mesaj yazamaz.</li>
+                </ul>
+              </div>
+
+              <!-- 8. Sohbet & Lobi Moderasyonu -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(245,158,11,0.28); border-radius:12px; padding:16px;">
+                <h4 style="color:#fbbf24; margin:0 0 8px;">💬 8. Sohbet & Lobi Moderasyonu</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Lobi Genel Sohbet Açık:</b> İşaretini kaldırırsanız lobi sohbeti herkese kapanır (admin hariç).</li>
+                  <li><b>🔒 Sadece Yönetici Yazabilsin:</b> Duyuru yaparken açın; oyuncular sadece okur, yalnızca admin yazar.</li>
+                  <li><b>⏳ Yavaş Mod (Saniye):</b> Varsayılan <code>15</code> sn'dir; oyuncular 15 saniyede bir mesaj atabilir (admin beklemeden yazar).</li>
+                  <li><b>🚫 Link Engelle & Yasaklı Kelimeler:</b> Virgülle yazdığınız kelimeleri ve web adreslerini otomatik reddeder.</li>
+                  <li><b>Sil / Temizle:</b> İstenmeyen bir mesajı sildiğinizde tüm oyuncuların ekranından F5'siz anında kaybolur.</li>
+                </ul>
+              </div>
+
+              <!-- 9. Sistem & Ekonomi -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(99,102,241,0.3); border-radius:12px; padding:16px;">
+                <h4 style="color:#818cf8; margin:0 0 8px;">⚙️ 9. Sistem & Ekonomi Ayarları</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li><b>Online Oyuncu Sayacı (+Ek Sayı):</b> Örn. <code>100</code> girerseniz, sitede 10 gerçek kişi varken <b>110 Aktif Oyuncu</b> görünür.</li>
+                  <li><b>Minimum Masa Çipi & Botla Oyna İzni:</b> Masa açma alt limitini belirlersiniz; "Botla Oyna" kapalıysa normal oyuncular sadece gerçek masalara girer (admin test için açabilir).</li>
+                  <li><b>PayTR Mağaza Bilgileri:</b> <code>Merchant ID / Key / Salt</code> girilince TL paketleri canlı PayTR iFrame açar. PayTR panelindeki Bildirim URL'ye <code>https://siteniz.com/api/paytr/callback</code> yazın.</li>
+                  <li><b>Google / Facebook Giriş & reCAPTCHA:</b> Anahtarları girip kaydettiğinizde giriş ekranında sosyal giriş ve robot doğrulaması otomatik aktif olur.</li>
+                  <li><b>Logo & Tema Renkleri:</b> Site logosunu, koyu/açık temayı ve masa/altın renklerini değiştirip kaydettiğinizde tüm ziyaretçilerde güncellenir.</li>
+                </ul>
+              </div>
+
+              <!-- 10. Oda İçi Sesli Sohbet -->
+              <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(52,211,153,0.3); border-radius:12px; padding:16px;">
+                <h4 style="color:#34d399; margin:0 0 8px;">🎙️ 10. Oda İçi Sesli Sohbet (WebRTC)</h4>
+                <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+                  <li>Masa üst barındaki <b>🎙️ SES</b> butonundan yalnızca isteyen oyuncular sese katılır; katılmayanlardan mikrofon izni istenmez.</li>
+                  <li><b>Özellikler:</b> Mikrofon seçme, susturma, <b>Bas-Konuş (Space)</b>, konuşan oyuncuda Discord tarzı yeşil halka ve izin reddedilirse tekrar izin isteme.</li>
+                  <li><b>Önemli:</b> Tarayıcılar güvenlik gereği mikrofon iznini yalnızca <b>HTTPS (SSL)</b> sitelerde verir. Hostingde ekstra VPS veya port gerekmez.</li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>
