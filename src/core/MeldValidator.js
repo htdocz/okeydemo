@@ -121,6 +121,14 @@ export class MeldValidator {
       }
     }
 
+    // 3. Oyuncu seriyi sağdan sola (büyükten küçüğe: örn. 13-12-11) dizdiyse ters çevirerek de kontrol et
+    if (!tiles._reversedCheck) {
+      const rev = [...tiles].reverse();
+      rev._reversedCheck = true;
+      const revRes = this.validateRun(rev, okeyInfo, allow13to1);
+      if (revRes && revRes.valid) return revRes;
+    }
+
     return { valid: false, points: 0 };
   }
 

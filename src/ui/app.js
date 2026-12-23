@@ -4327,7 +4327,7 @@ class AppController {
     let hasHand101 = false;
     let hasHand5Pairs = false;
 
-    const rackEval = this.evaluateRackLayout ? this.evaluateRackLayout() : null;
+    const rackEval = this.evaluateRackMelds ? this.evaluateRackMelds() : null;
     if (rackEval) {
       if ((rackEval.totalPoints || 0) >= minScore) hasHand101 = true;
       if ((rackEval.pairsCount || 0) >= minPairs) hasHand5Pairs = true;
@@ -4569,7 +4569,7 @@ class AppController {
       meldsToOpen = res.melds || [];
     } else {
       // 1. Oyuncunun ıstakada kendi dizdiği geçerli perleri al
-      const rackEval = this.evaluateRackLayout ? this.evaluateRackLayout() : null;
+      const rackEval = this.evaluateRackMelds ? this.evaluateRackMelds() : null;
       const rackMelds = (rackEval && Array.isArray(rackEval.melds)) ? rackEval.melds : [];
       const rackPts = rackEval ? (rackEval.totalPoints || 0) : 0;
 
@@ -4668,7 +4668,7 @@ class AppController {
       }
     } else {
       // 2. Istakadaki dizili çiftler vs AI çift taraması (hangisi daha fazlaysa onu al)
-      const rackEval = this.evaluateRackLayout ? this.evaluateRackLayout() : null;
+      const rackEval = this.evaluateRackMelds ? this.evaluateRackMelds() : null;
       const rackPairs = (rackEval && Array.isArray(rackEval.pairs)) ? rackEval.pairs : [];
       const botPairs = bot.findPairs(hand, okeyInfo) || [];
       pairs = rackPairs.length >= botPairs.length ? rackPairs : botPairs;
