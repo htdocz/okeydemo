@@ -7907,6 +7907,24 @@ class AppController {
         await this.switchVoiceMicrophone(deviceId);
       }
     });
+
+    document.getElementById('voice-speaker-select')?.addEventListener('change', async (e) => {
+      this.selectedSpeakerId = e.target.value || '';
+      await this.applySpeakerOutputToAllPeers();
+      this.showToast('🎧 Ses çıkış cihazı (kulaklık/hoparlör) değiştirildi.');
+    });
+  }
+
+  async applySpeakerOutputToAllPeers() {
+    if (!this.selectedSpeakerId) return;
+    for (const peer of this.voicePeers.values()) {
+      if (peer.audioEl && typeof peer.audioEl.setSinkId === 'function') {
+        try {
+          await peer.audioEl.setSinkId(this.selectedSpeakerId);
+          await peer.audioEl.play().catch(() => {});
+        } catch (e) {}
+      }
+    }
   }
 
   applyVoiceTrackEnabled() {
@@ -7933,12 +7951,22 @@ class AppController {
   }
 
   async populateMicDevices() {
-    const sel = document.getElementById('voice-mic-select');
-    if (!sel || !navigator.mediaDevices?.enumerateDevices) return;
+    const micSel = document.getElementById('voice-mic-select');
+    const spkSel = document.getElementById('voice-speaker-select');
+    if (!navigator.mediaDevices?.enumerateDevices) return;
     try {
       const devs = await navigator.mediaDevices.enumerateDevices();
       const mics = devs.filter(d => d.kind === 'audioinput');
-      sel.innerHTML = mics.map((m, i) => `<option value="${m.deviceId}">${m.label || `Mikrofon ${i + 1}`}</option>`).join('');
+      const spks = devs.filter(d => d.kind === 'audiooutput');
+      if (micSel) {
+        micSel.innerHTML = mics.map((m, i) => `<option value="${m.deviceId}">${m.label || `Mikrofon ${i + 1}`}</option>`).join('') || '<option value="">Varsayılan Mikrofon</option>';
+      }
+      if (spkSel) {
+        spkSel.innerHTML = spks.map((s, i) => `<option value="${s.deviceId}">${s.label || `Hoparlör / Kulaklık ${i + 1}`}</option>`).join('') || '<option value="">Varsayılan Çıkış</option>';
+        if (this.selectedSpeakerId && spks.some(s => s.deviceId === this.selectedSpeakerId)) {
+          spkSel.value = this.selectedSpeakerId;
+        }
+      }
     } catch (e) {}
   }
 
@@ -8059,8 +8087,11 @@ class AppController {
     audioEl.setAttribute('playsinline', '');
     audioEl.muted = false;
     audioEl.volume = 1.0;
-    audioEl.style.display = 'none';
+    audioEl.style.cssText = 'position:fixed; width:1px; height:1px; opacity:0; pointer-events:none; bottom:0; left:0;';
     document.body.appendChild(audioEl);
+    if (this.selectedSpeakerId && typeof audioEl.setSinkId === 'function') {
+      audioEl.setSinkId(this.selectedSpeakerId).catch(() => {});
+    }
 
     const peerEntry = {
       pc,
@@ -8081,6 +8112,9 @@ class AppController {
       audioEl.srcObject = stream;
       audioEl.muted = false;
       audioEl.volume = 1.0;
+      if (this.selectedSpeakerId && typeof audioEl.setSinkId === 'function') {
+        audioEl.setSinkId(this.selectedSpeakerId).catch(() => {});
+      }
       peerEntry.connState = 'connected';
       this.renderVoicePeersList();
       const playPromise = audioEl.play();
@@ -8097,7 +8131,13 @@ class AppController {
       const conn = pc.connectionState;
       if (ice === 'connected' || ice === 'completed' || conn === 'connected') {
         peerEntry.connState = 'connected';
-      } else if (ice === 'failed' || conn === 'failed' || ice === 'closed' || conn === 'closed') {
+        audioEl.play().catch(() => {});
+      } else if (ice === 'failed' || conn === 'failed') {
+        peerEntry.connState = 'failed';
+        if (isInitiator && typeof pc.restartIce === 'function') {
+          try { pc.restartIce(); } catch (e) {}
+        }
+      } else if (ice === 'closed' || conn === 'closed') {
         peerEntry.connState = 'failed';
       } else {
         peerEntry.connState = 'connecting';
