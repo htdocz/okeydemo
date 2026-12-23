@@ -5295,3 +5295,79 @@ body.light-theme .site-legal-footer a {
     grid-template-rows: 190px 1fr !important;
   }
 }
+
+/* Mobil Yatay & Dikey: Lobi Sohbeti + Oyun İçi Sohbet Yazma Alanı Her Zaman Görünür! */
+@media (max-width: 1024px) {
+  #lobby-view {
+    padding-bottom: 62px !important;
+  }
+  #lobby-news-sidebar {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  #lobby-news-list {
+    max-height: 92px !important;
+  }
+  #lobby-general-chat {
+    min-height: 165px !important;
+    max-height: 215px !important;
+    margin-bottom: 10px !important;
+  }
+  #lobby-chat-messages {
+    min-height: 75px !important;
+    max-height: 120px !important;
+  }
+  #form-lobby-chat {
+    flex-shrink: 0 !important;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+  }
+
+  /* Oyun içi Masa Sohbeti Çekmecesi: 100dvh flex kolon -> yazma kutusu asla alta taşmaz */
+  #chat-drawer.chat-drawer {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    right: 0 !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    width: min(330px, 92vw) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    z-index: 9400 !important;
+    overflow: hidden !important;
+  }
+  #chat-drawer .chat-drawer-header,
+  #chat-drawer .chat-drawer-quick-bar,
+  #chat-drawer .chat-input-bar {
+    flex-shrink: 0 !important;
+  }
+  #chat-drawer .chat-drawer-quick-bar {
+    padding: 4px 8px !important;
+    gap: 4px !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+  }
+  #chat-drawer .chat-messages {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+  }
+  #chat-drawer .chat-input-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 8px 10px !important;
+    background: rgba(6, 15, 22, 0.98) !important;
+    border-top: 1px solid rgba(255, 213, 79, 0.22) !important;
+  }
+  #chat-drawer #chat-input {
+    flex: 1 !important;
+    min-width: 0 !important;
+    padding: 8px 10px !important;
+    font-size: 13px !important;
+  }
+}

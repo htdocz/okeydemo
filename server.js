@@ -1640,7 +1640,9 @@ const server = http.createServer(async (req, res) => {
     const st = dbManager.getSettings();
     const iceServers = [
       { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' }
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
     ];
     if (st.voice_turn_url) {
       const turnObj = { urls: st.voice_turn_url };
