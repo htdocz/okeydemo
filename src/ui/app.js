@@ -2514,7 +2514,11 @@ class AppController {
       }
     }
 
-    // Sıra değiştiyse zamanlayıcıyı güncelle
+    // Sıra değiştiyse zamanlayıcıyı ve Oto Çek / Oto Oyna tetikleyicisini güncelle
+    if (visualActivePlayer !== 0 && this.graceTimerInterval) {
+      clearInterval(this.graceTimerInterval);
+      this.graceTimerInterval = null;
+    }
     const turnKey = `${state.currentRound}_${state.activePlayer}_${state.hasDrawn ? 1 : 0}`;
     if (turnKey !== this.lastServerTurnKey && !state.isRoundOver) {
       const prevPlayerPart = this.lastServerTurnKey ? this.lastServerTurnKey.split('_')[1] : null;
@@ -2522,6 +2526,11 @@ class AppController {
       if (prevPlayerPart !== String(state.activePlayer)) {
         this.startTurnTimer();
       }
+      if (visualActivePlayer === 0 && !this.isSpectator) {
+        this.maybeTriggerAutoTurn();
+      }
+    } else if (visualActivePlayer === 0 && !state.isRoundOver && !this.isSpectator && (this.autoPlay || (this.autoDraw && !state.hasDrawn))) {
+      this.maybeTriggerAutoTurn();
     }
 
     this.renderAll(isFreshDeal);
@@ -3967,7 +3976,7 @@ class AppController {
       const res = this.game.discardTile(0, tile.id);
       if (!res.success) {
         this.showToast(res.reason, true);
-      } else {
+      } else if (!res.pending) {
         this.rackSlots[sourceSlotIndex] = null;
         this.syncHandsFromSlots();
       }
@@ -3991,11 +4000,13 @@ class AppController {
       if (canSteal.canSteal) {
         const res = this.game.stealOkey(0, tile.id, meldIdx);
         if (res.success) {
-          this.rackSlots[sourceSlotIndex] = canSteal.okeyTile;
-          this.syncHandsFromSlots();
-          this.renderAll();
-          this.showToast('Masadaki Okeyi aldınız!');
-          sound.playMeld();
+          if (!res.pending) {
+            this.rackSlots[sourceSlotIndex] = canSteal.okeyTile;
+            this.syncHandsFromSlots();
+            this.renderAll();
+            this.showToast('Masadaki Okeyi aldınız!');
+            sound.playMeld();
+          }
           return;
         }
       }
@@ -4004,11 +4015,13 @@ class AppController {
       if (canLay.canLayOff) {
         const res = this.game.layOffTile(0, tile.id, meldIdx);
         if (res.success) {
-          this.rackSlots[sourceSlotIndex] = null;
-          this.syncHandsFromSlots();
-          this.renderAll();
-          this.showToast('Taşı masaya işlediniz!');
-          sound.playClick();
+          if (!res.pending) {
+            this.rackSlots[sourceSlotIndex] = null;
+            this.syncHandsFromSlots();
+            this.renderAll();
+            this.showToast('Taşı masaya işlediniz!');
+            sound.playClick();
+          }
           return;
         } else {
           this.showToast(res.reason, true);
@@ -4821,6 +4834,8 @@ class AppController {
     const res = this.game.discardTile(0, tileId);
     if (!res.success) {
       this.showToast(res.reason, true);
+    } else if (res.pending) {
+      this.selectedTileIds.clear();
     } else {
       this.selectedTileIds.clear();
       const slotIdx = this.rackSlots ? this.rackSlots.findIndex(t => t && t.id === tileId) : -1;
@@ -4908,6 +4923,8 @@ class AppController {
     const res = this.game.openSeries(0, meldsToOpen);
     if (!res.success) {
       this.showToast(res.reason, true);
+    } else if (res.pending) {
+      this.selectedTileIds.clear();
     } else {
       this.selectedTileIds.clear();
       const openedTileIds = new Set(meldsToOpen.flat().map(t => t.id));
@@ -4977,6 +4994,8 @@ class AppController {
     const res = this.game.openDoubles(0, pairs);
     if (!res.success) {
       this.showToast(res.reason, true);
+    } else if (res.pending) {
+      this.selectedTileIds.clear();
     } else {
       this.selectedTileIds.clear();
       const openedTileIds = new Set(pairs.flat().map(t => t.id));
@@ -5384,7 +5403,11 @@ class AppController {
     if (!modal) return;
 
     const isDraw = !!(data.isDraw || data.finishType === 'draw' || data.winnerIndex === -1 || !data.winnerName);
-    const isWinnerMe = !isDraw && ((data.winnerIndex === 0) || (data.winnerName === this.currentUser?.username));
+    const myCompareIdx = this.isServerAuthoritative ? this.serverSeatIndex : 0;
+    const isWinnerMe = !isDraw && (
+      (typeof data.winnerIndex === 'number' && data.winnerIndex === myCompareIdx) ||
+      (data.winnerName && (data.winnerName === this.currentUser?.username || data.winnerName === this.currentUser?.display_name))
+    );
     const ribbonEl = document.getElementById('celebration-ribbon');
     const titleEl = document.getElementById('celebration-winner-title');
     const finishBadgeEl = document.getElementById('celebration-finish-badge');
@@ -6020,6 +6043,7 @@ class AppController {
 
         if (!this.game.hasDrawn) {
           this.game.drawFromDeck(0);
+          if (this.isServerAuthoritative) return; // game_state_sync yeni taşla tekrar tetikleyecek
         }
 
         setTimeout(() => {
@@ -6044,11 +6068,12 @@ class AppController {
                   const usedCount = best.melds.reduce((s, m) => s + m.length, 0);
                   if (hand.length - usedCount >= 1) {
                     this.game.openSeries(0, best.melds);
+                    if (this.isServerAuthoritative) return; // game_state_sync kalan elle tekrar tetikleyecek
                   }
                 }
               }
-              // Açmışsa işlenecek taşları işle
-              if (this.game.hasOpenedSeries[0] || this.game.hasOpenedDouble[0]) {
+              // Açmışsa işlenecek taşları işle (yerel modda)
+              if (!this.isServerAuthoritative && (this.game.hasOpenedSeries[0] || this.game.hasOpenedDouble[0])) {
                 this.handleAutoLayOff();
               }
             }
