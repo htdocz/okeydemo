@@ -1747,8 +1747,9 @@ class AppController {
         this.showToast(msg.reason, true);
       }
     } else if (msg.type === 'room_update') {
-      if (this.currentRoom && this.currentRoom.id === msg.roomId) {
-        this.updateRoomInfo(msg.room);
+      if (this.currentRoom && this.currentRoom.id === msg.roomId && msg.room) {
+        this.currentRoom = { ...this.currentRoom, ...msg.room };
+        if (msg.room.seats) this.updateTableSeats(msg.room.seats);
       }
     } else if (msg.type === 'round_end') {
       const finishData = msg.result || msg;
@@ -2497,6 +2498,14 @@ class AppController {
     try {
       if (eventName === 'tile_drawn') {
         sound.playClick();
+      } else if (eventName === 'side_tile_returned') {
+        sound.playClick();
+        if (meta.actorSeat === this.serverSeatIndex) {
+          this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
+        }
+      } else if (eventName === 'indicator_claimed') {
+        sound.playFanfare();
+        this.showToast(`⭐ ${meta.actorName || 'Oyuncu'} Gösterge yaptı!`, false);
       } else if (eventName === 'tile_discarded') {
         sound.playDiscard();
       } else if (eventName === 'meld_opened') {
@@ -3519,10 +3528,12 @@ class AppController {
       if (!this.game) return;
       const res = this.game.returnTakenDiscard(0);
       if (res && res.success) {
-        this.selectedTileIds.clear();
-        this.renderAll();
-        sound.playClick();
-        this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
+        if (!res.pending) {
+          this.selectedTileIds.clear();
+          this.renderAll();
+          sound.playClick();
+          this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
+        }
       } else {
         this.showToast(res?.reason || 'Geri verilecek taş yok.', true);
       }
@@ -3536,9 +3547,11 @@ class AppController {
       if (!this.game) return;
       const res = this.game.claimIndicator(0);
       if (res && res.success) {
-        sound.playFanfare();
-        this.showToast('Tebrikler! Gösterge yaptınız, rakiplerinizden 1 puan düşürüldü.');
-        this.updateActionButtons();
+        if (!res.pending) {
+          sound.playFanfare();
+          this.showToast('Tebrikler! Gösterge yaptınız, rakiplerinizden 1 puan düşürüldü.');
+          this.updateActionButtons();
+        }
       } else {
         this.showToast(res ? res.reason : 'Gösterge elinizde bulunmuyor.', true);
       }
@@ -4824,9 +4837,10 @@ class AppController {
       tileId = hand[hand.length - 1].id;
     }
 
-    // 101 Okey Kuralı: İşlek taş yana atılırsa 101 ceza puanı!
+    // 101 Okey Kuralı: İşlek taş yana atılırsa 101 ceza puanı! (Sunucu modunda cezayı sunucu bildirir)
+    const isDuzMode = this.game.rules?.gameType === 'duz';
     const tileObj = this.game.hands[0].find(t => t.id === tileId);
-    if (tileObj && this.game.tableMelds && this.game.tableMelds.length > 0) {
+    if (!this.isServerAuthoritative && !isDuzMode && this.game.hands[0].length > 1 && tileObj && this.game.tableMelds && this.game.tableMelds.length > 0) {
       const isIslek = MeldValidator.isTilePlayableOnTable(tileObj, this.game.tableMelds, this.game.deck.okeyInfo);
       if (isIslek && this.game.rules.hasPenalties) {
         this.showToast('İşlek taş yana atıldığı için 101 ceza puanı uygulandı!', true);
@@ -5020,7 +5034,7 @@ class AppController {
       this.showToast('Sıra sizde değil!', true);
       return;
     }
-    if (this.game.hasOpenedSeries[0] || this.game.hasOpenedDouble[0]) {
+    if (!this.isServerAuthoritative && (this.game.hasOpenedSeries[0] || this.game.hasOpenedDouble[0])) {
       this.game.applyPenalty(0, 101, 'Perleri Geri Toplama');
       this.showToast('Açtığınız perleri geri topladınız! 101 Okey kuralı gereği 101 ceza puanı uygulandı.', true);
       sound.playPenalty();
@@ -5768,7 +5782,7 @@ class AppController {
     if (widget && mediaState.videoId && mediaState.isPlaying && widget.style.display === 'none' && !this.ytManuallyClosed) {
       widget.style.display = 'flex';
       widget.classList.add('minimized');
-      if (!this.ytApiLoaded) this.loadYouTubeApi();
+      if (typeof this.ensureYouTubeIframeApi === 'function') this.ensureYouTubeIframeApi();
     }
 
     // Yerel Sessize Al (Mute) butonu bağlama (bir kez)

@@ -554,7 +554,7 @@ class DatabaseManager {
       const byCode = this.db.prepare('SELECT id FROM users WHERE player_code = ? OR id = ?').get(stripped, num);
       if (byCode) return this.getUserById(byCode.id);
     }
-    const byName = this.db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)').get(raw);
+    const byName = this.db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(display_name) = LOWER(?)').get(stripped, stripped);
     return byName ? this.getUserById(byName.id) : null;
   }
 

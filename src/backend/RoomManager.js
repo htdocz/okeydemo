@@ -1032,6 +1032,11 @@ class RoomManager {
     this.notifyLobby();
   }
 
+  // Bağlantı koptuğunda veya tek oturum kuralıyla çıkarıldığında koltuğu temizle
+  handleDisconnect(ws, userId = null) {
+    return this.leaveRoom(ws, userId);
+  }
+
   // Masaya Mesaj Yayınlama (Hem Oyunculara Hem İzleyicilere)
   broadcastToRoom(room, payload, excludeWs = null) {
     const msg = JSON.stringify(payload);

@@ -1290,12 +1290,14 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/admin/users/update' && req.method === 'POST') {
       const body = await parseJsonBody(req);
       const targetUserId = parseInt(body.userId, 10);
+      const existing = dbManager.getUserById(targetUserId);
+      if (!existing) return sendJson(res, 404, { success: false, reason: 'Kullanıcı bulunamadı.' });
       const updated = dbManager.adminUpdateUser(targetUserId, {
-        chips: parseInt(body.chips, 10),
-        diamonds: parseInt(body.diamonds, 10),
-        level: parseInt(body.level, 10),
-        role: body.role === 'admin' ? 'admin' : (body.role === 'vip' ? 'vip' : 'user'),
-        is_banned: !!body.is_banned
+        chips: (body.chips !== undefined && !isNaN(parseInt(body.chips, 10))) ? parseInt(body.chips, 10) : existing.chips,
+        diamonds: (body.diamonds !== undefined && !isNaN(parseInt(body.diamonds, 10))) ? parseInt(body.diamonds, 10) : existing.diamonds,
+        level: (body.level !== undefined && !isNaN(parseInt(body.level, 10))) ? parseInt(body.level, 10) : existing.level,
+        role: body.role !== undefined ? (body.role === 'admin' ? 'admin' : (body.role === 'vip' ? 'vip' : 'user')) : existing.role,
+        is_banned: body.is_banned !== undefined ? !!body.is_banned : !!existing.is_banned
       });
       return sendJson(res, 200, { success: true, user: updated });
     }
