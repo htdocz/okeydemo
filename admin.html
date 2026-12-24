@@ -639,7 +639,7 @@
         <div class="live-badge">
           <span class="pulse-dot"></span> Canlı Sistem Aktif
         </div>
-        <button class="btn btn-outline btn-sm" onclick="fetchFullData()">
+        <button class="btn btn-outline btn-sm" onclick="fetchFullData(true)">
           🔄 Verileri Yenile
         </button>
         <button class="btn btn-danger btn-sm" onclick="adminLogout()">
@@ -1663,7 +1663,7 @@
       document.getElementById('admin-login-overlay').classList.add('open');
     }
 
-    async function fetchFullData() {
+    async function fetchFullData(forcePopulateSettings = false) {
       try {
         const res = await adminFetch('/api/admin/stats');
         const data = await res.json();
@@ -1685,7 +1685,11 @@
             document.getElementById('stat-memory').textContent = `Heap: ${mb} MB`;
           }
 
-          if (s.settings) {
+          // Ayar kutularını yalnızca ilk yüklemede veya kullanıcı manuel yenileyince/kaydedince doldur!
+          // Arka plandaki 8 sn'lik istatistik yenilemesi yazılan SMTP/PayTR/OAuth bilgilerini ASLA sıfırlamaz.
+          const shouldFillSettings = forcePopulateSettings || !window.__adminSettingsLoaded;
+          if (s.settings && shouldFillSettings) {
+            window.__adminSettingsLoaded = true;
             const setVal = (id, val) => {
               const el = document.getElementById(id);
               if (el && val !== undefined && document.activeElement !== el) el.value = val;
@@ -2177,7 +2181,7 @@
         const data = await res.json();
         if (data.success) {
           showToast('Sistem ve ekonomi ayarları başarıyla kaydedildi!');
-          fetchFullData();
+          fetchFullData(true);
         } else {
           showToast(data.reason || 'Kaydetme başarısız!', 'error');
         }
@@ -2201,11 +2205,11 @@
         document.getElementById('admin-avatar-char').textContent = (data.user.username[0] || 'A').toUpperCase();
 
         // Verileri Yükle
-        fetchFullData();
+        fetchFullData(true);
         loadAdminTickets();
         loadAdminAnnouncements();
         if (!window.__statsInterval) {
-          window.__statsInterval = setInterval(fetchFullData, 3000);
+          window.__statsInterval = setInterval(() => fetchFullData(false), 8000);
         }
       } catch (e) {
         document.getElementById('admin-login-overlay').classList.add('open');
