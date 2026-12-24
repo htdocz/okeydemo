@@ -4412,9 +4412,9 @@ class AppController {
       let boardScale;
 
       if (isMobile) {
-        // Mobilde ıstaka ve taşlar ahşap rayı %100 doldurur; masa ortası da üstte ıstakanın üstüne taşmadan oturur
-        rackScale = Math.min(0.88, (w - 16) / 1060, (h * 0.44) / 215);
-        boardScale = Math.min(0.76, (w - 140) / 860, (h * 0.44) / 250);
+        // Mobilde Seri Diz/Çift Diz ıstakanın üstüne alındığı için ıstaka ekran genişliğinden tam yararlanır
+        rackScale = Math.min(0.90, (w - 16) / 995, (h * 0.42) / 225);
+        boardScale = Math.min(0.74, (w - 140) / 860, (h * 0.40) / 250);
         rackScale = Math.max(0.45, rackScale);
         boardScale = Math.max(0.42, boardScale);
       } else {
