@@ -4128,6 +4128,35 @@ class AppController {
     const rackEval = this.evaluateRackMelds();
     const validIds = rackEval.validTileIds || new Set();
 
+    // 101 Okey: El açıldıktan sonra masadaki kendi veya başkalarının perlerine/çiftlerine işlek olan taşları tespit et
+    const islekIds = new Set();
+    const isDuzMode = this.game?.rules?.gameType === 'duz';
+    const iHaveOpened = !!(this.game?.hasOpenedSeries?.[0] || this.game?.hasOpenedDouble?.[0]);
+    const okeyInfo = this.game?.deck?.okeyInfo;
+    if (!isDuzMode && iHaveOpened && okeyInfo) {
+      const tableMelds = this.game?.tableMelds || [];
+      const handTiles = (this.game?.hands?.[0] || []).filter(Boolean);
+      if (tableMelds.length > 0) {
+        for (const t of handTiles) {
+          if (t.isOkey) continue;
+          if (MeldValidator.isTilePlayableOnTable(t, tableMelds, okeyInfo)) {
+            islekIds.add(t.id);
+          } else if (tableMelds.some(m => MeldValidator.canStealOkey(t, m, okeyInfo).canSteal)) {
+            islekIds.add(t.id);
+          }
+        }
+      }
+      const anyPairOpened = Array.isArray(this.game?.hasOpenedDouble) && this.game.hasOpenedDouble.some(Boolean);
+      if (anyPairOpened && this.botHelper && handTiles.length >= 2) {
+        const pairs = this.botHelper.findPairs(handTiles, okeyInfo) || [];
+        for (const pair of pairs) {
+          for (const pt of pair) {
+            if (pt && !pt.isOkey) islekIds.add(pt.id);
+          }
+        }
+      }
+    }
+
     for (let slotIdx = 0; slotIdx < 28; slotIdx++) {
       const tile = this.rackSlots[slotIdx];
       const slotEl = document.createElement('div');
@@ -4142,6 +4171,16 @@ class AppController {
         // Istakada geçerli per/seri oluşturan taşlar yeşil parlar
         if (validIds.has(tile.id)) {
           tileEl.classList.add('in-valid-meld');
+        }
+
+        // El açıldıktan sonra masaya (kendine veya başkasına) işlek taş işareti
+        if (islekIds.has(tile.id)) {
+          tileEl.classList.add('is-islek');
+          tileEl.title = 'İşlek Taş — Masadaki pere/çifte işlenebilir';
+          const islekMark = document.createElement('span');
+          islekMark.className = 'tile-islek-mark';
+          islekMark.textContent = '▲';
+          tileEl.appendChild(islekMark);
         }
 
 
