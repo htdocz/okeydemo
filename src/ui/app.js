@@ -3331,6 +3331,10 @@ class AppController {
 
         let graceSecs = 10;
         this.graceTimerInterval = setInterval(() => {
+          if (!this.game || this.game.isRoundOver || this.game.activePlayer !== 0) {
+            clearInterval(this.graceTimerInterval);
+            return;
+          }
           if (graceSecs > 0) {
             graceSecs--;
             const titleEl = document.getElementById('turn-title');
@@ -7988,7 +7992,34 @@ class AppController {
       } catch (e) {}
     });
 
-    // Canlı TV Penceresi Kontrolleri
+    // Canlı TV Penceresi Kontrolleri & Üst Bar "📺 TV" Butonu (Ses'in yanında)
+    document.getElementById('btn-top-tv')?.addEventListener('click', async () => {
+      sound.playClick();
+      const w = document.getElementById('tv-broadcast-widget');
+      if (w && w.style.display !== 'none') {
+        this.destroyTvPlayer();
+        w.style.display = 'none';
+        return;
+      }
+      try {
+        const res = await fetch('/api/tv/status');
+        const data = await res.json();
+        if (data.success && data.tv && data.tv.enabled && data.tv.url) {
+          this.applyTvBroadcast(data.tv);
+          const b = document.getElementById('tv-widget-body');
+          if (b) b.style.display = 'block';
+          return;
+        }
+      } catch (e) {}
+      if (this.activeTvState && this.activeTvState.enabled && this.activeTvState.url) {
+        this.applyTvBroadcast(this.activeTvState);
+        const b = document.getElementById('tv-widget-body');
+        if (b) b.style.display = 'block';
+      } else {
+        this.showToast('📺 Şu an aktif canlı TV yayını yok. Yönetici yayın başlattığında buradan izleyebilirsiniz.');
+      }
+    });
+
     document.getElementById('btn-tv-close')?.addEventListener('click', () => {
       this.destroyTvPlayer();
       const w = document.getElementById('tv-broadcast-widget');
