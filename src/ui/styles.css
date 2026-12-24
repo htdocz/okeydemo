@@ -5535,6 +5535,281 @@ button.is-loading {
 }
 
 /* ========================================================
+   21. MASA İÇİ MİNİ PROFİL PENCERESİ (FACEBOOK TARZI) & AVATAR BÜYÜTME
+   ======================================================== */
+.seat:not(.empty-seat) {
+  cursor: pointer;
+}
+.seat:not(.empty-seat):hover .avatar-wrap {
+  filter: brightness(1.12);
+  transform: scale(1.04);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.avatar-zoomable {
+  cursor: zoom-in !important;
+}
+
+.profile-stats-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+.profile-stat-box.pstat-winrate .pstat-val { color: #ffd54f; }
+.profile-stat-box.pstat-wins .pstat-val { color: #34d399; }
+.profile-stat-box.pstat-losses .pstat-val { color: #f87171; }
+
+.mini-profile-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9750;
+  background: rgba(2, 8, 16, 0.58);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+.mini-profile-overlay.open {
+  display: flex;
+}
+
+.mini-profile-card {
+  position: relative;
+  width: min(340px, 92vw);
+  background: linear-gradient(160deg, #0d2233 0%, #07131e 100%);
+  border: 1.5px solid rgba(255, 213, 79, 0.45);
+  border-radius: 16px;
+  padding: 16px 16px 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 24px rgba(56, 189, 248, 0.12);
+  color: #f1f5f9;
+  animation: gift-pop-in 0.18s ease-out forwards;
+}
+
+.mini-profile-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mini-profile-close:hover {
+  background: rgba(239, 68, 68, 0.35);
+  border-color: rgba(239, 68, 68, 0.7);
+  color: #fff;
+}
+
+.mini-profile-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 26px;
+}
+
+.mini-profile-avatar-wrap {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(135deg, #ffd54f, #f59e0b);
+  cursor: zoom-in;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+.mini-profile-avatar-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+.mini-prof-zoom-hint {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #0b1926;
+  border: 1px solid rgba(255, 213, 79, 0.6);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.mini-profile-ident {
+  min-width: 0;
+  flex: 1;
+}
+.mini-profile-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mini-profile-name-row h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-prof-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+.mini-prof-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+.mini-prof-rank {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd54f;
+  background: rgba(255, 213, 79, 0.12);
+  border: 1px solid rgba(255, 213, 79, 0.28);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.mini-profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-top: 12px;
+}
+.mini-stat-box {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 7px 6px;
+  text-align: center;
+}
+.mini-stat-val {
+  display: block;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+.mini-stat-lbl {
+  display: block;
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+.mini-stat-rate .mini-stat-val { color: #ffd54f; }
+.mini-stat-win .mini-stat-val { color: #34d399; }
+.mini-stat-loss .mini-stat-val { color: #f87171; }
+
+.mini-profile-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.mini-profile-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mini-profile-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+/* Ortalanmış Profil Fotoğrafı Büyütme (Avatar Lightbox) */
+.avatar-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9850;
+  background: rgba(2, 6, 14, 0.82);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.avatar-lightbox-overlay.open {
+  display: flex;
+}
+.avatar-lightbox-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background: rgba(11, 25, 38, 0.96);
+  border: 2px solid rgba(255, 213, 79, 0.55);
+  border-radius: 18px;
+  padding: 18px;
+  max-width: 90vw;
+  max-height: 88dvh;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
+  animation: gift-pop-in 0.18s ease-out forwards;
+}
+.avatar-lightbox-close {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid #ffd54f;
+  background: #0b1926;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
+}
+.avatar-lightbox-close:hover {
+  background: #dc2626;
+  border-color: #fca5a5;
+}
+.avatar-lightbox-box img {
+  width: min(300px, 72vw, 60dvh);
+  height: min(300px, 72vw, 60dvh);
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  background: #07131e;
+}
+.avatar-lightbox-caption {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffd54f;
+  text-align: center;
+}
+
+/* ========================================================
    20. CANLI BİLDİRİM ROZETLERİ (1, 2, 3...) & BODY-LEVEL MASA SOHBETİ
    ======================================================== */
 .lobby-quick-tile {

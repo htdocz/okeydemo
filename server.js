@@ -1171,6 +1171,49 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, users: onlineList });
   }
 
+  // Oyuncu Herkese Açık Profil Özeti (Masa içi tıklama kartı için)
+  if (pathname === '/api/users/public' && req.method === 'GET') {
+    const reqId = parseInt(parsedUrl.searchParams.get('id') || '0', 10);
+    const reqUsername = (parsedUrl.searchParams.get('username') || '').trim();
+    let targetUser = null;
+    if (reqId > 0) {
+      targetUser = dbManager.getUserById(reqId);
+    } else if (reqUsername) {
+      const byName = dbManager.getUserByUsername(reqUsername);
+      if (byName) targetUser = dbManager.getUserById(byName.id);
+    }
+    if (!targetUser) {
+      return sendJson(res, 404, { success: false, reason: 'Oyuncu bulunamadı.' });
+    }
+    const wins = Number(targetUser.wins || 0);
+    const gamesPlayed = Number(targetUser.games_played || 0);
+    const losses = Math.max(0, gamesPlayed - wins);
+    const winRate = gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
+    const rankInfo = dbManager.getRankInfo(targetUser.rank_points || 0);
+
+    return sendJson(res, 200, {
+      success: true,
+      profile: {
+        id: targetUser.id,
+        player_code: targetUser.player_code || String(100000 + targetUser.id),
+        username: targetUser.username,
+        display_name: targetUser.display_name || targetUser.username,
+        avatar: targetUser.avatar || 'ali.webp',
+        level: targetUser.level || 1,
+        rank_points: targetUser.rank_points || 0,
+        rankInfo,
+        chips: targetUser.chips || 0,
+        wins,
+        losses,
+        games_played: gamesPlayed,
+        win_rate: winRate,
+        role: targetUser.role || 'user',
+        equipped_frame: targetUser.equipped_frame || 'default',
+        created_at: targetUser.created_at || null
+      }
+    });
+  }
+
   // ==========================================
   // 3. ODALAR & MASALAR (ROOMS API)
   // ==========================================

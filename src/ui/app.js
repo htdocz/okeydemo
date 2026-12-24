@@ -355,6 +355,16 @@ class AppController {
     if (profDiam) profDiam.textContent = (user.diamonds || 0).toLocaleString('tr-TR');
     const profLvl = document.getElementById('prof-level-val');
     if (profLvl) profLvl.textContent = user.level || 1;
+    const uWins = Number(user.wins || 0);
+    const uGames = Number(user.games_played || 0);
+    const uLosses = Math.max(0, uGames - uWins);
+    const uWinRate = uGames > 0 ? Math.round((uWins / uGames) * 100) : 0;
+    const profWinRate = document.getElementById('prof-winrate-val');
+    if (profWinRate) profWinRate.textContent = `%${uWinRate}`;
+    const profWins = document.getElementById('prof-wins-val');
+    if (profWins) profWins.textContent = uWins.toLocaleString('tr-TR');
+    const profLosses = document.getElementById('prof-losses-val');
+    if (profLosses) profLosses.textContent = uLosses.toLocaleString('tr-TR');
     const profEmail = document.getElementById('prof-email-input');
     if (profEmail && document.activeElement !== profEmail) profEmail.value = user.email || '';
 
@@ -792,6 +802,17 @@ class AppController {
       document.getElementById('modal-profile')?.classList.add('open');
     });
 
+    // Kendi profil fotoğrafına tıklayınca büyüt (Lightbox)
+    document.getElementById('prof-avatar-img')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const src = e.currentTarget.src;
+      const name = this.currentUser?.display_name || this.currentUser?.username || 'Profil Fotoğrafı';
+      this.openAvatarLightbox(src, name);
+    });
+
+    // Masa içi rakip/oyuncu mini profil penceresi & Avatar Lightbox bağla
+    this.bindTableSeatMiniProfiles();
+
     // Hazır Avatar Seçimi
     document.querySelectorAll('.quick-av-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -917,6 +938,185 @@ class AppController {
         this.showToast('Fotoğraf yüklenirken hata oluştu.', true);
       }
     });
+  }
+
+  // ========================================================
+  // 2.1.5 MASA İÇİ MİNİ PROFİL PENCERESİ & AVATAR BÜYÜTME
+  // ========================================================
+  openAvatarLightbox(src, caption = '') {
+    const overlay = document.getElementById('avatar-lightbox-overlay');
+    const imgEl = document.getElementById('avatar-lightbox-img');
+    const capEl = document.getElementById('avatar-lightbox-caption');
+    if (!overlay || !imgEl) return;
+    imgEl.src = src || './public/gfx/ali.webp';
+    if (capEl) capEl.textContent = caption || '';
+    overlay.classList.add('open');
+  }
+
+  bindTableSeatMiniProfiles() {
+    const miniOverlay = document.getElementById('player-mini-profile-overlay');
+    const lightboxOverlay = document.getElementById('avatar-lightbox-overlay');
+
+    document.getElementById('btn-close-mini-profile')?.addEventListener('click', () => {
+      miniOverlay?.classList.remove('open');
+    });
+    miniOverlay?.addEventListener('click', (e) => {
+      if (e.target === miniOverlay) miniOverlay.classList.remove('open');
+    });
+
+    document.getElementById('btn-close-avatar-lightbox')?.addEventListener('click', () => {
+      lightboxOverlay?.classList.remove('open');
+    });
+    lightboxOverlay?.addEventListener('click', (e) => {
+      if (e.target === lightboxOverlay) lightboxOverlay.classList.remove('open');
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        lightboxOverlay?.classList.remove('open');
+        miniOverlay?.classList.remove('open');
+      }
+    });
+
+    // Mini profil içindeki fotoğrafa tıklayınca büyüt
+    document.getElementById('mini-prof-avatar-wrap')?.addEventListener('click', () => {
+      const img = document.getElementById('mini-prof-avatar');
+      const name = document.getElementById('mini-prof-name')?.textContent || '';
+      if (img) this.openAvatarLightbox(img.src, name);
+    });
+
+    // Masadaki rakip/oyuncu koltuklarına tıklayınca Facebook tarzı mini profil aç
+    for (let i = 1; i <= 3; i++) {
+      const seatEl = document.getElementById(`seat-${i}`);
+      if (!seatEl) continue;
+      seatEl.addEventListener('click', (e) => {
+        if (seatEl.classList.contains('empty-seat')) return;
+        e.stopPropagation();
+        sound.playClick();
+        let seatData = null;
+        try {
+          if (seatEl.dataset.player) seatData = JSON.parse(seatEl.dataset.player);
+        } catch (err) {}
+        if (!seatData) {
+          const fallbackName = seatEl.querySelector('.player-name')?.textContent?.trim();
+          const fallbackImg = seatEl.querySelector('.avatar-wrap img')?.getAttribute('src');
+          if (!fallbackName || fallbackName.includes('Bekleniyor')) return;
+          seatData = { name: fallbackName, avatar: fallbackImg || 'ali.webp', isBot: true, level: 2 };
+        }
+        this.openSeatMiniProfile(seatData, i);
+      });
+    }
+  }
+
+  async openSeatMiniProfile(seatData, seatVisualIndex = 1) {
+    const overlay = document.getElementById('player-mini-profile-overlay');
+    if (!overlay || !seatData) return;
+
+    const avEl = document.getElementById('mini-prof-avatar');
+    const nameEl = document.getElementById('mini-prof-name');
+    const tagEl = document.getElementById('mini-prof-tag');
+    const subEl = document.getElementById('mini-prof-sub');
+    const rankEl = document.getElementById('mini-prof-rank');
+    const rateEl = document.getElementById('mini-prof-winrate');
+    const winsEl = document.getElementById('mini-prof-wins');
+    const lossesEl = document.getElementById('mini-prof-losses');
+    const chipsEl = document.getElementById('mini-prof-chips');
+    const gamesEl = document.getElementById('mini-prof-total-games');
+    const btnAddFriend = document.getElementById('btn-mini-add-friend');
+    const btnSendGift = document.getElementById('btn-mini-send-gift');
+
+    const isBot = !!seatData.isBot || !seatData.dbId;
+    const isSelf = !isBot && this.currentUser && seatData.dbId === this.currentUser.id;
+    const displayName = seatData.display_name || seatData.name || 'Oyuncu';
+    const avatarSrc = this.getAvatarUrl(seatData.avatar);
+
+    if (avEl) avEl.src = avatarSrc;
+    if (nameEl) nameEl.textContent = displayName;
+    if (tagEl) tagEl.textContent = isBot ? '🤖 BOT' : `#${seatData.player_code || (100000 + (seatData.dbId || 0))}`;
+    if (subEl) subEl.textContent = isBot ? `Yapay Zeka • Seviye ${seatData.level || 2}` : `@${seatData.username || seatData.name} • Seviye ${seatData.level || 1}`;
+    if (rankEl) rankEl.textContent = isBot ? '🤖 Akıllı Masa Botu' : '⏳ Bilgiler yükleniyor...';
+    if (rateEl) rateEl.textContent = isBot ? '%54' : '...';
+    if (winsEl) winsEl.textContent = isBot ? '42' : '...';
+    if (lossesEl) lossesEl.textContent = isBot ? '36' : '...';
+    if (chipsEl) chipsEl.textContent = isBot ? '250.000' : '...';
+    if (gamesEl) gamesEl.textContent = isBot ? '🎮 78 El' : '🎮 ...';
+
+    if (btnAddFriend) {
+      btnAddFriend.style.display = (!isBot && !isSelf) ? 'inline-flex' : 'none';
+      btnAddFriend.disabled = false;
+      btnAddFriend.textContent = '➕ Arkadaş Ekle';
+      btnAddFriend.onclick = async () => {
+        if (!this.authToken) {
+          this.showToast('Arkadaş eklemek için giriş yapmalısınız.', true);
+          return;
+        }
+        btnAddFriend.disabled = true;
+        btnAddFriend.textContent = '⏳ Ekleniyor...';
+        try {
+          const targetCode = seatData.username || seatData.name || String(seatData.dbId || '');
+          const res = await fetch('/api/friends/add', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${this.authToken}`
+            },
+            body: JSON.stringify({ username: targetCode })
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            this.showToast(data.message || `${displayName} arkadaş olarak eklendi!`);
+            btnAddFriend.textContent = '✅ Arkadaş Eklendi';
+          } else {
+            this.showToast(data.reason || 'Arkadaş eklenemedi.', true);
+            btnAddFriend.disabled = false;
+            btnAddFriend.textContent = '➕ Arkadaş Ekle';
+          }
+        } catch (e) {
+          this.showToast('Bağlantı hatası.', true);
+          btnAddFriend.disabled = false;
+          btnAddFriend.textContent = '➕ Arkadaş Ekle';
+        }
+      };
+    }
+
+    if (btnSendGift) {
+      btnSendGift.style.display = isSelf ? 'none' : 'inline-flex';
+      btnSendGift.onclick = () => {
+        overlay.classList.remove('open');
+        const teaBtn = document.getElementById('btn-top-tea');
+        if (teaBtn) teaBtn.click();
+      };
+    }
+
+    overlay.classList.add('open');
+
+    // Gerçek oyuncuysa sunucudan güncel istatistikleri çek
+    if (!isBot) {
+      try {
+        const qs = seatData.dbId
+          ? `id=${encodeURIComponent(seatData.dbId)}`
+          : `username=${encodeURIComponent(seatData.username || seatData.name)}`;
+        const res = await fetch(`/api/users/public?${qs}`);
+        const data = await res.json();
+        if (res.ok && data.success && data.profile) {
+          const p = data.profile;
+          if (avEl) avEl.src = this.getAvatarUrl(p.avatar);
+          if (nameEl) nameEl.textContent = p.display_name || p.username;
+          if (tagEl) tagEl.textContent = `#${p.player_code}`;
+          if (subEl) subEl.textContent = `@${p.username} • Seviye ${p.level}`;
+          const rIcon = p.rankInfo?.icon || '🥉';
+          const rTitle = p.rankInfo?.title || 'Acemi';
+          if (rankEl) rankEl.textContent = p.role === 'admin'
+            ? `👑 Yönetici • ${rIcon} ${rTitle} (${p.rank_points} Puan)`
+            : `${rIcon} ${rTitle} • ${p.rank_points} Rütbe Puanı`;
+          if (rateEl) rateEl.textContent = `%${p.win_rate}`;
+          if (winsEl) winsEl.textContent = (p.wins || 0).toLocaleString('tr-TR');
+          if (lossesEl) lossesEl.textContent = (p.losses || 0).toLocaleString('tr-TR');
+          if (chipsEl) chipsEl.textContent = (p.chips || 0).toLocaleString('tr-TR');
+          if (gamesEl) gamesEl.textContent = `🎮 ${(p.games_played || 0).toLocaleString('tr-TR')} El`;
+        }
+      } catch (e) {}
+    }
   }
 
   // ========================================================

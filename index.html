@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.7.4">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.7.5">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -802,7 +802,7 @@
       </div>
       <div class="profile-details-card">
         <div class="profile-avatar-large">
-          <img src="./public/gfx/ali.webp" id="prof-avatar-img" alt="Avatar">
+          <img src="./public/gfx/ali.webp" id="prof-avatar-img" class="avatar-zoomable" alt="Avatar" title="Fotoğrafı büyütmek için tıklayın">
         </div>
         <div class="profile-info-block">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -845,6 +845,18 @@
         <div class="profile-stat-box">
           <span class="pstat-val" id="prof-level-val">1</span>
           <span class="pstat-lbl">Seviye</span>
+        </div>
+        <div class="profile-stat-box pstat-winrate">
+          <span class="pstat-val" id="prof-winrate-val">%0</span>
+          <span class="pstat-lbl">Kazanma Oranı</span>
+        </div>
+        <div class="profile-stat-box pstat-wins">
+          <span class="pstat-val" id="prof-wins-val">0</span>
+          <span class="pstat-lbl">Kazanılan El</span>
+        </div>
+        <div class="profile-stat-box pstat-losses">
+          <span class="pstat-val" id="prof-losses-val">0</span>
+          <span class="pstat-lbl">Kaybedilen El</span>
         </div>
       </div>
 
@@ -1472,7 +1484,62 @@
     </div>
   </footer>
 
+  <!-- 15. Masa İçi Mini Oyuncu Profili Kartı (Facebook Tarzı Hızlı Pencere) -->
+  <div class="mini-profile-overlay" id="player-mini-profile-overlay">
+    <div class="mini-profile-card" id="player-mini-profile-card">
+      <button type="button" class="mini-profile-close" id="btn-close-mini-profile" title="Kapat">✕</button>
+      <div class="mini-profile-header">
+        <div class="mini-profile-avatar-wrap" id="mini-prof-avatar-wrap" title="Fotoğrafı büyütmek için tıklayın">
+          <img src="./public/gfx/ali.webp" id="mini-prof-avatar" class="avatar-zoomable" alt="Oyuncu">
+          <span class="mini-prof-zoom-hint">🔍</span>
+        </div>
+        <div class="mini-profile-ident">
+          <div class="mini-profile-name-row">
+            <h3 id="mini-prof-name">Oyuncu</h3>
+            <span class="mini-prof-tag" id="mini-prof-tag">#100001</span>
+          </div>
+          <div class="mini-prof-sub" id="mini-prof-sub">@oyuncu • Seviye 1</div>
+          <div class="mini-prof-rank" id="mini-prof-rank">🥉 Acemi • 0 Puan</div>
+        </div>
+      </div>
+
+      <div class="mini-profile-stats">
+        <div class="mini-stat-box mini-stat-rate">
+          <span class="mini-stat-val" id="mini-prof-winrate">%0</span>
+          <span class="mini-stat-lbl">Kazanma</span>
+        </div>
+        <div class="mini-stat-box mini-stat-win">
+          <span class="mini-stat-val" id="mini-prof-wins">0</span>
+          <span class="mini-stat-lbl">Kazandığı</span>
+        </div>
+        <div class="mini-stat-box mini-stat-loss">
+          <span class="mini-stat-val" id="mini-prof-losses">0</span>
+          <span class="mini-stat-lbl">Kaybettiği</span>
+        </div>
+      </div>
+
+      <div class="mini-profile-meta" id="mini-prof-meta">
+        <span>🪙 <strong id="mini-prof-chips">0</strong> Çip</span>
+        <span id="mini-prof-total-games">🎮 0 El</span>
+      </div>
+
+      <div class="mini-profile-actions" id="mini-prof-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-mini-add-friend">➕ Arkadaş Ekle</button>
+        <button type="button" class="btn btn-gold btn-sm" id="btn-mini-send-gift">☕ Hediye Gönder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 16. Profil Fotoğrafı Büyütme (Avatar Lightbox) -->
+  <div class="avatar-lightbox-overlay" id="avatar-lightbox-overlay">
+    <div class="avatar-lightbox-box">
+      <button type="button" class="avatar-lightbox-close" id="btn-close-avatar-lightbox" title="Kapat">✕</button>
+      <img src="./public/gfx/ali.webp" id="avatar-lightbox-img" alt="Profil Fotoğrafı">
+      <div class="avatar-lightbox-caption" id="avatar-lightbox-caption">Oyuncu</div>
+    </div>
+  </div>
+
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.7.4"></script>
+  <script type="module" src="./src/ui/app.js?v=2.7.5"></script>
 </body>
 </html>
