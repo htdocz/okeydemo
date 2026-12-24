@@ -257,12 +257,13 @@ class AuthManager {
     return { success: true, user };
   }
 
-  // Google & Facebook OAuth ile Otomatik Giriş / Kayıt
-  loginOrRegisterOAuth({ provider, oauthId, displayName, avatarUrl }) {
+  // Google OAuth ile Otomatik Giriş / Mevcut E-posta Hesabına Bağlama / Kayıt
+  loginOrRegisterOAuth({ provider, oauthId, email = '', displayName, avatarUrl }) {
     if (!provider || !oauthId) {
       return { success: false, reason: 'Geçersiz sosyal giriş verisi.' };
     }
 
+    // 1. Önce doğrudan OAuth ID ile bağlı hesabı ara
     let user = dbManager.getUserByOAuth(provider, oauthId);
     if (user) {
       if (user.is_banned) {
@@ -270,6 +271,21 @@ class AuthManager {
       }
       const token = this.createSession(user);
       return { success: true, token, user: dbManager.getUserById(user.id) };
+    }
+
+    // 2. Aynı e-posta ile daha önce normal kayıt olunmuşsa Google girişini o hesaba bağla!
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (cleanEmail) {
+      const existingByEmail = dbManager.getUserByEmail(cleanEmail);
+      if (existingByEmail) {
+        if (existingByEmail.is_banned) {
+          return { success: false, reason: 'Bu hesap yasaklanmıştır.' };
+        }
+        dbManager.linkOAuthAccount(existingByEmail.id, provider, oauthId, cleanEmail);
+        const linkedUser = dbManager.getUserById(existingByEmail.id);
+        const token = this.createSession(linkedUser);
+        return { success: true, linked: true, token, user: linkedUser };
+      }
     }
 
     // Benzersiz temiz kullanıcı adı üret
@@ -306,6 +322,9 @@ class AuthManager {
       oauth_provider: provider,
       oauth_id: String(oauthId)
     });
+    if (cleanEmail && typeof dbManager.updateUserEmail === 'function') {
+      try { dbManager.updateUserEmail(newUserId, cleanEmail); } catch (e) {}
+    }
 
     const createdUser = dbManager.getUserById(newUserId);
     const token = this.createSession(createdUser);

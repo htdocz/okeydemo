@@ -596,6 +596,23 @@ class DatabaseManager {
     return stmt.get(provider, String(oauthId));
   }
 
+  getUserByEmail(email) {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return null;
+    const stmt = this.db.prepare('SELECT * FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1');
+    return stmt.get(clean);
+  }
+
+  linkOAuthAccount(userId, provider, oauthId, email = '') {
+    const cleanEmail = String(email || '').trim();
+    this.db.prepare(`
+      UPDATE users
+      SET oauth_provider = ?, oauth_id = ?, email = CASE WHEN (email IS NULL OR TRIM(email) = '') AND ? != '' THEN ? ELSE email END
+      WHERE id = ?
+    `).run(provider, String(oauthId), cleanEmail, cleanEmail, userId);
+    this.mirrorToMysql('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [provider, String(oauthId), userId]);
+  }
+
   createUser({ username, password_hash, salt, chips, diamonds, avatar, role = 'user', oauth_provider = null, oauth_id = null }) {
     const stmt = this.db.prepare(`
       INSERT INTO users (username, password_hash, salt, chips, diamonds, avatar, role, oauth_provider, oauth_id)

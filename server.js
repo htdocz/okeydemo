@@ -120,7 +120,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = parsedUrl.pathname;
+  let pathname = parsedUrl.pathname.replace(/\/{2,}/g, '/');
+  if (pathname.startsWith('/httpdocs/')) pathname = pathname.slice('/httpdocs'.length);
+  if (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
 
   // Google reCAPTCHA v2 Sunucu Doğrulaması (Admin Panelden Aç/Kapa)
   const verifyRecaptchaIfEnabled = async (body) => {
@@ -264,6 +266,7 @@ const server = http.createServer(async (req, res) => {
       const authRes = authManager.loginOrRegisterOAuth({
         provider: 'google',
         oauthId: profile.id,
+        email: profile.email || '',
         displayName: profile.name || profile.given_name || (profile.email ? profile.email.split('@')[0] : 'GoogleOyuncu'),
         avatarUrl: profile.picture || 'ali.webp'
       });
@@ -1783,8 +1786,39 @@ const server = http.createServer(async (req, res) => {
 
   const extLower = path.extname(cleanUrlPath).toLowerCase();
   const forbiddenExts = new Set(['.sqlite', '.sqlite3', '.db', '.env', '.php', '.sh', '.bat', '.sql', '.md', '.lock', '.log']);
+  if (pathname.startsWith('/api/')) {
+    return sendJson(res, 404, { success: false, reason: 'API ucu bulunamadı.', path: pathname });
+  }
   if (!isAllowedPublicFile || forbiddenExts.has(extLower) || cleanUrlPath.includes('..') || cleanUrlPath.includes('\\')) {
     return sendJson(res, 403, { error: 'Bu kaynağa erişim güvenlik nedeniyle engellendi.' });
+  }
+
+  const resolveIndexHtmlPath = () => {
+    const candidates = [
+      path.join(__dirname, 'index.html'),
+      path.join(__dirname, 'index.html.autoconfig-bak'),
+      path.join(__dirname, 'public', 'app.html')
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) return p;
+    }
+    return candidates[0];
+  };
+
+  if (cleanUrlPath === '/index.html') {
+    const idxPath = resolveIndexHtmlPath();
+    fs.readFile(idxPath, (idxErr, content) => {
+      if (idxErr) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+        return res.end('404 Sayfa Bulunamadı');
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=UTF-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate'
+      });
+      res.end(content);
+    });
+    return;
   }
 
   let filePath = path.join(__dirname, cleanUrlPath);
@@ -1797,11 +1831,11 @@ const server = http.createServer(async (req, res) => {
 
   fs.stat(normalizedPath, (err, stats) => {
     if (err || !stats.isFile()) {
-      // 404 durumunda index.html döndür
-      const fallbackIndex = path.join(__dirname, 'index.html');
+      // 404 durumunda index.html (veya Plesk autoconfig-bak / public/app.html) döndür
+      const fallbackIndex = resolveIndexHtmlPath();
       fs.readFile(fallbackIndex, (fbErr, content) => {
         if (fbErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
           return res.end('404 Sayfa Bulunamadı');
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
@@ -2469,7 +2503,7 @@ setInterval(() => {
   } catch (e) {}
 }, 5 * 60 * 1000);
 
-server.listen(PORT, HOST, () => {
+const onServerListening = () => {
   const cfg = getRuntimeConfig();
   console.log('=================================================');
   console.log(`🎮 101 OKEY PRO FULL STACK SUNUCUSU AKTİF!`);
@@ -2481,4 +2515,14 @@ server.listen(PORT, HOST, () => {
   console.log(`👉 Facebook OAuth: ${cfg.facebook_app_id ? 'AKTİF' : 'Bekliyor (config.json / Admin)'}`);
   console.log(`👉 Varsayılan Admin: admin / admin123`);
   console.log('=================================================');
-});
+};
+
+// Plesk / Phusion Passenger & Unix Socket tam uyumluluğu
+const isSocketPath = typeof PORT === 'string' && isNaN(Number(PORT));
+if (typeof PhusionPassenger !== 'undefined' && !process.env.PORT) {
+  server.listen('passenger', onServerListening);
+} else if (isSocketPath) {
+  server.listen(PORT, onServerListening);
+} else {
+  server.listen(Number(PORT) || 3000, HOST, onServerListening);
+}
