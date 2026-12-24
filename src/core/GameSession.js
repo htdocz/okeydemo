@@ -100,6 +100,12 @@ export class GameSession {
 
   // --- Tur Başlatma ---
   startRound() {
+    // Önceki elden kalan herhangi bir zamanlayıcı varsa temizle
+    for (const t of this.activeTimeouts) {
+      clearTimeout(t);
+    }
+    this.activeTimeouts = [];
+
     this.isRoundOver = false;
     this.gostergeClaimed = false;
     this.hasOpenedSeries = [false, false, false, false];
@@ -174,8 +180,17 @@ export class GameSession {
 
   // --- Taş Çekme: Desteden ---
   drawFromDeck(playerIndex) {
+    if (this.isRoundOver) return { success: false, reason: 'Bu el sona erdi.' };
     if (playerIndex !== this.activePlayer) return { success: false, reason: 'Sıra sizde değil.' };
     if (this.hasDrawn) return { success: false, reason: 'Zaten taş çektiniz.' };
+
+    // Kesin taş sayısı koruması: 101'de 22, Düz Okey'de 15 taştan fazla asla çekilemez!
+    const maxHandSize = this.rules?.gameType === 'duz' ? 15 : 22;
+    if (!this.hasOpenedSeries[playerIndex] && !this.hasOpenedDouble[playerIndex] && this.hands[playerIndex].length >= maxHandSize) {
+      this.hasDrawn = true;
+      this.turnPhase = 'play';
+      return { success: false, reason: 'Elinizde zaten taş çekilmiş durumda, lütfen bir taş atın.' };
+    }
 
     const tile = this.deck.draw();
     if (!tile) {
@@ -201,8 +216,16 @@ export class GameSession {
 
   // --- Taş Çekme: Soldan (Discard) ---
   drawFromDiscard(playerIndex) {
+    if (this.isRoundOver) return { success: false, reason: 'Bu el sona erdi.' };
     if (playerIndex !== this.activePlayer) return { success: false, reason: 'Sıra sizde değil.' };
     if (this.hasDrawn) return { success: false, reason: 'Zaten taş çektiniz.' };
+
+    const maxHandSize = this.rules?.gameType === 'duz' ? 15 : 22;
+    if (!this.hasOpenedSeries[playerIndex] && !this.hasOpenedDouble[playerIndex] && this.hands[playerIndex].length >= maxHandSize) {
+      this.hasDrawn = true;
+      this.turnPhase = 'play';
+      return { success: false, reason: 'Elinizde zaten taş çekilmiş durumda, lütfen bir taş atın.' };
+    }
 
     const leftPlayerIndex = (playerIndex + 3) % 4;
     const leftPile = this.discardPiles[leftPlayerIndex];

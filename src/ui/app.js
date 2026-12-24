@@ -2743,8 +2743,13 @@ class AppController {
       destroy: () => {}
     };
 
-    // Istaka Konum Koruması (Rack Preservation): Oyuncunun dizdiği taş yerlerini bozma!
-    const isFreshDeal = eventName === 'round_start' || eventName === 'game_started' || !Array.isArray(this.rackSlots) || this.rackSlots.length !== 28;
+    // Istaka Konum Koruması (Rack Preservation): Yeni el geldiyse sıfırla, aynı elde taş yerlerini koru (sıfır kopya, sıfır kayıp!)
+    const serverRound = state.round ?? state.currentRound ?? null;
+    const roundChanged = serverRound !== null && this._lastSyncedRound !== undefined && this._lastSyncedRound !== serverRound;
+    this._lastSyncedRound = serverRound;
+    this._lastServerHand = myHandTiles;
+
+    const isFreshDeal = eventName === 'round_start' || eventName === 'game_started' || roundChanged || !Array.isArray(this.rackSlots) || this.rackSlots.length !== 28;
     if (isFreshDeal) {
       this.rackSlots = new Array(28).fill(null);
       myHandTiles.forEach((t, idx) => {
@@ -2755,9 +2760,9 @@ class AppController {
     } else {
       const handMap = new Map(myHandTiles.map(t => [t.id, t]));
       const placedIds = new Set();
-      for (let i = 0; i < this.rackSlots.length; i++) {
+      for (let i = 0; i < 28; i++) {
         const cur = this.rackSlots[i];
-        if (cur && handMap.has(cur.id)) {
+        if (cur && handMap.has(cur.id) && !placedIds.has(cur.id)) {
           this.rackSlots[i] = handMap.get(cur.id);
           placedIds.add(cur.id);
         } else {
@@ -4048,7 +4053,7 @@ class AppController {
 
   ensureRackSlots() {
     const hand = (this.game && this.game.hands[0]) ? this.game.hands[0] : [];
-    if (!this.rackSlots) {
+    if (!Array.isArray(this.rackSlots) || this.rackSlots.length !== 28) {
       this.rackSlots = Array(28).fill(null);
       hand.forEach((tile, i) => {
         if (i < 28) this.rackSlots[i] = tile;
@@ -4056,30 +4061,54 @@ class AppController {
       return;
     }
 
-    const slotTileIds = new Set(this.rackSlots.filter(Boolean).map(t => t.id));
-    const handTileIds = new Set(hand.map(t => t.id));
-
-    for (const tile of hand) {
-      if (!slotTileIds.has(tile.id)) {
-        const emptyIdx = this.rackSlots.findIndex(s => s === null);
-        if (emptyIdx !== -1) {
-          this.rackSlots[emptyIdx] = tile;
-        } else {
-          this.rackSlots.push(tile);
-        }
+    const handMap = new Map(hand.map(t => [t.id, t]));
+    const seenIds = new Set();
+    for (let i = 0; i < 28; i++) {
+      const cur = this.rackSlots[i];
+      if (cur && handMap.has(cur.id) && !seenIds.has(cur.id)) {
+        this.rackSlots[i] = handMap.get(cur.id);
+        seenIds.add(cur.id);
+      } else {
+        this.rackSlots[i] = null;
       }
     }
 
-    for (let i = 0; i < this.rackSlots.length; i++) {
-      if (this.rackSlots[i] && !handTileIds.has(this.rackSlots[i].id)) {
-        this.rackSlots[i] = null;
+    for (const tile of hand) {
+      if (!seenIds.has(tile.id)) {
+        const emptyIdx = this.rackSlots.findIndex(s => s === null);
+        if (emptyIdx !== -1) {
+          this.rackSlots[emptyIdx] = tile;
+          seenIds.add(tile.id);
+        }
       }
     }
   }
 
   syncHandsFromSlots() {
     if (!this.rackSlots || !this.game) return;
-    this.game.hands[0] = this.rackSlots.filter(Boolean);
+    // Tekrarlanan ID'leri temizle ve sunucu otoriteli elde asla taş kaybına izin verme
+    const seen = new Set();
+    const cleanOrdered = [];
+    for (let i = 0; i < this.rackSlots.length; i++) {
+      const t = this.rackSlots[i];
+      if (t && !seen.has(t.id)) {
+        seen.add(t.id);
+        cleanOrdered.push(t);
+      } else if (t) {
+        this.rackSlots[i] = null;
+      }
+    }
+    if (this.isServerAuthoritative && Array.isArray(this._lastServerHand)) {
+      for (const srvTile of this._lastServerHand) {
+        if (srvTile && !seen.has(srvTile.id)) {
+          const emptyIdx = this.rackSlots.findIndex(s => s === null);
+          if (emptyIdx !== -1) this.rackSlots[emptyIdx] = srvTile;
+          seen.add(srvTile.id);
+          cleanOrdered.push(srvTile);
+        }
+      }
+    }
+    this.game.hands[0] = cleanOrdered;
     this.calculateHandPoints();
     this.updateActionButtons();
   }
@@ -5649,73 +5678,99 @@ class AppController {
     this.showToast('Masadaki Okey\'i alabilecek bir taşa sahip değilsiniz.', true);
   }
 
+  placeGroupsOnRackSafely(groups, leftoverTiles, originalHand) {
+    const slots = Array(28).fill(null);
+    const placedIds = new Set();
+
+    const placeTileAt = (tile, preferredIdx) => {
+      if (!tile || placedIds.has(tile.id)) return preferredIdx;
+      let idx = preferredIdx;
+      while (idx < 28 && slots[idx] !== null) idx++;
+      if (idx >= 28) {
+        idx = slots.findIndex(s => s === null);
+      }
+      if (idx !== -1) {
+        slots[idx] = tile;
+        placedIds.add(tile.id);
+        return idx + 1;
+      }
+      return 28;
+    };
+
+    const totalTiles = originalHand.length;
+    const totalGroupTiles = groups.reduce((s, g) => s + g.length, 0);
+    const remainingAfterGroups = totalTiles - totalGroupTiles;
+
+    let currentSlot = 0;
+    for (const group of groups) {
+      // Satır sonuna sığmıyorsa ve alt satırda yeterli yer varsa alt satıra geç
+      if (currentSlot < 14 && currentSlot + group.length > 14) {
+        const remainingCount = totalTiles - placedIds.size;
+        if (28 - 14 >= remainingCount) {
+          currentSlot = 14;
+        }
+      }
+      for (const tile of group) {
+        currentSlot = placeTileAt(tile, currentSlot);
+      }
+      // Sadece kalan tüm taşlara yetecek boşluk varsa 1 boşluk bırak
+      const remainingTilesNow = totalTiles - placedIds.size;
+      const freeAfterGap = 28 - (currentSlot + 1);
+      if (currentSlot < 28 && freeAfterGap >= remainingTilesNow) {
+        currentSlot++;
+      }
+    }
+
+    // Kalan taşlar 14'ten az veya eşitse ve üst satırda yer harcamadan alt satıra sığıyorsa alt satıra geç
+    if (currentSlot < 14 && remainingAfterGroups <= 14) {
+      currentSlot = 14;
+    }
+
+    for (const tile of leftoverTiles) {
+      currentSlot = placeTileAt(tile, currentSlot);
+    }
+
+    // Mutlak güvenlik garantisi: originalHand içindeki HİÇBİR taş asla kaybolamaz!
+    for (const tile of originalHand) {
+      if (tile && !placedIds.has(tile.id)) {
+        const emptyIdx = slots.findIndex(s => s === null);
+        if (emptyIdx !== -1) {
+          slots[emptyIdx] = tile;
+          placedIds.add(tile.id);
+        }
+      }
+    }
+
+    this.rackSlots = slots;
+  }
+
   sortRackSeries() {
-    const hand = this.game.hands[0];
+    if (!this.game || !this.game.hands || !this.game.hands[0]) return;
+    const hand = [...this.game.hands[0]];
     const bot = this.botHelper;
     const { melds, unusedTiles } = bot.findBestMelds(hand, this.game.deck.okeyInfo);
 
-    this.rackSlots = Array(28).fill(null);
-    let currentSlot = 0;
-
-    for (const meld of melds) {
-      if (currentSlot < 14 && currentSlot + meld.length > 14) {
-        currentSlot = 14;
-      }
-      for (const tile of meld) {
-        if (currentSlot < 28) {
-          this.rackSlots[currentSlot++] = tile;
-        }
-      }
-      currentSlot++;
-    }
-
-    if (currentSlot < 14) currentSlot = 14;
-    for (const tile of unusedTiles) {
-      while (currentSlot < 28 && this.rackSlots[currentSlot] !== null) {
-        currentSlot++;
-      }
-      if (currentSlot < 28) {
-        this.rackSlots[currentSlot++] = tile;
-      }
-    }
-
+    const sortedUnused = [...(unusedTiles || [])].sort((a, b) =>
+      String(a.color || '').localeCompare(String(b.color || '')) || (a.value || 0) - (b.value || 0)
+    );
+    this.placeGroupsOnRackSafely(melds || [], sortedUnused, hand);
     this.syncHandsFromSlots();
     this.renderRack();
   }
 
   sortRackDoubles() {
-    const hand = this.game.hands[0];
+    if (!this.game || !this.game.hands || !this.game.hands[0]) return;
+    const hand = [...this.game.hands[0]];
     const bot = this.botHelper;
-    const pairs = bot.findPairs(hand, this.game.deck.okeyInfo);
+    const pairs = bot.findPairs(hand, this.game.deck.okeyInfo) || [];
 
     const pairTileIds = new Set();
     pairs.forEach(p => p.forEach(t => pairTileIds.add(t.id)));
     const singles = hand
       .filter(t => !pairTileIds.has(t.id))
-      .sort((a, b) => a.color.localeCompare(b.color) || a.value - b.value);
+      .sort((a, b) => String(a.color || '').localeCompare(String(b.color || '')) || (a.value || 0) - (b.value || 0));
 
-    this.rackSlots = Array(28).fill(null);
-    let currentSlot = 0;
-
-    for (const pair of pairs) {
-      if (currentSlot < 14 && currentSlot + 2 > 14) {
-        currentSlot = 14;
-      }
-      if (currentSlot < 28) this.rackSlots[currentSlot++] = pair[0];
-      if (currentSlot < 28) this.rackSlots[currentSlot++] = pair[1];
-      currentSlot++;
-    }
-
-    if (currentSlot < 14) currentSlot = 14;
-    for (const tile of singles) {
-      while (currentSlot < 28 && this.rackSlots[currentSlot] !== null) {
-        currentSlot++;
-      }
-      if (currentSlot < 28) {
-        this.rackSlots[currentSlot++] = tile;
-      }
-    }
-
+    this.placeGroupsOnRackSafely(pairs, singles, hand);
     this.syncHandsFromSlots();
     this.renderRack();
   }
