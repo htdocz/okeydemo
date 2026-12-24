@@ -7126,6 +7126,26 @@ class AppController {
       if (fEmail) fEmail.textContent = this.siteLegalInfo.contactEmail;
       const fCopy = document.getElementById('footer-brand-copy');
       if (fCopy) fCopy.textContent = `© ${this.siteLegalInfo.companyName} — ${this.siteLegalInfo.domain}`;
+
+      // Giriş Ekranı Google Play, App Store & WhatsApp Duyuru Kanalı Linkleri (Admin Panelden Yönetilir)
+      const bindExternalLink = (elId, rawUrl, emptyMsg) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const url = String(rawUrl || '').trim();
+        if (url && /^https?:\/\//i.test(url)) {
+          el.href = url;
+          el.onclick = null;
+        } else {
+          el.href = '#';
+          el.onclick = (ev) => {
+            ev.preventDefault();
+            this.showToast(emptyMsg);
+          };
+        }
+      };
+      bindExternalLink('btn-dl-google-play', t.linkGooglePlay, '📱 Android uygulaması çok yakında Google Play\'de!');
+      bindExternalLink('btn-dl-app-store', t.linkAppStore, '🍎 iOS uygulaması çok yakında App Store\'da!');
+      bindExternalLink('btn-join-whatsapp-channel', t.linkWhatsappChannel, '💬 WhatsApp duyuru kanalı linki henüz eklenmedi.');
       const oppGrp = document.getElementById('create-room-opponent-group');
       if (oppGrp && this.currentUser) {
         oppGrp.style.display = (this.currentUser.role === 'admin' || this.allowBotRooms) ? 'block' : 'none';

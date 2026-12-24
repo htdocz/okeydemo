@@ -1055,6 +1055,18 @@
                 <label>İletişim Telefonu (Opsiyonel)</label>
                 <input type="text" class="form-control" id="setting-site-phone" placeholder="0850 ...">
               </div>
+              <div class="form-group" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <label>📱 Google Play İndirme Linki (Giriş Ekranı Butonu)</label>
+                <input type="url" class="form-control" id="setting-link-google-play" placeholder="https://play.google.com/store/apps/details?id=...">
+              </div>
+              <div class="form-group">
+                <label>🍎 App Store İndirme Linki (Giriş Ekranı Butonu)</label>
+                <input type="url" class="form-control" id="setting-link-app-store" placeholder="https://apps.apple.com/app/...">
+              </div>
+              <div class="form-group">
+                <label>💬 WhatsApp Duyuru Kanalı Linki (Giriş Ekranı Butonu)</label>
+                <input type="url" class="form-control" id="setting-link-whatsapp" placeholder="https://whatsapp.com/channel/...">
+              </div>
             </div>
             <div style="padding: 0 20px 20px;">
               <button type="submit" class="btn btn-success">Değişiklikleri Veritabanına Kaydet</button>
@@ -1720,6 +1732,9 @@
             setVal('setting-company-name', s.settings.site_company_name || 'HancıOkey');
             setVal('setting-site-address', s.settings.site_address || 'İstanbul, Türkiye');
             setVal('setting-site-phone', s.settings.site_phone || '');
+            setVal('setting-link-google-play', s.settings.link_google_play || '');
+            setVal('setting-link-app-store', s.settings.link_app_store || '');
+            setVal('setting-link-whatsapp', s.settings.link_whatsapp_channel || '');
           }
 
           // Dashboard Canlı Masalar Tablosu
@@ -2147,7 +2162,10 @@
         site_contact_email: document.getElementById('setting-contact-email')?.value.trim() || 'iletisim@hanciokey.com',
         site_company_name: document.getElementById('setting-company-name')?.value.trim() || 'HancıOkey',
         site_address: document.getElementById('setting-site-address')?.value.trim() || 'İstanbul, Türkiye',
-        site_phone: document.getElementById('setting-site-phone')?.value.trim() || ''
+        site_phone: document.getElementById('setting-site-phone')?.value.trim() || '',
+        link_google_play: document.getElementById('setting-link-google-play')?.value.trim() || '',
+        link_app_store: document.getElementById('setting-link-app-store')?.value.trim() || '',
+        link_whatsapp_channel: document.getElementById('setting-link-whatsapp')?.value.trim() || ''
       };
 
       try {

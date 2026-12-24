@@ -5843,6 +5843,108 @@ button.is-loading {
 }
 
 /* ========================================================
+   23. GİRİŞ EKRANI: GOOGLE PLAY, APP STORE & WHATSAPP KANALI
+   ======================================================== */
+.auth-download-section {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 340px;
+}
+
+.auth-store-badges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.store-badge-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #111c29 0%, #070d15 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  text-decoration: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.store-badge-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 213, 79, 0.65);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+}
+
+.store-badge-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.1;
+}
+
+.store-badge-text small {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #94a3b8;
+}
+
+.store-badge-text strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.whatsapp-channel-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #25d366 0%, #128c7e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 6px 16px rgba(37, 211, 102, 0.32);
+  transition: transform 0.14s ease, filter 0.15s ease;
+}
+
+.whatsapp-channel-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+}
+
+@media (max-width: 960px) and (orientation: landscape) {
+  .auth-download-section {
+    margin-top: 8px;
+    gap: 6px;
+  }
+  .store-badge-btn {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .store-badge-text strong {
+    font-size: 11px;
+  }
+  .whatsapp-channel-btn {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+}
+
+/* ========================================================
    20. CANLI BİLDİRİM ROZETLERİ (1, 2, 3...) & BODY-LEVEL MASA SOHBETİ
    ======================================================== */
 .lobby-quick-tile {

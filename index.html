@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.7.9">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.8.0">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -47,6 +47,38 @@
           <span>🎲 101 & Düz Okey</span>
           <span>🏆 Lig & Sıralama</span>
           <span>🎵 Canlı Masa</span>
+        </div>
+        <!-- Mobil Uygulama İndirme & WhatsApp Duyuru Kanalı Butonları (Linkler Admin Panelden Ayarlanır) -->
+        <div class="auth-download-section">
+          <div class="auth-store-badges">
+            <a href="#" id="btn-dl-google-play" class="store-badge-btn store-google-play" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path fill="#4285F4" d="M3.6 2.3c-.3.3-.5.8-.5 1.4v16.6c0 .6.2 1.1.5 1.4l.1.1 9.3-9.3v-.2L3.7 2.2l-.1.1z"/>
+                <path fill="#34A853" d="M16.1 15.4l-3.1-3.1v-.2l3.1-3.1.1.1 3.7 2.1c1.1.6 1.1 1.6 0 2.2l-3.7 2.1-.1-.1z"/>
+                <path fill="#FBBC05" d="M16.2 15.3L13 12.1 3.6 21.5c.4.4 1 .4 1.7.1l10.9-6.3z"/>
+                <path fill="#EA4335" d="M16.2 8.9L5.3 2.6c-.7-.4-1.3-.3-1.7.1L13 12.1l3.2-3.2z"/>
+              </svg>
+              <span class="store-badge-text">
+                <small>HEMEN İNDİR</small>
+                <strong>Google Play</strong>
+              </span>
+            </a>
+            <a href="#" id="btn-dl-app-store" class="store-badge-btn store-app-store" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path fill="#ffffff" d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.09-.52 2.72-1.3z"/>
+              </svg>
+              <span class="store-badge-text">
+                <small>HEMEN İNDİR</small>
+                <strong>App Store</strong>
+              </span>
+            </a>
+          </div>
+          <a href="#" id="btn-join-whatsapp-channel" class="whatsapp-channel-btn" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+              <path fill="#ffffff" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2zm5.8 14.07c-.24.68-1.41 1.31-1.95 1.39-.5.07-1.13.1-1.83-.12-.42-.13-.96-.31-1.66-.61-2.92-1.26-4.82-4.2-4.97-4.4-.15-.2-1.19-1.58-1.19-3.02 0-1.44.75-2.15 1.02-2.44.27-.29.59-.36.79-.36.2 0 .39.01.56.01.18.01.42-.07.66.5.24.59.82 2.02.9 2.16.07.15.12.32.02.51-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.03 1.12 1 2.06 1.31 2.35 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.15.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.38z"/>
+            </svg>
+            <span>WhatsApp Duyuru Kanalı</span>
+          </a>
         </div>
       </div>
 
@@ -1515,6 +1547,6 @@
   </div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.7.9"></script>
+  <script type="module" src="./src/ui/app.js?v=2.8.0"></script>
 </body>
 </html>

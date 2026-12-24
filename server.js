@@ -856,7 +856,10 @@ const server = http.createServer(async (req, res) => {
         companyName: s.site_company_name || s.site_name || 'HancıOkey',
         siteDomain: (s.app_domain || 'https://hanciokey.com').replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
         siteAddress: s.site_address || 'İstanbul, Türkiye',
-        sitePhone: s.site_phone || ''
+        sitePhone: s.site_phone || '',
+        linkGooglePlay: (s.link_google_play || '').trim(),
+        linkAppStore: (s.link_app_store || '').trim(),
+        linkWhatsappChannel: (s.link_whatsapp_channel || '').trim()
       }
     });
   }
