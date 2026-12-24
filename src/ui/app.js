@@ -1507,69 +1507,10 @@ class AppController {
   }
 
   // ========================================================
-  // 2.5 MASADAKİ OYUNCU PROFİL KARTLARI & ARKADAŞ EKLEME
+  // 2.5 MASADAKİ OYUNCU PROFİL KARTLARI (Yeni Mini Profil kullanılıyor)
   // ========================================================
   bindSeatPlayerCards() {
-    const cardModal = document.getElementById('modal-player-card');
-    const btnClose = document.getElementById('btn-close-player-card');
-    const btnClose2 = document.getElementById('btn-target-close');
-    const btnAdd = document.getElementById('btn-target-add-friend');
-
-    btnClose?.addEventListener('click', () => cardModal?.classList.remove('open'));
-    btnClose2?.addEventListener('click', () => cardModal?.classList.remove('open'));
-
-    for (let i = 1; i <= 3; i++) {
-      const seat = document.getElementById(`seat-${i}`);
-      seat?.addEventListener('click', () => {
-        if (!seat.dataset.player) return;
-        try {
-          const p = JSON.parse(seat.dataset.player);
-          if (!p || !p.name) return;
-
-          const av = document.getElementById('target-player-avatar');
-          if (av) av.src = this.getAvatarUrl(p.avatar);
-          const nameEl = document.getElementById('target-player-name');
-          if (nameEl) nameEl.textContent = p.name;
-          const metaEl = document.getElementById('target-player-meta');
-          if (metaEl) metaEl.textContent = `${p.isBot ? 'Yapay Zeka Oyuncu' : 'Gerçek Oyuncu'} • Seviye ${p.level || 1}`;
-
-          if (btnAdd) {
-            btnAdd.onclick = async () => {
-              if (!this.currentUser) {
-                this.showToast('Arkadaş eklemek için lütfen giriş yapın!');
-                return;
-              }
-              if (p.isBot) {
-                this.showToast('Bot oyuncular arkadaş olarak eklenemez.', true);
-                return;
-              }
-              try {
-                const res = await fetch('/api/friends/add', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${this.authToken}`
-                  },
-                  body: JSON.stringify({ username: p.name })
-                });
-                const d = await res.json();
-                if (res.ok && d.success) {
-                  this.showToast(`${p.name} arkadaş olarak eklendi!`);
-                  sound.playMeld();
-                  cardModal?.classList.remove('open');
-                } else {
-                  this.showToast(d.reason || 'Arkadaş eklenemedi.', true);
-                }
-              } catch (e) {
-                this.showToast('İstek başarısız oldu.', true);
-              }
-            };
-          }
-
-          cardModal?.classList.add('open');
-        } catch (e) {}
-      });
-    }
+    // Eski modal-player-card kaldırıldı; bindTableSeatMiniProfiles() yeni mini profili açar.
   }
 
   // ========================================================
