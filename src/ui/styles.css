@@ -5845,11 +5845,20 @@ button.is-loading {
 /* ========================================================
    23. GİRİŞ EKRANI: GOOGLE PLAY, APP STORE & WHATSAPP KANALI
    ======================================================== */
-.auth-download-section {
-  margin-top: 14px;
+.auth-gateway-brand {
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-align: center;
+}
+
+.auth-download-section {
+  margin: 14px auto 0 auto !important;
+  align-self: center !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   width: 100%;
   max-width: 340px;
