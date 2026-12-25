@@ -740,6 +740,7 @@ const server = http.createServer(async (req, res) => {
         bonusDiamonds: i.diamonds_amount || 0,
         packQty: i.pack_qty || 1,
         hours: 24,
+        image_url: i.image_url || '',
         badge: i.badge || ''
       }));
     return sendJson(res, 200, {

@@ -6012,28 +6012,38 @@ button.is-loading {
 .has-real-frame-host {
   position: relative !important;
   overflow: visible !important;
+  isolation: isolate;
+}
+.has-real-frame-host > img:not(.avatar-frame-overlay) {
+  position: relative !important;
+  z-index: 2 !important;
+  border-radius: 50% !important;
 }
 .avatar-frame-overlay {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 138%;
-  height: 138%;
-  transform: translate(-50%, -50%);
-  object-fit: contain;
-  pointer-events: none;
-  z-index: 6;
+  position: absolute !important;
+  top: 50% !important;
+  left: 50% !important;
+  width: 146% !important;
+  height: 146% !important;
+  max-width: none !important;
+  max-height: none !important;
+  transform: translate(-50%, -50%) !important;
+  object-fit: contain !important;
+  pointer-events: none !important;
+  z-index: 25 !important;
   user-select: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.72));
 }
 .shop-frame-preview-box {
   position: relative;
-  width: 88px;
-  height: 88px;
+  width: 96px;
+  height: 96px;
   margin: 0 auto 8px auto;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  isolation: isolate;
   transition: transform 0.18s ease;
 }
 .shop-frame-preview-box:hover {
@@ -6041,8 +6051,10 @@ button.is-loading {
 }
 .shop-frame-preview-box .shop-frame-av,
 .shop-frame-preview-box .shop-frame-avatar-sample {
-  width: 58px;
-  height: 58px;
+  position: relative;
+  z-index: 2;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid rgba(255, 255, 255, 0.25);
@@ -6051,23 +6063,28 @@ button.is-loading {
 .shop-frame-preview-box .shop-frame-img {
   position: absolute;
   inset: 0;
+  z-index: 15;
   width: 100%;
   height: 100%;
   object-fit: contain;
   pointer-events: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
 }
 .frame-preview-stage-lg {
   position: relative;
-  width: 124px;
-  height: 124px;
+  width: 132px;
+  height: 132px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
+  isolation: isolate;
 }
 .frame-preview-av-lg {
-  width: 84px;
-  height: 84px;
+  position: relative;
+  z-index: 2;
+  width: 86px;
+  height: 86px;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid rgba(255, 255, 255, 0.3);
@@ -6075,21 +6092,27 @@ button.is-loading {
 .frame-preview-overlay-img {
   position: absolute;
   inset: 0;
+  z-index: 15;
   width: 100%;
   height: 100%;
   object-fit: contain;
   pointer-events: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.7));
 }
 .frame-preview-stage-sm {
   position: relative;
-  width: 74px;
-  height: 74px;
-  margin: 24px auto 0 auto;
+  width: 78px;
+  height: 78px;
+  margin: 26px auto 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: visible !important;
+  isolation: isolate;
 }
 .frame-preview-av-sm {
+  position: relative;
+  z-index: 2;
   width: 54px;
   height: 54px;
   border-radius: 50%;

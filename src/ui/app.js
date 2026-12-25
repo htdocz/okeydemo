@@ -402,6 +402,7 @@ class AppController {
     // WS kimlik doğrulamasını anında gönder & Günlük Hediye "Hazır!" rozetini güncelle & Çerçeveyi uygula
     this.sendWsAuth();
     this.updateDailyGiftBadge();
+    this.applyRealAvatarFrame('#lobby-user-avatar', user.equipped_frame, false);
     this.applyRealAvatarFrame('#prof-avatar-img', user.equipped_frame, false);
     this.applyRealAvatarFrame('#table-user-avatar', user.equipped_frame, true);
     this.maybeStartOnboardingTour();
@@ -7321,8 +7322,9 @@ class AppController {
       if (t.frameCatalog) {
         this.frameCatalog = t.frameCatalog;
         if (this.currentUser?.equipped_frame) {
-          this.applyRealAvatarFrame(document.getElementById('lobby-avatar'), this.currentUser.equipped_frame, false);
-          this.applyRealAvatarFrame(document.getElementById('profile-avatar-img'), this.currentUser.equipped_frame, false);
+          this.applyRealAvatarFrame('#lobby-user-avatar', this.currentUser.equipped_frame, false);
+          this.applyRealAvatarFrame('#prof-avatar-img', this.currentUser.equipped_frame, false);
+          this.applyRealAvatarFrame('#table-user-avatar', this.currentUser.equipped_frame, true);
         }
       }
       this.applySeasonalTheme(t.seasonalTheme || 'none', !!t.seasonalSnowEnabled, Number(t.seasonalSnowDensity || 24));
@@ -9179,18 +9181,18 @@ class AppController {
     if (!frameId || frameId === 'none') return '';
     if (this.frameCatalog && this.frameCatalog[frameId]) return this.frameCatalog[frameId];
     const fallbackMap = {
-      frame_dolukalpler: '/gfx/frames/dolukalpler.webp',
-      frame_hayaletcik: '/gfx/frames/hayaletcik.webp',
-      frame_kedikulaklari: '/gfx/frames/kedikulaklari.webp',
-      frame_kedisapkasi: '/gfx/frames/kedisapkasi.webp',
-      frame_kopekbaligi: '/gfx/frames/kopekbaligi.webp',
-      frame_venom: '/gfx/frames/venom.webp',
-      frame_yalnizkurt: '/gfx/frames/yalnizkurt.webp',
-      frame_yitikmelek: '/gfx/frames/yitikmelek.webp',
-      frame_altin_tac: '/gfx/frames/altin_tac.png',
-      frame_kraliyet: '/gfx/frames/kraliyet.png',
-      frame_yilbasi: '/gfx/frames/yilbasi.png',
-      frame_mucevher: '/gfx/frames/mucevher.png'
+      frame_dolukalpler: './public/gfx/frames/dolukalpler.webp',
+      frame_hayaletcik: './public/gfx/frames/hayaletcik.webp',
+      frame_kedikulaklari: './public/gfx/frames/kedikulaklari.webp',
+      frame_kedisapkasi: './public/gfx/frames/kedisapkasi.webp',
+      frame_kopekbaligi: './public/gfx/frames/kopekbaligi.webp',
+      frame_venom: './public/gfx/frames/venom.webp',
+      frame_yalnizkurt: './public/gfx/frames/yalnizkurt.webp',
+      frame_yitikmelek: './public/gfx/frames/yitikmelek.webp',
+      frame_altin_tac: './public/gfx/frames/altin_tac.png',
+      frame_kraliyet: './public/gfx/frames/kraliyet.png',
+      frame_yilbasi: './public/gfx/frames/yilbasi.png',
+      frame_mucevher: './public/gfx/frames/mucevher.png'
     };
     return fallbackMap[frameId] || '';
   }
