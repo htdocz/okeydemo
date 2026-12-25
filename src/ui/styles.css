@@ -6315,6 +6315,170 @@ body.seasonal-newyear .lobby-legal-footer {
   }
 }
 
+/* ============ SEZONLUK SÜSLÜ & KARLI BUTON STİLLERİ (OKUNAKLI & HAFİF) ============ */
+
+/* 1. YENİ YIL: Kar kaplı üst kenar, ince buz sarkıtları & okunaklı buzlu cam */
+body.seasonal-newyear .lobby-quick-tile,
+body.seasonal-newyear .quick-play-banner,
+body.seasonal-newyear .room-card {
+  position: relative;
+  overflow: visible;
+}
+body.seasonal-newyear .lobby-quick-tile::before,
+body.seasonal-newyear .quick-play-banner::before,
+body.seasonal-newyear .room-card::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -5px;
+  height: 9px;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: 999px 999px 6px 6px;
+  background:
+    radial-gradient(ellipse 22% 90% at 14% 75%, #ffffff 0%, #e0f2fe 65%, rgba(224,242,254,0) 100%),
+    radial-gradient(ellipse 28% 100% at 48% 80%, #ffffff 0%, #e0f2fe 68%, rgba(224,242,254,0) 100%),
+    radial-gradient(ellipse 24% 88% at 82% 72%, #ffffff 0%, #e0f2fe 65%, rgba(224,242,254,0) 100%),
+    linear-gradient(180deg, rgba(255,255,255,0.94) 0%, rgba(224,242,254,0.82) 55%, rgba(186,230,253,0) 100%);
+  opacity: 0.92;
+}
+body.seasonal-newyear .quick-play-banner::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -9px;
+  height: 10px;
+  pointer-events: none;
+  z-index: 4;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='10' viewBox='0 0 64 10'%3E%3Cpath d='M0 0 L8 0 L4 9 Z M14 0 L22 0 L18 6 Z M28 0 L38 0 L33 10 Z M44 0 L52 0 L48 7 Z M56 0 L64 0 L60 5 Z' fill='%23dbeafe' fill-opacity='0.78'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+}
+body.seasonal-newyear .lobby-quick-tile .qt-label,
+body.seasonal-newyear .lobby-quick-tile .qt-icon {
+  position: relative;
+  z-index: 2;
+  color: #f8fafc !important;
+  text-shadow: 0 1px 4px rgba(0, 12, 30, 0.9);
+}
+body.seasonal-newyear .lobby-controls .btn,
+body.seasonal-newyear .room-group-btn,
+body.seasonal-newyear .btn-hero,
+body.seasonal-newyear .btn-hero-secondary {
+  position: relative;
+  border-color: rgba(224, 242, 254, 0.85) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 3px 5px -2px rgba(255, 255, 255, 0.82) !important;
+}
+body.seasonal-newyear .btn-hero,
+body.seasonal-newyear .lobby-controls .btn-gold {
+  background: linear-gradient(180deg, #fff6cc 0%, #facc15 48%, #d97706 100%) !important;
+  color: #17120a !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+body.seasonal-newyear .btn-hero-secondary,
+body.seasonal-newyear .btn-join-room {
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 58%, #0369a1 100%) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+body.seasonal-newyear .lobby-controls .btn-secondary,
+body.seasonal-newyear .room-group-btn.btn-secondary {
+  background: linear-gradient(180deg, rgba(186, 230, 253, 0.22) 0%, rgba(12, 42, 78, 0.92) 45%, rgba(7, 24, 48, 0.96) 100%) !important;
+  color: #f0f9ff !important;
+}
+body.seasonal-newyear .auth-card-main {
+  border-color: rgba(186, 230, 253, 0.72) !important;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.72), inset 0 4px 8px -3px rgba(240, 249, 255, 0.5) !important;
+}
+
+/* 2. RAMAZAN: Altın varaklı arabesk çerçeve + sol/sağ kandil ışıltılı okunaklı butonlar */
+body.seasonal-ramadan .lobby-quick-tile::before,
+body.seasonal-kurban .lobby-quick-tile::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fde047 0%, #f59e0b 55%, #b45309 100%);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.9), 0 0 3px #fff8dc;
+  pointer-events: none;
+  opacity: 0.9;
+}
+body.seasonal-ramadan .lobby-quick-tile::after,
+body.seasonal-kurban .lobby-quick-tile::after {
+  content: '';
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fef08a 0%, #d97706 100%);
+  box-shadow: 0 0 7px rgba(251, 191, 36, 0.65);
+  pointer-events: none;
+  opacity: 0.65;
+}
+body.seasonal-ramadan .lobby-quick-tile .qt-label,
+body.seasonal-kurban .lobby-quick-tile .qt-label {
+  color: #fef9e7 !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
+}
+body.seasonal-ramadan .lobby-controls .btn-secondary,
+body.seasonal-ramadan .room-group-btn.btn-secondary {
+  background: linear-gradient(180deg, rgba(14, 42, 78, 0.92) 0%, rgba(6, 20, 42, 0.96) 100%) !important;
+  border: 1px solid rgba(245, 194, 82, 0.62) !important;
+  color: #fef3c7 !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 243, 199, 0.28) !important;
+}
+body.seasonal-ramadan .btn-hero,
+body.seasonal-ramadan .lobby-controls .btn-gold,
+body.seasonal-kurban .btn-hero,
+body.seasonal-kurban .lobby-controls .btn-gold {
+  background: linear-gradient(180deg, #fef08a 0%, #f5be41 52%, #b47816 100%) !important;
+  border: 1.5px solid #fff3bf !important;
+  color: #1c1003 !important;
+  font-weight: 900 !important;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.55), 0 0 16px rgba(245, 190, 65, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+}
+body.seasonal-ramadan .btn-hero-secondary,
+body.seasonal-kurban .btn-hero-secondary {
+  background: linear-gradient(180deg, #16a34a 0%, #15803d 60%, #14532d 100%) !important;
+  border: 1.5px solid rgba(253, 230, 138, 0.72) !important;
+  color: #f8fafc !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(254, 243, 199, 0.3) !important;
+}
+
+/* 3. KURBAN BAYRAMI: Sıcak altın-kehribar çerçeveli şenlikli butonlar */
+body.seasonal-kurban .lobby-controls .btn-secondary,
+body.seasonal-kurban .room-group-btn.btn-secondary {
+  background: linear-gradient(180deg, rgba(44, 28, 18, 0.92) 0%, rgba(20, 16, 22, 0.96) 100%) !important;
+  border: 1px solid rgba(245, 194, 82, 0.68) !important;
+  color: #fef3c7 !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 243, 199, 0.3) !important;
+}
+body.seasonal-ramadan .auth-card-main,
+body.seasonal-kurban .auth-card-main {
+  border-color: rgba(245, 194, 82, 0.72) !important;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.74), 0 0 22px rgba(245, 184, 65, 0.16) !important;
+}
+
+/* Mobilde küçük kartlarda kandil noktaları etikete çarpmasın */
+@media (max-width: 640px) {
+  body.seasonal-ramadan .lobby-quick-tile::before,
+  body.seasonal-ramadan .lobby-quick-tile::after,
+  body.seasonal-kurban .lobby-quick-tile::before,
+  body.seasonal-kurban .lobby-quick-tile::after {
+    display: none;
+  }
+}
+
 /* ==================== CANLI ANKET POPUP ==================== */
 .live-poll-popup {
   position: fixed;
