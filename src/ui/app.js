@@ -7563,8 +7563,12 @@ class AppController {
     let activeLbCat = 'wins';
     const renderLeaderboard = async (category = 'wins') => {
       activeLbCat = category;
-      document.querySelectorAll('#lb-category-tabs .lb-tab-btn').forEach(b => {
-        b.classList.toggle('active', b.dataset.lbCat === category);
+      document.querySelectorAll('#leaderboard-tabs .lb-tab-btn, #lb-category-tabs .lb-tab-btn').forEach(b => {
+        const cat = b.dataset.cat || b.dataset.lbCat || 'wins';
+        const isActive = cat === category;
+        b.classList.toggle('active', isActive);
+        b.classList.toggle('btn-gold', isActive);
+        b.classList.toggle('btn-secondary', !isActive);
       });
       const body = document.getElementById('leaderboard-list-body');
       const rewardBanner = document.getElementById('leaderboard-rewards-banner');
@@ -7623,8 +7627,8 @@ class AppController {
       document.getElementById('modal-leaderboard')?.classList.add('open');
       renderLeaderboard(activeLbCat || 'wins');
     };
-    document.querySelectorAll('#lb-category-tabs .lb-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => renderLeaderboard(btn.dataset.lbCat || 'wins'));
+    document.querySelectorAll('#leaderboard-tabs .lb-tab-btn, #lb-category-tabs .lb-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => renderLeaderboard(btn.dataset.cat || btn.dataset.lbCat || 'wins'));
     });
     document.getElementById('btn-open-leaderboard')?.addEventListener('click', openLeaderboard);
     document.getElementById('btn-menu-leaderboard')?.addEventListener('click', openLeaderboard);
@@ -9018,11 +9022,18 @@ class AppController {
     });
 
     // Oda gruplama sekmeleri (Tümü / Çipe Göre / Rütbeye Göre)
-    document.querySelectorAll('#room-group-tabs .room-group-tab').forEach(btn => {
+    document.querySelectorAll('#room-group-tabs .room-group-btn, #room-group-tabs .room-group-tab').forEach(btn => {
       btn.addEventListener('click', () => {
         sound.playClick();
-        this._roomGroupMode = btn.dataset.groupMode || 'all';
-        document.querySelectorAll('#room-group-tabs .room-group-tab').forEach(b => b.classList.toggle('active', b === btn));
+        this._roomGroupMode = btn.dataset.group || btn.dataset.groupMode || 'all';
+        document.querySelectorAll('#room-group-tabs .room-group-btn, #room-group-tabs .room-group-tab').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          if (b.classList.contains('room-group-btn')) {
+            b.classList.toggle('btn-gold', active);
+            b.classList.toggle('btn-secondary', !active);
+          }
+        });
         this.renderRoomsGrid(this._lastRoomsList || []);
       });
     });
