@@ -617,6 +617,10 @@ class AppController {
         gatePaneRegister.classList.add('hidden');
       }
       if (gateLoginErr) gateLoginErr.style.display = 'none';
+      const authView = document.getElementById('auth-view');
+      const authCard = document.querySelector('.auth-card-main');
+      if (authView) authView.scrollTop = 0;
+      if (authCard) authCard.scrollTop = 0;
     });
 
     gateTabRegister?.addEventListener('click', () => {
@@ -633,10 +637,14 @@ class AppController {
       if (gateRegErr) gateRegErr.style.display = 'none';
       // Mobilde Kayıt Ol sekmesine geçince üst alanlar kırpılmasın diye başa kaydır
       const authView = document.getElementById('auth-view');
-      const authCard = document.querySelector('.auth-card');
+      const authCard = document.querySelector('.auth-card-main');
       if (authView) authView.scrollTop = 0;
       if (authCard) authCard.scrollTop = 0;
       window.scrollTo?.(0, 0);
+      setTimeout(() => {
+        if (authView) authView.scrollTop = 0;
+        gateTabRegister.scrollIntoView?.({ behavior: 'auto', block: 'nearest' });
+      }, 40);
     });
 
     // Gateway Giriş Formu
@@ -7339,7 +7347,7 @@ class AppController {
           this.applyRealAvatarFrame('#table-user-avatar', this.currentUser.equipped_frame, true);
         }
       }
-      this.applySeasonalTheme(t.seasonalTheme || 'none', !!t.seasonalSnowEnabled, Number(t.seasonalSnowDensity || 24));
+      this.applySeasonalTheme(t.seasonalTheme || 'none', !!t.seasonalSnowEnabled, t.seasonalSnowDensity || 'light');
       if (t.startingChips && Number(t.startingChips) > 0) {
         const regBtn = document.getElementById('gate-reg-submit-btn');
         if (regBtn) {
@@ -9286,25 +9294,38 @@ class AppController {
     }
   }
 
-  applySeasonalTheme(theme = 'none', snowEnabled = false, density = 24) {
-    document.body.classList.remove('seasonal-newyear', 'seasonal-ramadan');
+  applySeasonalTheme(theme = 'none', snowEnabled = false, density = 'light') {
+    document.body.classList.remove('seasonal-newyear', 'seasonal-ramadan', 'seasonal-kurban');
     const layer = document.getElementById('seasonal-fx-layer');
     if (layer) layer.innerHTML = '';
 
+    const greetBar = document.getElementById('seasonal-greeting-banner');
+    const greetText = document.getElementById('seasonal-greeting-text');
+    if (greetBar) greetBar.style.display = 'none';
+
+    const snowCountMap = { off: 0, light: 18, medium: 34 };
+    const resolvedCount = (typeof density === 'string')
+      ? (snowCountMap[density] ?? 18)
+      : Number(density || 18);
+
     if (theme === 'newyear') {
       document.body.classList.add('seasonal-newyear');
-      if (snowEnabled && layer) {
+      if (greetBar && greetText) {
+        greetText.textContent = '❄️ Mutlu Yıllar! Sağlıklı, huzurlu ve bol galibiyetli bir yeni yıl dileriz ✨';
+        greetBar.style.display = 'flex';
+      }
+      if (snowEnabled && resolvedCount > 0 && layer) {
         const isMobile = window.innerWidth <= 900;
-        const count = Math.max(6, Math.min(isMobile ? 14 : 40, Number(density || 24)));
+        const count = Math.max(8, Math.min(isMobile ? 16 : 38, resolvedCount));
         const frag = document.createDocumentFragment();
         for (let i = 0; i < count; i++) {
           const fl = document.createElement('span');
           fl.className = 'seasonal-snowflake';
           fl.textContent = i % 3 === 0 ? '❄' : '•';
           fl.style.left = `${(Math.random() * 100).toFixed(2)}%`;
-          fl.style.fontSize = `${(isMobile ? 8 : 10) + Math.random() * 8}px`;
-          fl.style.opacity = `${(0.28 + Math.random() * 0.45).toFixed(2)}`;
-          fl.style.animationDuration = `${(8 + Math.random() * 10).toFixed(2)}s`;
+          fl.style.fontSize = `${(isMobile ? 8 : 10) + Math.random() * 9}px`;
+          fl.style.opacity = `${(0.32 + Math.random() * 0.48).toFixed(2)}`;
+          fl.style.animationDuration = `${(8 + Math.random() * 11).toFixed(2)}s`;
           fl.style.animationDelay = `${(-Math.random() * 12).toFixed(2)}s`;
           frag.appendChild(fl);
         }
@@ -9312,18 +9333,45 @@ class AppController {
       }
     } else if (theme === 'ramadan') {
       document.body.classList.add('seasonal-ramadan');
+      if (greetBar && greetText) {
+        greetText.textContent = '🌙 Hayırlı Ramazanlar! Hoş geldin On Bir Ayın Sultanı ✨';
+        greetBar.style.display = 'flex';
+      }
       if (layer) {
         const isMobile = window.innerWidth <= 900;
         const count = isMobile ? 6 : 12;
         const frag = document.createDocumentFragment();
-        const symbols = ['🌙', '✨', '⭐'];
+        const symbols = ['✨', '⭐', '✦'];
         for (let i = 0; i < count; i++) {
           const sp = document.createElement('span');
           sp.className = 'seasonal-ramadan-star';
           sp.textContent = symbols[i % symbols.length];
           sp.style.left = `${(4 + Math.random() * 92).toFixed(1)}%`;
-          sp.style.top = `${(2 + Math.random() * 28).toFixed(1)}%`;
-          sp.style.fontSize = `${11 + Math.random() * 8}px`;
+          sp.style.top = `${(2 + Math.random() * 24).toFixed(1)}%`;
+          sp.style.fontSize = `${10 + Math.random() * 8}px`;
+          sp.style.animationDelay = `${(Math.random() * 4).toFixed(2)}s`;
+          frag.appendChild(sp);
+        }
+        layer.appendChild(frag);
+      }
+    } else if (theme === 'kurban') {
+      document.body.classList.add('seasonal-kurban');
+      if (greetBar && greetText) {
+        greetText.textContent = '🐑 Kurban Bayramınız Mübarek Olsun! Huzur, bereket ve keyifli oyunlar dileriz ✨';
+        greetBar.style.display = 'flex';
+      }
+      if (layer) {
+        const isMobile = window.innerWidth <= 900;
+        const count = isMobile ? 6 : 10;
+        const frag = document.createDocumentFragment();
+        const symbols = ['✨', '✦', '⭐'];
+        for (let i = 0; i < count; i++) {
+          const sp = document.createElement('span');
+          sp.className = 'seasonal-ramadan-star';
+          sp.textContent = symbols[i % symbols.length];
+          sp.style.left = `${(5 + Math.random() * 90).toFixed(1)}%`;
+          sp.style.top = `${(3 + Math.random() * 24).toFixed(1)}%`;
+          sp.style.fontSize = `${10 + Math.random() * 7}px`;
           sp.style.animationDelay = `${(Math.random() * 4).toFixed(2)}s`;
           frag.appendChild(sp);
         }

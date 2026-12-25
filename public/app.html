@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.9.4">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.9.5">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -214,6 +214,11 @@
       <span class="ann-badge">📢 DUYURU</span>
       <span class="ann-text" id="site-announcement-text"></span>
       <button class="ann-close" id="btn-close-announcement" title="Kapat">✕</button>
+    </div>
+
+    <!-- Sezonluk Tema Karşılama Şeridi (Ramazan / Kurban / Yeni Yıl — Admin Panelden Açılır) -->
+    <div class="seasonal-greeting-banner" id="seasonal-greeting-banner" style="display:none;">
+      <span id="seasonal-greeting-text"></span>
     </div>
 
     <main class="lobby-content lobby-layout-grid">
@@ -1749,6 +1754,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=2.9.4"></script>
+  <script type="module" src="./src/ui/app.js?v=2.9.5"></script>
 </body>
 </html>

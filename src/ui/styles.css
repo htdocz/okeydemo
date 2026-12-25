@@ -6143,31 +6143,176 @@ button.is-loading {
   100% { transform: translate3d(-12px, 105vh, 0) rotate(360deg); }
 }
 body.seasonal-newyear {
-  background-image: radial-gradient(circle at 15% 10%, rgba(186, 230, 253, 0.12), transparent 45%),
-                    radial-gradient(circle at 85% 20%, rgba(224, 242, 254, 0.1), transparent 45%) !important;
-}
-body.seasonal-newyear .lobby-header,
-body.seasonal-newyear .quick-play-banner {
-  border-color: rgba(186, 230, 253, 0.35) !important;
-  box-shadow: 0 0 24px rgba(125, 211, 252, 0.14) !important;
+  background-color: #050f1f !important;
 }
 .seasonal-ramadan-star {
   position: absolute;
   opacity: 0.45;
   animation: seasonal-twinkle 3.8s ease-in-out infinite;
-  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.6));
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.7));
   user-select: none;
 }
 @keyframes seasonal-twinkle {
-  0%, 100% { opacity: 0.25; transform: scale(0.92); }
-  50% { opacity: 0.75; transform: scale(1.12); }
+  0%, 100% { opacity: 0.22; transform: scale(0.9); }
+  50% { opacity: 0.78; transform: scale(1.15); }
 }
-body.seasonal-ramadan {
-  background-image: radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.14), transparent 55%) !important;
+
+/* Sezonluk Karşılama Şeridi (Ramazan / Kurban / Yeni Yıl) */
+.seasonal-greeting-banner {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  z-index: 95;
+  position: relative;
 }
-body.seasonal-ramadan .lobby-header,
+
+/* ============ 1. RAMAZAN TEMASI (GECE CAMİ, HİLAL, KANDİL & ALTIN) ============ */
+body.seasonal-ramadan #lobby-view,
+body.seasonal-ramadan #auth-view {
+  background:
+    linear-gradient(180deg, rgba(5, 16, 34, 0.46) 0%, rgba(5, 16, 34, 0.62) 48%, rgba(3, 10, 24, 0.78) 100%),
+    url('../../public/gfx/themes/ramazan-bg.jpg') center top / cover no-repeat fixed !important;
+}
+body.seasonal-ramadan .seasonal-greeting-banner {
+  background: linear-gradient(90deg, rgba(8, 24, 48, 0.9), rgba(146, 98, 22, 0.35), rgba(8, 24, 48, 0.9));
+  border-bottom: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+body.seasonal-ramadan .lobby-header {
+  background: linear-gradient(180deg, rgba(7, 20, 42, 0.88) 0%, rgba(5, 14, 30, 0.82) 100%) !important;
+  border-bottom: 2px solid rgba(245, 194, 82, 0.7) !important;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(253, 230, 138, 0.35) inset !important;
+}
 body.seasonal-ramadan .quick-play-banner {
-  border-color: rgba(251, 191, 36, 0.42) !important;
+  background:
+    linear-gradient(90deg, rgba(6, 22, 46, 0.94) 0%, rgba(6, 22, 46, 0.72) 52%, rgba(6, 22, 46, 0.25) 100%),
+    url('../../public/gfx/themes/ramazan-banner.jpg') right center / cover no-repeat !important;
+  border: 1.5px solid rgba(245, 194, 82, 0.78) !important;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(253, 230, 138, 0.22), 0 0 26px rgba(245, 194, 82, 0.14) !important;
+}
+body.seasonal-ramadan .lobby-quick-tile {
+  position: relative;
+  background:
+    radial-gradient(circle at 12% 50%, rgba(251, 191, 36, 0.18), transparent 46%),
+    linear-gradient(135deg, rgba(8, 28, 54, 0.92) 0%, rgba(5, 18, 36, 0.95) 100%) !important;
+  border: 1.5px solid rgba(240, 195, 101, 0.62) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(253, 230, 138, 0.14) !important;
+}
+body.seasonal-ramadan .lobby-quick-tile:hover {
+  border-color: #fde047 !important;
+  box-shadow: 0 6px 20px rgba(245, 194, 82, 0.28), inset 0 0 12px rgba(251, 191, 36, 0.18) !important;
+}
+body.seasonal-ramadan .lobby-news-sidebar,
+body.seasonal-ramadan .room-card,
+body.seasonal-ramadan .lobby-legal-footer {
+  background: rgba(6, 20, 40, 0.84) !important;
+  border-color: rgba(240, 195, 101, 0.42) !important;
+}
+
+/* ============ 2. KURBAN BAYRAMI TEMASI (GÜN BATIMI CAMİ, BAYRAKLAR & KOYUN BANNER) ============ */
+body.seasonal-kurban #lobby-view,
+body.seasonal-kurban #auth-view {
+  background:
+    linear-gradient(180deg, rgba(20, 16, 24, 0.34) 0%, rgba(16, 18, 30, 0.56) 46%, rgba(8, 12, 22, 0.78) 100%),
+    url('../../public/gfx/themes/kurban-bg.jpg') center top / cover no-repeat fixed !important;
+}
+body.seasonal-kurban .seasonal-greeting-banner {
+  background: linear-gradient(90deg, rgba(44, 24, 12, 0.9), rgba(217, 145, 38, 0.42), rgba(44, 24, 12, 0.9));
+  border-bottom: 1px solid rgba(251, 191, 36, 0.62);
+  color: #fef3c7;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+body.seasonal-kurban .lobby-header {
+  background: linear-gradient(180deg, rgba(32, 22, 16, 0.86) 0%, rgba(16, 14, 20, 0.84) 100%) !important;
+  border-bottom: 2px solid rgba(245, 184, 65, 0.75) !important;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.65), 0 0 20px rgba(245, 158, 11, 0.14) !important;
+}
+body.seasonal-kurban .quick-play-banner {
+  background:
+    linear-gradient(90deg, rgba(16, 24, 38, 0.94) 0%, rgba(28, 22, 20, 0.70) 50%, rgba(28, 22, 14, 0.12) 100%),
+    url('../../public/gfx/themes/kurban-banner.jpg') right center / cover no-repeat !important;
+  border: 1.5px solid rgba(245, 194, 82, 0.85) !important;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(254, 243, 199, 0.25), 0 0 28px rgba(245, 158, 11, 0.18) !important;
+}
+body.seasonal-kurban .lobby-quick-tile {
+  position: relative;
+  background:
+    radial-gradient(circle at 12% 50%, rgba(251, 176, 59, 0.22), transparent 46%),
+    linear-gradient(135deg, rgba(18, 28, 44, 0.92) 0%, rgba(24, 20, 22, 0.95) 100%) !important;
+  border: 1.5px solid rgba(245, 194, 82, 0.68) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(254, 243, 199, 0.14) !important;
+}
+body.seasonal-kurban .lobby-quick-tile:hover {
+  border-color: #fde68a !important;
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.34), inset 0 0 12px rgba(251, 191, 36, 0.2) !important;
+}
+body.seasonal-kurban .lobby-news-sidebar,
+body.seasonal-kurban .room-card,
+body.seasonal-kurban .lobby-legal-footer {
+  background: rgba(16, 20, 30, 0.84) !important;
+  border-color: rgba(245, 184, 65, 0.46) !important;
+}
+
+/* ============ 3. YENİ YIL TEMASI (KARLI DAĞ EVİ, BUZLU CAM & KAR YAĞIŞI — YIL YAZISI YOK) ============ */
+body.seasonal-newyear #lobby-view,
+body.seasonal-newyear #auth-view {
+  background:
+    linear-gradient(180deg, rgba(6, 18, 38, 0.36) 0%, rgba(6, 20, 42, 0.56) 46%, rgba(4, 14, 30, 0.78) 100%),
+    url('../../public/gfx/themes/newyear-bg.jpg') center top / cover no-repeat fixed !important;
+}
+body.seasonal-newyear .seasonal-greeting-banner {
+  background: linear-gradient(90deg, rgba(8, 28, 56, 0.92), rgba(56, 189, 248, 0.28), rgba(8, 28, 56, 0.92));
+  border-bottom: 1px solid rgba(186, 230, 253, 0.58);
+  color: #e0f2fe;
+  text-shadow: 0 2px 10px rgba(14, 165, 233, 0.55);
+}
+body.seasonal-newyear .lobby-header {
+  background: linear-gradient(180deg, rgba(10, 28, 56, 0.86) 0%, rgba(6, 20, 40, 0.84) 100%) !important;
+  border-bottom: 2px solid rgba(186, 230, 253, 0.65) !important;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.6), 0 0 24px rgba(125, 211, 252, 0.18) !important;
+}
+body.seasonal-newyear .quick-play-banner {
+  position: relative;
+  background:
+    linear-gradient(90deg, rgba(8, 28, 58, 0.92) 0%, rgba(10, 34, 68, 0.72) 52%, rgba(10, 34, 68, 0.22) 100%),
+    url('../../public/gfx/themes/newyear-banner.jpg') right center / cover no-repeat !important;
+  border: 1.5px solid rgba(186, 230, 253, 0.78) !important;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.58), inset 0 6px 10px -4px rgba(240, 249, 255, 0.55), 0 0 28px rgba(125, 211, 252, 0.2) !important;
+}
+body.seasonal-newyear .lobby-quick-tile {
+  position: relative;
+  background: linear-gradient(180deg, rgba(224, 242, 254, 0.16) 0%, rgba(10, 32, 62, 0.92) 22%, rgba(7, 22, 46, 0.96) 100%) !important;
+  border: 1.5px solid rgba(186, 230, 253, 0.68) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48), inset 0 4px 7px -3px rgba(240, 249, 255, 0.55) !important;
+}
+body.seasonal-newyear .lobby-quick-tile:hover {
+  border-color: #f0f9ff !important;
+  box-shadow: 0 6px 20px rgba(125, 211, 252, 0.34), inset 0 5px 10px -3px rgba(255, 255, 255, 0.72) !important;
+}
+body.seasonal-newyear .lobby-news-sidebar,
+body.seasonal-newyear .room-card,
+body.seasonal-newyear .lobby-legal-footer {
+  background: rgba(7, 22, 46, 0.84) !important;
+  border-color: rgba(186, 230, 253, 0.44) !important;
+  box-shadow: inset 0 3px 6px -3px rgba(240, 249, 255, 0.4) !important;
+}
+
+/* Mobilde background-attachment: fixed bazı tarayıcılarda titreme yapar -> scroll yap */
+@media (max-width: 960px), (pointer: coarse) {
+  body.seasonal-ramadan #lobby-view,
+  body.seasonal-ramadan #auth-view,
+  body.seasonal-kurban #lobby-view,
+  body.seasonal-kurban #auth-view,
+  body.seasonal-newyear #lobby-view,
+  body.seasonal-newyear #auth-view {
+    background-attachment: scroll !important;
+  }
 }
 
 /* ==================== CANLI ANKET POPUP ==================== */
@@ -6410,18 +6555,84 @@ body.seasonal-ramadan .quick-play-banner {
   color: #fef08a;
 }
 
-/* ==================== MOBİL KAYIT OL EKRANI KAYDIRMA DÜZELTMESİ ==================== */
-@media (max-width: 960px), (max-height: 760px) {
+/* ==================== MOBİL KAYIT OL EKRANI KESİN KAYDIRMA & ERİŞİM DÜZELTMESİ ==================== */
+@media (max-width: 960px), (max-height: 820px) {
+  #auth-view.auth-gateway-view,
   #auth-view.active {
-    align-items: flex-start !important;
-    justify-content: flex-start !important;
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
     overflow-y: auto !important;
-    -webkit-overflow-scrolling: touch;
-    padding: 14px 12px 36px 12px !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    overscroll-behavior-y: contain !important;
+    padding: 12px 12px 48px 12px !important;
+    box-sizing: border-box !important;
   }
-  #auth-view .auth-card {
+  #auth-view .auth-gateway-container {
     margin: 0 auto !important;
+    width: 100% !important;
+    max-width: 460px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 12px !important;
+    padding-bottom: 24px !important;
+  }
+  #auth-view .auth-gateway-brand {
+    margin-bottom: 4px !important;
+    flex: none !important;
+  }
+  #auth-view .auth-gateway-brand .site-custom-logo {
+    max-height: 68px !important;
+    width: auto !important;
+  }
+  #auth-view .auth-card-main {
+    margin: 0 auto !important;
+    width: 100% !important;
+    max-width: 440px !important;
+    padding: 14px 14px 18px 14px !important;
     max-height: none !important;
     overflow: visible !important;
+    flex: none !important;
+    box-sizing: border-box !important;
+  }
+  #auth-view .auth-card-tabs {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 25 !important;
+    background: #091a24 !important;
+    margin: -14px -14px 14px -14px !important;
+    padding: 12px 14px 10px 14px !important;
+    border-radius: 16px 16px 0 0 !important;
+    border-bottom: 1.5px solid rgba(240, 195, 101, 0.35) !important;
+  }
+  #auth-view .gate-pane .form-group {
+    margin-bottom: 10px !important;
+  }
+}
+
+@media (max-width: 960px) and (orientation: landscape) {
+  #auth-view .auth-gateway-container {
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    max-width: 820px !important;
+    gap: 16px !important;
+    margin: 0 auto !important;
+    padding-top: 6px !important;
+  }
+  #auth-view .auth-gateway-brand {
+    flex: 0 0 240px !important;
+    position: sticky !important;
+    top: 8px !important;
+  }
+  #auth-view .auth-card-main {
+    flex: 1 1 360px !important;
+    max-width: 420px !important;
+    margin: 0 !important;
   }
 }
