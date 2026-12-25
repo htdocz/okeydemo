@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.9.1">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.9.2">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -1686,6 +1686,40 @@
     </div>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=2.9.1"></script>
+  <!-- ÇERÇEVE ÖNİZLEME MODALI -->
+  <div class="modal-overlay" id="modal-frame-preview" style="z-index: 9850;">
+    <div class="modal-card" style="width: 440px; max-width: 95vw; text-align:center;">
+      <div class="modal-header" style="justify-content:space-between;">
+        <h2 id="frame-preview-title" style="font-size:16px; color:#ffd54f; margin:0;">🖼️ Çerçeve Önizleme</h2>
+        <button class="modal-close" id="btn-close-frame-preview">✕</button>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:14px 0;">
+        <div style="background:rgba(10,20,32,0.75); border:1px solid rgba(250,204,21,0.3); border-radius:12px; padding:14px 10px;">
+          <div style="font-size:11px; color:#fde047; font-weight:800; margin-bottom:10px;">✨ Profil / Lobi (Hareketli)</div>
+          <div class="frame-preview-stage-lg">
+            <img id="frame-preview-av-lg" class="frame-preview-av-lg" src="./public/gfx/ali.webp" alt="">
+            <img id="frame-preview-img-lg" class="frame-preview-overlay-img" src="" alt="">
+          </div>
+        </div>
+        <div style="background:rgba(10,20,32,0.75); border:1px solid rgba(56,189,248,0.28); border-radius:12px; padding:14px 10px;">
+          <div style="font-size:11px; color:#7dd3fc; font-weight:800; margin-bottom:10px;">🎮 Oyun Masası (Sabit)</div>
+          <div class="frame-preview-stage-sm">
+            <img id="frame-preview-av-sm" class="frame-preview-av-sm" src="./public/gfx/ali.webp" alt="">
+          </div>
+          <div style="font-size:10.5px; color:#94a3b8; margin-top:8px;">Mobilde kasma yapmaz</div>
+        </div>
+      </div>
+      <p id="frame-preview-desc" style="font-size:12.5px; color:#cbd5e1; margin:0 0 12px;"></p>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid rgba(255,255,255,0.08); padding-top:12px;">
+        <span id="frame-preview-price" style="font-weight:900; color:#ffd54f; font-size:14px;"></span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-frame-preview-cancel">Kapat</button>
+          <button type="button" class="btn btn-gold btn-sm" id="btn-frame-preview-action">Satın Al</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui/app.js?v=2.9.2"></script>
 </body>
 </html>

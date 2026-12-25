@@ -7122,11 +7122,15 @@ class AppController {
         : (item.badge ? `<span class="tariff-badge">${item.badge}</span>` : '');
 
       const visualPreview = (item.type === 'frame' && item.image_url)
-        ? `<div class="shop-frame-preview-box">
+        ? `<div class="shop-frame-preview-box btn-shop-preview-trigger" title="Büyük önizleme için tıkla">
              <img class="shop-frame-av" src="${this.getAvatarUrl(this.currentUser?.avatar)}" alt="">
              <img class="shop-frame-overlay" src="${item.image_url}" alt="${item.name}">
            </div>`
         : `<div class="shop-item-icon">${item.icon}</div>`;
+
+      const previewBtnHtml = (item.type === 'frame' && item.image_url)
+        ? `<button type="button" class="btn btn-secondary btn-sm btn-shop-preview" style="padding:5px 9px;">👁️ Önizle</button>`
+        : '';
 
       card.innerHTML = `
         <div>
@@ -7137,9 +7141,20 @@ class AppController {
         </div>
         <div class="shop-item-footer">
           <span class="shop-price-tag">${isOwned ? 'Envanterinde' : priceStr}</span>
-          ${actionBtnHtml}
+          <div style="display:flex; gap:6px; align-items:center;">
+            ${previewBtnHtml}
+            ${actionBtnHtml}
+          </div>
         </div>
       `;
+
+      const openPreview = () => {
+        if (item.type === 'frame' && item.image_url) {
+          this.openFramePreviewModal(item, { isOwned, isEquipped, priceStr, onAction: () => card.querySelector('.btn-shop-act')?.click() });
+        }
+      };
+      card.querySelector('.btn-shop-preview')?.addEventListener('click', openPreview);
+      card.querySelector('.btn-shop-preview-trigger')?.addEventListener('click', openPreview);
 
       card.querySelector('.btn-shop-act')?.addEventListener('click', async () => {
         try {
@@ -9130,8 +9145,18 @@ class AppController {
         localStorage.setItem(`okey_tour_done_${this.currentUser.id}`, '1');
       }
     };
+    document.getElementById('btn-skip-tour')?.addEventListener('click', finishTour);
+    document.getElementById('btn-tour-skip-btn')?.addEventListener('click', finishTour);
     document.getElementById('btn-close-onboarding')?.addEventListener('click', finishTour);
     document.getElementById('btn-tour-skip')?.addEventListener('click', finishTour);
+
+    // Çerçeve önizleme modalı kapatma
+    document.getElementById('btn-close-frame-preview')?.addEventListener('click', () => {
+      document.getElementById('modal-frame-preview')?.classList.remove('open');
+    });
+    document.getElementById('btn-frame-preview-cancel')?.addEventListener('click', () => {
+      document.getElementById('modal-frame-preview')?.classList.remove('open');
+    });
     document.getElementById('btn-tour-prev')?.addEventListener('click', () => {
       if (this._tourStep > 0) {
         this._tourStep--;
@@ -9345,10 +9370,10 @@ class AppController {
     if (!friend || !this.authToken) return;
     this._activeDmFriend = friend;
     const modal = document.getElementById('modal-dm');
-    const av = document.getElementById('dm-friend-avatar');
-    const nameEl = document.getElementById('dm-friend-name');
-    const statusEl = document.getElementById('dm-friend-status');
-    const listEl = document.getElementById('dm-messages-list');
+    const av = document.getElementById('dm-partner-avatar') || document.getElementById('dm-friend-avatar');
+    const nameEl = document.getElementById('dm-partner-name') || document.getElementById('dm-friend-name');
+    const statusEl = document.getElementById('dm-partner-status') || document.getElementById('dm-friend-status');
+    const listEl = document.getElementById('dm-messages-body') || document.getElementById('dm-messages-list');
     if (av) av.src = this.getAvatarUrl(friend.avatar);
     if (nameEl) nameEl.textContent = friend.display_name || friend.username;
     if (statusEl) {
@@ -9379,7 +9404,7 @@ class AppController {
   }
 
   appendDmBubble(pm) {
-    const listEl = document.getElementById('dm-messages-list');
+    const listEl = document.getElementById('dm-messages-body') || document.getElementById('dm-messages-list');
     if (!listEl || !pm) return;
     if (listEl.querySelector(`[data-dm-id="${pm.id}"]`)) return;
     listEl.querySelector('.dm-empty-hint')?.remove();
@@ -9436,23 +9461,57 @@ class AppController {
     const safeIdx = Math.max(0, Math.min(slides.length - 1, idx));
     this._tourStep = safeIdx;
     const s = slides[safeIdx];
-    const bodyEl = document.getElementById('onboarding-step-body');
-    const indEl = document.getElementById('onboarding-step-indicator');
+
+    const badgeEl = document.getElementById('tour-step-badge');
+    const iconEl = document.getElementById('tour-slide-icon');
+    const titleEl = document.getElementById('tour-slide-title');
+    const descEl = document.getElementById('tour-slide-desc');
+    const dotsEl = document.getElementById('tour-dots');
     const prevBtn = document.getElementById('btn-tour-prev');
     const nextBtn = document.getElementById('btn-tour-next');
 
-    if (bodyEl) {
-      bodyEl.innerHTML = `
-        <div style="text-align:center; padding:6px 4px;">
-          <div style="font-size:44px; margin-bottom:10px;">${s.icon}</div>
-          <h4 style="color:#ffd54f; font-size:17px; margin:0 0 10px 0;">${s.title}</h4>
-          <p style="color:#cbd5e1; font-size:13.5px; line-height:1.65; margin:0;">${s.body}</p>
-        </div>
-      `;
+    if (badgeEl) badgeEl.textContent = `🎓 HancıOkey Rehberi (${safeIdx + 1} / ${slides.length})`;
+    if (iconEl) iconEl.textContent = s.icon;
+    if (titleEl) titleEl.textContent = s.title;
+    if (descEl) descEl.innerHTML = s.body;
+    if (dotsEl) {
+      dotsEl.innerHTML = slides.map((_, i) =>
+        `<span style="width:${i === safeIdx ? '20px' : '8px'}; height:8px; border-radius:999px; background:${i === safeIdx ? '#ffd54f' : 'rgba(148,163,184,0.35)'}; transition:all 0.2s; display:inline-block;"></span>`
+      ).join('');
     }
-    if (indEl) indEl.textContent = `${safeIdx + 1} / ${slides.length}`;
     if (prevBtn) prevBtn.disabled = safeIdx === 0;
     if (nextBtn) nextBtn.textContent = safeIdx === slides.length - 1 ? 'Lobiye Geç ▶' : 'İleri →';
+  }
+
+  openFramePreviewModal(item, { isOwned, isEquipped, priceStr, onAction } = {}) {
+    const modal = document.getElementById('modal-frame-preview');
+    if (!modal || !item) return;
+    const titleEl = document.getElementById('frame-preview-title');
+    const descEl = document.getElementById('frame-preview-desc');
+    const priceEl = document.getElementById('frame-preview-price');
+    const avLg = document.getElementById('frame-preview-av-lg');
+    const imgLg = document.getElementById('frame-preview-img-lg');
+    const avSm = document.getElementById('frame-preview-av-sm');
+    const actBtn = document.getElementById('btn-frame-preview-action');
+
+    const myAv = this.getAvatarUrl(this.currentUser?.avatar);
+    if (titleEl) titleEl.textContent = `🖼️ ${item.name}`;
+    if (descEl) descEl.textContent = item.description || item.desc || 'Profilinizde hareketli, oyun masasında performans dostu sabit görünüm.';
+    if (priceEl) priceEl.textContent = isOwned ? '✅ Envanterinde' : priceStr;
+    if (avLg) avLg.src = myAv;
+    if (imgLg) imgLg.src = item.image_url;
+    if (avSm) {
+      avSm.src = myAv;
+      this.applyRealAvatarFrame(avSm, item.id, true);
+    }
+    if (actBtn) {
+      actBtn.textContent = isEquipped ? 'Çıkar ✓' : (isOwned ? 'Kuşan' : 'Satın Al');
+      actBtn.onclick = () => {
+        modal.classList.remove('open');
+        if (typeof onAction === 'function') onAction();
+      };
+    }
+    modal.classList.add('open');
   }
 
   openOnboardingTour() {
