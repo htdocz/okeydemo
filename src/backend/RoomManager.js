@@ -59,6 +59,7 @@ class RoomManager {
       badge: roomData.badge || 'Standart',
       isPrivate: !!roomData.isPrivate,
       createdBy: roomData.createdBy || null,
+      createdAt: Date.now(),
       clients: new Map(), // ws -> { userId, username, seatIndex, isSpectator }
       spectators: new Map(), // ws -> { userId, username, avatar }
       seats: [null, null, null, null], // Her koltuktaki kullanıcı veya bot bilgisi
@@ -89,9 +90,10 @@ class RoomManager {
 
       const occupiedCount = r.seats.filter(Boolean).length;
       const humanCount = r.seats.filter(s => s && !s.isBot).length;
+      const isRecentlyCreated = !r.isGameRunning && (Date.now() - (r.createdAt || 0) < 90000);
 
-      // Masada hiç insan oyuncu yoksa lobide ASLA listeleme!
-      if (humanCount === 0) continue;
+      // Yeni kurulmuş bekleyen oda veya içinde insan bulunan oda lobide listelenir!
+      if (humanCount === 0 && !isRecentlyCreated) continue;
 
       const creatorSeat = r.seats.find(s => s && s.dbId === r.createdBy);
 
@@ -112,7 +114,7 @@ class RoomManager {
         createdBy: r.createdBy,
         creatorName: creatorSeat ? creatorSeat.name : 'Oda Sahibi',
         isGameRunning: r.isGameRunning,
-        seats: r.seats.map(s => s ? { name: s.name, isBot: s.isBot, avatar: s.avatar, level: s.level, rankInfo: s.rankInfo || null } : null)
+        seats: r.seats.map(s => s ? { name: s.name, isBot: s.isBot, avatar: s.avatar, level: s.level, equipped_frame: s.equipped_frame || 'default', rankInfo: s.rankInfo || null } : null)
       });
     }
     return list;
@@ -230,7 +232,9 @@ class RoomManager {
       id: `u_${user.id}`,
       dbId: user.id,
       name: user.username,
+      display_name: user.display_name || user.username,
       avatar: user.avatar || 'ali.webp',
+      equipped_frame: user.equipped_frame || 'default',
       level: user.level || 1,
       isBot: false,
       isPartner: !!asPartner,

@@ -71,6 +71,7 @@ class AppController {
     this.initCommunityAndThemeFeatures();
     this.initLobbyChatAndTv();
     this.initRoomVoiceChat();
+    this.bindNewEngagementFeatures();
 
     // OAuth (Google / Facebook) dönüş parametrelerini yakala
     const urlParams = new URLSearchParams(window.location.search);
@@ -398,6 +399,12 @@ class AppController {
 
     const xpNeeded = lvl * 1000;
     const curXp = user.xp || 0;
+    // WS kimlik doğrulamasını anında gönder & Günlük Hediye "Hazır!" rozetini güncelle & Çerçeveyi uygula
+    this.sendWsAuth();
+    this.updateDailyGiftBadge();
+    this.applyRealAvatarFrame('#prof-avatar-img', user.equipped_frame, false);
+    this.applyRealAvatarFrame('#table-user-avatar', user.equipped_frame, true);
+    this.maybeStartOnboardingTour();
     const xpPercent = Math.min(100, Math.floor((curXp / xpNeeded) * 100));
     const xpFill = document.getElementById('prof-xp-fill');
     if (xpFill) xpFill.style.width = `${xpPercent}%`;
@@ -622,6 +629,12 @@ class AppController {
         gatePaneLogin.classList.add('hidden');
       }
       if (gateRegErr) gateRegErr.style.display = 'none';
+      // Mobilde Kayıt Ol sekmesine geçince üst alanlar kırpılmasın diye başa kaydır
+      const authView = document.getElementById('auth-view');
+      const authCard = document.querySelector('.auth-card');
+      if (authView) authView.scrollTop = 0;
+      if (authCard) authCard.scrollTop = 0;
+      window.scrollTo?.(0, 0);
     });
 
     // Gateway Giriş Formu
@@ -1030,7 +1043,10 @@ class AppController {
     const displayName = seatData.display_name || seatData.name || 'Oyuncu';
     const avatarSrc = this.getAvatarUrl(seatData.avatar);
 
-    if (avEl) avEl.src = avatarSrc;
+    if (avEl) {
+      avEl.src = avatarSrc;
+      this.applyRealAvatarFrame(avEl, seatData.equipped_frame || '', false);
+    }
     if (nameEl) nameEl.textContent = displayName;
     if (tagEl) tagEl.textContent = isBot ? '🤖 BOT' : `#${seatData.player_code || (100000 + (seatData.dbId || 0))}`;
     if (subEl) subEl.textContent = isBot ? `Yapay Zeka • Seviye ${seatData.level || 2}` : `@${seatData.username || seatData.name} • Seviye ${seatData.level || 1}`;
@@ -1288,10 +1304,17 @@ class AppController {
               <div class="friend-meta">${f.isOnline ? '🟢 Çevrimiçi' : '⚪ Çevrimdışı'}</div>
             </div>
           </div>
-          <div class="friend-actions">
+          <div class="friend-actions" style="display:flex; gap:6px; align-items:center;">
+            <button class="btn btn-primary btn-sm btn-dm-friend" data-id="${f.id}" style="position:relative;">
+              💬 Mesaj${f.unreadMessages > 0 ? ` <span class="notif-badge" style="position:static; display:inline-block; margin-left:3px;">${f.unreadMessages}</span>` : ''}
+            </button>
             <button class="btn btn-secondary btn-sm btn-remove-friend" data-id="${f.id}">Sil</button>
           </div>
         `;
+
+        row.querySelector('.btn-dm-friend')?.addEventListener('click', () => {
+          this.openDmModal(f);
+        });
 
         row.querySelector('.btn-remove-friend')?.addEventListener('click', async () => {
           if (!confirm(`${f.username} arkadaş listenizden çıkarılsın mı?`)) return;
@@ -1344,6 +1367,26 @@ class AppController {
   openInviteModal() {
     if (!this.currentRoom) return;
     document.getElementById('modal-invite')?.classList.add('open');
+    const uname = this.currentUser?.username || 'oyuncu';
+    const link = `${window.location.origin}/?ref=${encodeURIComponent(uname)}&room=${encodeURIComponent(this.currentRoom.id)}`;
+    const inp = document.getElementById('table-invite-link-input');
+    if (inp) inp.value = link;
+    const btn = document.getElementById('btn-copy-table-invite-link');
+    if (btn) {
+      btn.onclick = async () => {
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(link);
+            copied = true;
+          }
+        } catch (e) {}
+        if (!copied && inp) {
+          try { inp.select(); inp.setSelectionRange(0, 99999); copied = document.execCommand('copy'); } catch (e) {}
+        }
+        this.showToast(copied ? '✅ Masa davet linki kopyalandı! Arkadaşına yapıştırıp gönderebilirsin.' : 'Linki kutudan seçip kopyalayabilirsin.');
+      };
+    }
     this.renderInviteList('friends');
   }
 
@@ -1669,27 +1712,54 @@ class AppController {
   }
 
   initDailyGiftCountdown() {
-    let secondsLeft = 18 * 60 + 27;
-    const updateCountdown = () => {
-      if (secondsLeft > 0) {
-        secondsLeft--;
-        const m = Math.floor(secondsLeft / 60).toString().padStart(2, '0');
-        const s = (secondsLeft % 60).toString().padStart(2, '0');
-        const str = `${m}:${s}`;
-        const t1 = document.getElementById('table-gift-timer');
-        if (t1) t1.textContent = str;
-        const t2 = document.getElementById('lobby-gift-timer');
-        if (t2) t2.textContent = str;
+    // 15 dakikalık sahte sayaç kaldırıldı; gerçek Günlük Hediye durumuna göre "Hazır!" gösterir
+    this.updateDailyGiftBadge();
+  }
+
+  async updateDailyGiftBadge() {
+    const t1 = document.getElementById('table-gift-timer');
+    const t2 = document.getElementById('lobby-gift-timer');
+    if (!this.authToken) {
+      if (t1) t1.textContent = 'Günlük';
+      if (t2) t2.textContent = 'Günlük';
+      return;
+    }
+    try {
+      const res = await fetch('/api/user/daily-status', {
+        headers: { 'Authorization': `Bearer ${this.authToken}` }
+      });
+      const d = await res.json();
+      if (d.success) {
+        const label = d.canClaim ? 'Hazır!' : 'Alındı ✓';
+        const color = d.canClaim ? '#4ade80' : '#94a3b8';
+        [t1, t2].forEach(el => {
+          if (el) {
+            el.textContent = label;
+            el.style.color = color;
+            el.style.fontWeight = d.canClaim ? '900' : '700';
+          }
+        });
       }
-    };
-    this.giftCountdownTimer = setInterval(updateCountdown, 1000);
+    } catch (e) {}
   }
 
   // ========================================================
   // 4. WEBSOCKET BAĞLANTISI (CANLI MULTIPLAYER & SOHBET)
   // ========================================================
+  sendWsAuth() {
+    if (this.authToken && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({ action: 'auth', token: this.authToken }));
+      } catch (e) {}
+    }
+  }
+
   connectWebSocket() {
-    if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.sendWsAuth();
+      return;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
       return;
     }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1863,6 +1933,77 @@ class AppController {
       }
       this.showToast(`🎫 Destek talebinize yanıt geldi (#${msg.ticketId})!`);
       sound.playTurnAlert();
+      return;
+    }
+
+    if (msg.type === 'live_poll' && msg.poll) {
+      this.showLivePoll(msg.poll);
+      return;
+    }
+    if (msg.type === 'live_poll_update' && msg.poll) {
+      if (this._activeLivePoll && Number(this._activeLivePoll.id) === Number(msg.poll.id)) {
+        this.showLivePoll(msg.poll, true);
+      }
+      return;
+    }
+    if (msg.type === 'live_poll_closed') {
+      if (this._activeLivePoll && (!msg.pollId || Number(this._activeLivePoll.id) === Number(msg.pollId))) {
+        this.closeLivePoll();
+      }
+      return;
+    }
+
+    if (msg.type === 'private_message' && msg.message) {
+      const pm = msg.message;
+      const dmModal = document.getElementById('modal-dm');
+      const isViewingThis = dmModal && dmModal.classList.contains('open') && this._activeDmFriend &&
+        (Number(this._activeDmFriend.id) === Number(pm.sender_id) || Number(this._activeDmFriend.id) === Number(pm.receiver_id));
+      if (isViewingThis) {
+        this.appendDmBubble(pm);
+        if (this.currentUser && Number(pm.sender_id) !== Number(this.currentUser.id)) {
+          fetch(`/api/messages/${pm.sender_id}`, { headers: { 'Authorization': `Bearer ${this.authToken}` } }).catch(() => {});
+        }
+      } else if (this.currentUser && Number(pm.sender_id) !== Number(this.currentUser.id)) {
+        this.incNotifBadge('friends');
+        this.showToast(`💬 ${pm.sender_name || 'Arkadaşın'}: ${String(pm.message || '').slice(0, 50)}`);
+        sound.playTurnAlert();
+      }
+      this.loadFriendsList();
+      return;
+    }
+
+    if (msg.type === 'admin_gift_received') {
+      if (this.currentUser) {
+        if (msg.chips > 0) this.currentUser.chips = (this.currentUser.chips || 0) + Number(msg.chips);
+        if (msg.diamonds > 0) this.currentUser.diamonds = (this.currentUser.diamonds || 0) + Number(msg.diamonds);
+        this.updateLobbyUserUI();
+      }
+      const parts = [];
+      if (msg.chips > 0) parts.push(`+${Number(msg.chips).toLocaleString('tr-TR')} Çip`);
+      if (msg.diamonds > 0) parts.push(`+${Number(msg.diamonds).toLocaleString('tr-TR')} Elmas`);
+      this.showToast(`🎁 ${msg.title || 'Özel Gün Hediyesi'}: ${parts.join(' ve ')}! ${msg.message || ''}`, false, 7000);
+      sound.playWin();
+      return;
+    }
+
+    if (msg.type === 'level_up_reward') {
+      if (this.currentUser) {
+        if (msg.newLevel) this.currentUser.level = msg.newLevel;
+        if (msg.bonusChips > 0) this.currentUser.chips = (this.currentUser.chips || 0) + Number(msg.bonusChips);
+        if (msg.bonusDiamonds > 0) this.currentUser.diamonds = (this.currentUser.diamonds || 0) + Number(msg.bonusDiamonds);
+        this.updateLobbyUserUI();
+      }
+      const rewardTxt = [
+        msg.bonusChips > 0 ? `+${Number(msg.bonusChips).toLocaleString('tr-TR')} Çip` : '',
+        msg.bonusDiamonds > 0 ? `+${Number(msg.bonusDiamonds).toLocaleString('tr-TR')} Elmas` : ''
+      ].filter(Boolean).join(' ve ');
+      this.showToast(`🎉 Tebrikler! Seviye ${msg.newLevel} oldunuz! ${rewardTxt ? 'Seviye bonusu: ' + rewardTxt : ''}`, false, 6500);
+      sound.playWin();
+      return;
+    }
+
+    if (msg.type === 'theme_updated') {
+      this.refreshSiteThemeLive?.();
       return;
     }
 
@@ -2080,15 +2221,16 @@ class AppController {
   }
 
   renderRoomsGrid(rooms) {
+    this._lastRoomsList = Array.isArray(rooms) ? rooms : [];
     const grid = document.getElementById('rooms-grid');
     if (!grid) return;
     grid.innerHTML = '';
 
-    if (!rooms || rooms.length === 0) {
+    if (!this._lastRoomsList.length) {
       grid.innerHTML = `
         <div style="grid-column: 1 / -1; background: rgba(18, 32, 44, 0.6); border: 1.5px dashed rgba(240, 195, 101, 0.4); border-radius: 12px; padding: 30px; text-align: center;">
           <h4 style="color: var(--gold-primary); font-size: 16px; margin-bottom: 8px;">Açık Oyun Masası Bulunmuyor</h4>
-          <p style="color: #90a4ae; font-size: 13px; margin-bottom: 16px;">Hemen yukarıdaki 'Özel Masa Kur' butonuna tıklayarak masanızı açın ve gerçek oyuncularla oynamaya başlayın!</p>
+          <p style="color: #90a4ae; font-size: 13px; margin-bottom: 16px;">Hemen yukarıdaki 'Oda Kur' butonuna tıklayarak masanızı açın ve gerçek oyuncularla oynamaya başlayın!</p>
           <button class="btn btn-success" id="btn-empty-create" style="margin: auto;">${ICONS.plus} İlk Masayı Kur</button>
         </div>
       `;
@@ -2098,7 +2240,7 @@ class AppController {
       return;
     }
 
-    rooms.forEach(room => {
+    const buildRoomCard = (room) => {
       const card = document.createElement('div');
       card.className = 'room-card';
 
@@ -2124,7 +2266,7 @@ class AppController {
         <div class="room-card-top">
           <div>
             <div class="room-name">${room.name}</div>
-            <div class="room-stake">${ICONS.chip} ${room.stake.toLocaleString('tr-TR')} Çip</div>
+            <div class="room-stake">${ICONS.chip} ${(room.stake || 0).toLocaleString('tr-TR')} Çip</div>
           </div>
           <span class="room-badge">${room.badge || 'Standart'}</span>
         </div>
@@ -2157,8 +2299,45 @@ class AppController {
         }
       });
 
-      grid.appendChild(card);
+      return card;
+    };
+
+    const mode = this._roomGroupMode || 'all';
+    if (mode === 'all') {
+      this._lastRoomsList.forEach(room => grid.appendChild(buildRoomCard(room)));
+      return;
+    }
+
+    const groups = new Map();
+    this._lastRoomsList.forEach(room => {
+      let key = '';
+      let order = 0;
+      if (mode === 'stake') {
+        const s = Number(room.stake || 0);
+        if (s <= 5000) { key = '🪙 Acemi Masaları (≤ 5.000 Çip)'; order = 1; }
+        else if (s <= 25000) { key = '💰 Orta Seviye Masalar (5.001 – 25.000 Çip)'; order = 2; }
+        else if (s <= 100000) { key = '💎 Usta Masaları (25.001 – 100.000 Çip)'; order = 3; }
+        else { key = '👑 VIP / Yüksek Bahis Masaları (100.000+ Çip)'; order = 4; }
+      } else {
+        const pts = Number(room.minRankPoints || 0);
+        if (pts <= 0) { key = '🌿 Herkese Açık Masalar'; order = 1; }
+        else if (pts < 500) { key = `🥉 ${room.minRankTitle || 'Bronz / Gümüş'} (${pts}+ Puan)`; order = 2; }
+        else if (pts < 1500) { key = `🥇 ${room.minRankTitle || 'Altın / Platin'} (${pts}+ Puan)`; order = 3; }
+        else { key = `👑 ${room.minRankTitle || 'Elmas / Efsane'} (${pts}+ Puan)`; order = 4; }
+      }
+      if (!groups.has(key)) groups.set(key, { order, items: [] });
+      groups.get(key).items.push(room);
     });
+
+    Array.from(groups.entries())
+      .sort((a, b) => a[1].order - b[1].order)
+      .forEach(([title, grp]) => {
+        const hdr = document.createElement('div');
+        hdr.className = 'room-group-heading';
+        hdr.innerHTML = `<span>${title}</span><span class="room-group-count">${grp.items.length} Masa</span>`;
+        grid.appendChild(hdr);
+        grp.items.forEach(room => grid.appendChild(buildRoomCard(room)));
+      });
   }
 
   bindLobbyControls() {
@@ -2180,14 +2359,14 @@ class AppController {
       }
 
       try {
-        // Hızlı Başla: Önce boş yeri olan ve giriş şartı tutan açık bir canlı odaya at!
+        // Hızlı Başla: Önce boş yeri olan, oyunu henüz başlamamış ve giriş şartı tutan açık bir canlı odaya at!
         try {
           const res = await fetch('/api/rooms');
           const data = await res.json();
           const myChips = this.currentUser.chips || 0;
           const myRank = this.currentUser.rank_points || 0;
           const openRoom = (data.rooms || []).find(r =>
-            !r.isFull && (r.playersCount || 0) < 4 &&
+            !r.isFull && !r.isGameRunning && (r.playersCount || 0) < 4 &&
             (this.currentUser.role === 'admin' || myRank >= (r.minRankPoints || 0)) &&
             myChips >= (r.minChips || r.stake || 0)
           );
@@ -2500,6 +2679,7 @@ class AppController {
         if (this.ws && this.ws.readyState === WebSocket.OPEN && room.id) {
           this.ws.send(JSON.stringify({
             action: 'join_room',
+            token: this.authToken,
             roomId: room.id,
             username: this.currentUser?.username || 'Oyuncu',
             asSpectator: false
@@ -2531,6 +2711,7 @@ class AppController {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({
           action: 'join_room',
+          token: this.authToken,
           roomId: room.id,
           username: this.currentUser.username,
           asSpectator: this.isSpectator,
@@ -2893,15 +3074,21 @@ class AppController {
       if (p) {
         seatEl.classList.remove('empty-seat');
         seatEl.dataset.player = JSON.stringify(p);
-        if (nameEl) nameEl.textContent = p.name;
+        if (nameEl) nameEl.textContent = p.display_name || p.name;
         if (lvlEl) lvlEl.textContent = `Seviye ${p.level || 1}`;
-        if (imgEl) imgEl.src = this.getAvatarUrl(p.avatar);
+        if (imgEl) {
+          imgEl.src = this.getAvatarUrl(p.avatar);
+          this.applyRealAvatarFrame(imgEl, p.equipped_frame, true); // Oyun içinde sabit kare (sıfır kasma!)
+        }
       } else {
         seatEl.classList.add('empty-seat');
         delete seatEl.dataset.player;
         if (nameEl) nameEl.textContent = isEsli && i === 2 ? 'Eş Bekleniyor...' : 'Oyuncu Bekleniyor...';
         if (lvlEl) lvlEl.textContent = 'Boş Koltuk';
-        if (imgEl) imgEl.src = './public/gfx/ali.webp';
+        if (imgEl) {
+          imgEl.src = './public/gfx/ali.webp';
+          this.applyRealAvatarFrame(imgEl, 'none', true);
+        }
       }
     }
 
@@ -3741,17 +3928,41 @@ class AppController {
       this.leaveTableToLobby();
     });
 
-    // Oda Sahibi: Boşlukları Botla Doldur ve Başlat
-    document.getElementById('btn-host-fill-bots')?.addEventListener('click', () => {
-      if (this.currentRoom && this.ws && this.ws.readyState === WebSocket.OPEN) {
+    // Oda Sahibi: Boşlukları Botla Doldur ve Başlat (WS + HTTP Yedek — Asla Takılmaz!)
+    document.getElementById('btn-host-fill-bots')?.addEventListener('click', async () => {
+      if (!this.currentRoom) return;
+      const btnFill = document.getElementById('btn-host-fill-bots');
+      if (btnFill) btnFill.disabled = true;
+      this.showToast('Boş koltuklar botlarla dolduruluyor ve oyun başlatılıyor...');
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({
           action: 'fill_bots_and_start',
+          token: this.authToken,
           roomId: this.currentRoom.id,
           userId: this.currentUser ? this.currentUser.id : null
         }));
-        this.showToast('Boş koltuklar botlarla dolduruluyor ve oyun başlatılıyor...');
-        const btnFill = document.getElementById('btn-host-fill-bots');
-        if (btnFill) btnFill.style.display = 'none';
+        if (btnFill) { btnFill.style.display = 'none'; btnFill.disabled = false; }
+      } else {
+        try {
+          const r = await fetch('/api/rooms/start', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': this.authToken ? `Bearer ${this.authToken}` : ''
+            },
+            body: JSON.stringify({ roomId: this.currentRoom.id })
+          });
+          const d = await r.json();
+          if (d.success) {
+            if (btnFill) btnFill.style.display = 'none';
+          } else {
+            this.showToast(d.reason || 'Oyun başlatılamadı.', true);
+          }
+        } catch (e) {
+          this.showToast('Sunucuya bağlanılamadı, tekrar deneyin.', true);
+        } finally {
+          if (btnFill) btnFill.disabled = false;
+        }
       }
     });
 
@@ -6900,10 +7111,17 @@ class AppController {
         ? `<span class="tariff-badge">${giftQty > 0 ? `🎒 Çantada: ${giftQty} Adet` : `📦 ${item.packQty || 1} Adet Paket`}</span>`
         : (item.badge ? `<span class="tariff-badge">${item.badge}</span>` : '');
 
+      const visualPreview = (item.type === 'frame' && item.image_url)
+        ? `<div class="shop-frame-preview-box">
+             <img class="shop-frame-av" src="${this.getAvatarUrl(this.currentUser?.avatar)}" alt="">
+             <img class="shop-frame-overlay" src="${item.image_url}" alt="${item.name}">
+           </div>`
+        : `<div class="shop-item-icon">${item.icon}</div>`;
+
       card.innerHTML = `
         <div>
           ${giftStockBadge}
-          <div class="shop-item-icon">${item.icon}</div>
+          ${visualPreview}
           <div class="shop-item-title">${item.name}</div>
           <div class="shop-item-desc">${item.description || item.desc || ''}</div>
         </div>
@@ -7068,13 +7286,21 @@ class AppController {
     const savedMode = localStorage.getItem('okey_theme_mode');
     if (savedMode) applyThemeMode(savedMode);
 
-    fetch('/api/theme').then(r => r.json()).then(d => {
+    const loadSiteTheme = () => fetch('/api/theme').then(r => r.json()).then(d => {
       if (!d.success || !d.theme) return;
       const t = d.theme;
       if (!savedMode && t.defaultMode) applyThemeMode(t.defaultMode);
       if (t.bgDark) document.documentElement.style.setProperty('--bg-dark', t.bgDark);
       if (t.accentGold) document.documentElement.style.setProperty('--gold-primary', t.accentGold);
       if (t.btnPrimary) document.documentElement.style.setProperty('--green-primary', t.btnPrimary);
+      if (t.frameCatalog) {
+        this.frameCatalog = t.frameCatalog;
+        if (this.currentUser?.equipped_frame) {
+          this.applyRealAvatarFrame(document.getElementById('lobby-avatar'), this.currentUser.equipped_frame, false);
+          this.applyRealAvatarFrame(document.getElementById('profile-avatar-img'), this.currentUser.equipped_frame, false);
+        }
+      }
+      this.applySeasonalTheme(t.seasonalTheme || 'none', !!t.seasonalSnowEnabled, Number(t.seasonalSnowDensity || 24));
       if (t.siteName) {
         const at = document.getElementById('auth-site-title');
         const lt = document.getElementById('lobby-site-title');
@@ -7183,6 +7409,8 @@ class AppController {
         if (surf) surf.style.background = `radial-gradient(ellipse at 50% 50%, ${t.tableFelt} 0%, #07262c 65%, #03171c 100%)`;
       }
     }).catch(() => {});
+    this.refreshSiteThemeLive = loadSiteTheme;
+    loadSiteTheme();
 
     const toggleTheme = () => {
       const next = document.body.classList.contains('light-theme') ? 'dark' : 'light';
@@ -7278,31 +7506,73 @@ class AppController {
     document.getElementById('btn-menu-quests')?.addEventListener('click', openQuests);
     document.getElementById('btn-close-quests')?.addEventListener('click', () => document.getElementById('modal-quests')?.classList.remove('open'));
 
-    // 4. Galibiyet Sıralaması (Leaderboard)
-    const openLeaderboard = async () => {
-      document.getElementById('modal-table-menu')?.classList.remove('open');
-      document.getElementById('modal-leaderboard')?.classList.add('open');
+    // 4. Çok Kategorili Sıralama & Ödüller (Galibiyet, Çip, Seviye, Aktiflik)
+    let activeLbCat = 'wins';
+    const renderLeaderboard = async (category = 'wins') => {
+      activeLbCat = category;
+      document.querySelectorAll('#lb-category-tabs .lb-tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.lbCat === category);
+      });
       const body = document.getElementById('leaderboard-list-body');
+      const rewardBanner = document.getElementById('leaderboard-rewards-banner');
       if (body) body.innerHTML = '<div style="text-align:center; padding:16px; color:#94a3b8;">Sıralama yükleniyor...</div>';
       try {
-        const res = await fetch('/api/leaderboard');
+        const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(category)}`);
         const d = await res.json();
-        if (d.success && body) {
-          body.innerHTML = (d.players || []).map((p, idx) => `
-            <div class="lb-row">
-              <div style="display:flex; align-items:center; gap:10px;">
-                <span class="lb-rank">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : (idx + 1)}</span>
-                <div>
-                  <div style="font-weight:800; font-size:13px;">${p.username} <span style="font-size:10px; color:#38bdf8;">Sv.${p.level || 1}</span></div>
-                  <div style="font-size:11px; color:#94a3b8;">🪙 ${(p.chips || 0).toLocaleString('tr-TR')} Çip • ${p.games_played || 0} Oyun</div>
+        if (d.success) {
+          if (rewardBanner && d.rewards && d.rewards[category]) {
+            const rw = d.rewards[category];
+            const fmt = (obj) => {
+              if (!obj) return '';
+              const parts = [];
+              if (obj.chips > 0) parts.push(`${Number(obj.chips).toLocaleString('tr-TR')} Çip`);
+              if (obj.diamonds > 0) parts.push(`${Number(obj.diamonds).toLocaleString('tr-TR')} Elmas`);
+              return parts.join(' + ');
+            };
+            const p1 = fmt(rw[0]), p2 = fmt(rw[1]), p3 = fmt(rw[2]);
+            if (p1 || p2 || p3) {
+              rewardBanner.style.display = 'block';
+              rewardBanner.innerHTML = `🎁 <strong>Sıralama Ödülleri:</strong> 🥇 ${p1 || '-'} &nbsp;•&nbsp; 🥈 ${p2 || '-'} &nbsp;•&nbsp; 🥉 ${p3 || '-'}`;
+            } else {
+              rewardBanner.style.display = 'none';
+            }
+          }
+          if (body) {
+            body.innerHTML = (d.players || []).map((p, idx) => {
+              let metricHtml = `🏆 ${p.wins || 0} Galibiyet`;
+              if (category === 'chips') metricHtml = `🪙 ${(p.chips || 0).toLocaleString('tr-TR')} Çip`;
+              else if (category === 'level') metricHtml = `⭐ Seviye ${p.level || 1}`;
+              else if (category === 'active') {
+                const mins = Number(p.active_minutes || 0);
+                const hrs = Math.floor(mins / 60);
+                const rem = mins % 60;
+                metricHtml = `⏱️ ${hrs > 0 ? `${hrs}s ${rem}dk` : `${mins} dk`}`;
+              }
+              return `
+                <div class="lb-row">
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    <span class="lb-rank">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : (idx + 1)}</span>
+                    <div>
+                      <div style="font-weight:800; font-size:13px;">${this.escapeHtml(p.display_name || p.username)} <span style="font-size:10px; color:#38bdf8;">Sv.${p.level || 1}</span></div>
+                      <div style="font-size:11px; color:#94a3b8;">🪙 ${(p.chips || 0).toLocaleString('tr-TR')} Çip • ${p.games_played || 0} Oyun</div>
+                    </div>
+                  </div>
+                  <div style="font-weight:900; font-size:13px; color:#ffd54f;">${metricHtml}</div>
                 </div>
-              </div>
-              <div style="font-weight:900; font-size:13px; color:#ffd54f;">🏆 ${p.wins || 0} Galibiyet</div>
-            </div>
-          `).join('') || '<div style="text-align:center; padding:16px; color:#94a3b8;">Henüz sıralama verisi yok.</div>';
+              `;
+            }).join('') || '<div style="text-align:center; padding:16px; color:#94a3b8;">Henüz sıralama verisi yok.</div>';
+          }
         }
       } catch (e) {}
     };
+    const openLeaderboard = () => {
+      document.getElementById('modal-table-menu')?.classList.remove('open');
+      document.getElementById('modal-leaderboard')?.classList.add('open');
+      renderLeaderboard(activeLbCat || 'wins');
+    };
+    document.querySelectorAll('#lb-category-tabs .lb-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => renderLeaderboard(btn.dataset.lbCat || 'wins'));
+    });
     document.getElementById('btn-open-leaderboard')?.addEventListener('click', openLeaderboard);
     document.getElementById('btn-menu-leaderboard')?.addEventListener('click', openLeaderboard);
     document.getElementById('btn-close-leaderboard')?.addEventListener('click', () => document.getElementById('modal-leaderboard')?.classList.remove('open'));
@@ -8663,6 +8933,419 @@ class AppController {
     if (ctrl) ctrl.style.display = 'none';
     if (st) st.textContent = 'Sesli sohbetten ayrıldınız.';
     this.updateVoiceButtonsUI();
+  }
+
+  // ==================== YENİ SİSTEMLER: ÇERÇEVE, TEMA, ANKET, DM, REHBER, ODA GRUPLAMA ====================
+  bindNewEngagementFeatures() {
+    this._roomGroupMode = 'all';
+    this._frozenFrameCache = this._frozenFrameCache || {};
+    this._activeLivePoll = null;
+    this._activeDmFriend = null;
+    this._tourStep = 0;
+
+    // Lobi Aktif Masalar hızlı kaydırma butonu
+    document.getElementById('btn-scroll-active-rooms')?.addEventListener('click', () => {
+      sound.playClick();
+      const target = document.getElementById('lobby-active-rooms-section') || document.getElementById('rooms-grid');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    // Oda gruplama sekmeleri (Tümü / Çipe Göre / Rütbeye Göre)
+    document.querySelectorAll('#room-group-tabs .room-group-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this._roomGroupMode = btn.dataset.groupMode || 'all';
+        document.querySelectorAll('#room-group-tabs .room-group-tab').forEach(b => b.classList.toggle('active', b === btn));
+        this.renderRoomsGrid(this._lastRoomsList || []);
+      });
+    });
+
+    // Canlı Anket kapatma
+    document.getElementById('btn-close-live-poll')?.addEventListener('click', () => this.closeLivePoll());
+
+    // Özel Mesajlaşma (DM) modalı
+    document.getElementById('btn-close-dm')?.addEventListener('click', () => {
+      document.getElementById('modal-dm')?.classList.remove('open');
+      this._activeDmFriend = null;
+    });
+    document.getElementById('form-dm-send')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this._activeDmFriend || !this.authToken) return;
+      const input = document.getElementById('dm-message-input');
+      const text = (input?.value || '').trim();
+      if (!text) return;
+      input.value = '';
+      try {
+        const res = await fetch('/api/messages/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ receiverId: this._activeDmFriend.id, message: text })
+        });
+        const d = await res.json();
+        if (d.success && d.message) {
+          this.appendDmBubble(d.message);
+        } else if (d.error) {
+          this.showToast(d.error, true);
+        }
+      } catch (err) {
+        this.showToast('Mesaj gönderilemedi.', true);
+      }
+    });
+
+    // Oyun Rehberi (Onboarding) butonları
+    document.getElementById('btn-open-onboarding')?.addEventListener('click', () => {
+      sound.playClick();
+      this.openOnboardingTour();
+    });
+    const finishTour = () => {
+      document.getElementById('modal-onboarding-tour')?.classList.remove('open');
+      if (this.currentUser?.id) {
+        localStorage.setItem(`okey_tour_done_${this.currentUser.id}`, '1');
+      }
+    };
+    document.getElementById('btn-close-onboarding')?.addEventListener('click', finishTour);
+    document.getElementById('btn-tour-skip')?.addEventListener('click', finishTour);
+    document.getElementById('btn-tour-prev')?.addEventListener('click', () => {
+      if (this._tourStep > 0) {
+        this._tourStep--;
+        this.renderOnboardingStep(this._tourStep);
+      }
+    });
+    document.getElementById('btn-tour-next')?.addEventListener('click', () => {
+      const slides = this.getOnboardingSlides();
+      if (this._tourStep < slides.length - 1) {
+        this._tourStep++;
+        this.renderOnboardingStep(this._tourStep);
+      } else {
+        finishTour();
+        this.showToast('🎉 Rehberi tamamladınız! İyi oyunlar dileriz!');
+      }
+    });
+  }
+
+  getFrameImageUrl(frameId) {
+    if (!frameId || frameId === 'none') return '';
+    if (this.frameCatalog && this.frameCatalog[frameId]) return this.frameCatalog[frameId];
+    const fallbackMap = {
+      frame_dolukalpler: '/gfx/frames/dolukalpler.webp',
+      frame_hayaletcik: '/gfx/frames/hayaletcik.webp',
+      frame_kedikulaklari: '/gfx/frames/kedikulaklari.webp',
+      frame_kedisapkasi: '/gfx/frames/kedisapkasi.webp',
+      frame_kopekbaligi: '/gfx/frames/kopekbaligi.webp',
+      frame_venom: '/gfx/frames/venom.webp',
+      frame_yalnizkurt: '/gfx/frames/yalnizkurt.webp',
+      frame_yitikmelek: '/gfx/frames/yitikmelek.webp',
+      frame_altin_tac: '/gfx/frames/altin_tac.png',
+      frame_kraliyet: '/gfx/frames/kraliyet.png',
+      frame_yilbasi: '/gfx/frames/yilbasi.png',
+      frame_mucevher: '/gfx/frames/mucevher.png'
+    };
+    return fallbackMap[frameId] || '';
+  }
+
+  applyRealAvatarFrame(target, frameId, freezeAnimated = false) {
+    const imgEl = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!imgEl || !imgEl.parentElement) return;
+    const parent = imgEl.parentElement;
+    if (!parent.classList.contains('has-real-frame-host')) {
+      parent.classList.add('has-real-frame-host');
+    }
+    let overlay = parent.querySelector(':scope > .avatar-frame-overlay');
+    const url = this.getFrameImageUrl(frameId);
+    if (!url) {
+      if (overlay) overlay.remove();
+      return;
+    }
+    if (!overlay) {
+      overlay = document.createElement('img');
+      overlay.className = 'avatar-frame-overlay';
+      overlay.alt = '';
+      overlay.decoding = 'async';
+      overlay.draggable = false;
+      parent.appendChild(overlay);
+    }
+
+    // Oyun masası koltuklarında (.webp hareketli çerçeveler) 1. kareyi canvas ile dondur -> mobilde 0 kasma!
+    if (freezeAnimated && /\.webp(\?|$)/i.test(url)) {
+      if (this._frozenFrameCache && this._frozenFrameCache[url]) {
+        overlay.src = this._frozenFrameCache[url];
+        return;
+      }
+      const tmp = new Image();
+      tmp.crossOrigin = 'anonymous';
+      tmp.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = tmp.naturalWidth || 128;
+          c.height = tmp.naturalHeight || 128;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(tmp, 0, 0, c.width, c.height);
+          const staticUrl = c.toDataURL('image/png');
+          this._frozenFrameCache[url] = staticUrl;
+          if (overlay && overlay.isConnected) overlay.src = staticUrl;
+        } catch (e) {
+          if (overlay && overlay.isConnected) overlay.src = url;
+        }
+      };
+      tmp.onerror = () => { if (overlay && overlay.isConnected) overlay.src = url; };
+      tmp.src = url;
+    } else {
+      overlay.src = url;
+    }
+  }
+
+  applySeasonalTheme(theme = 'none', snowEnabled = false, density = 24) {
+    document.body.classList.remove('seasonal-newyear', 'seasonal-ramadan');
+    const layer = document.getElementById('seasonal-fx-layer');
+    if (layer) layer.innerHTML = '';
+
+    if (theme === 'newyear') {
+      document.body.classList.add('seasonal-newyear');
+      if (snowEnabled && layer) {
+        const isMobile = window.innerWidth <= 900;
+        const count = Math.max(6, Math.min(isMobile ? 14 : 40, Number(density || 24)));
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < count; i++) {
+          const fl = document.createElement('span');
+          fl.className = 'seasonal-snowflake';
+          fl.textContent = i % 3 === 0 ? '❄' : '•';
+          fl.style.left = `${(Math.random() * 100).toFixed(2)}%`;
+          fl.style.fontSize = `${(isMobile ? 8 : 10) + Math.random() * 8}px`;
+          fl.style.opacity = `${(0.28 + Math.random() * 0.45).toFixed(2)}`;
+          fl.style.animationDuration = `${(8 + Math.random() * 10).toFixed(2)}s`;
+          fl.style.animationDelay = `${(-Math.random() * 12).toFixed(2)}s`;
+          frag.appendChild(fl);
+        }
+        layer.appendChild(frag);
+      }
+    } else if (theme === 'ramadan') {
+      document.body.classList.add('seasonal-ramadan');
+      if (layer) {
+        const isMobile = window.innerWidth <= 900;
+        const count = isMobile ? 6 : 12;
+        const frag = document.createDocumentFragment();
+        const symbols = ['🌙', '✨', '⭐'];
+        for (let i = 0; i < count; i++) {
+          const sp = document.createElement('span');
+          sp.className = 'seasonal-ramadan-star';
+          sp.textContent = symbols[i % symbols.length];
+          sp.style.left = `${(4 + Math.random() * 92).toFixed(1)}%`;
+          sp.style.top = `${(2 + Math.random() * 28).toFixed(1)}%`;
+          sp.style.fontSize = `${11 + Math.random() * 8}px`;
+          sp.style.animationDelay = `${(Math.random() * 4).toFixed(2)}s`;
+          frag.appendChild(sp);
+        }
+        layer.appendChild(frag);
+      }
+    }
+  }
+
+  showLivePoll(poll, silentUpdate = false) {
+    if (!poll) return;
+    const popup = document.getElementById('live-poll-popup');
+    const qEl = document.getElementById('live-poll-question');
+    const optsEl = document.getElementById('live-poll-options');
+    const footerEl = document.getElementById('live-poll-footer');
+    if (!popup || !qEl || !optsEl) return;
+
+    this._activeLivePoll = poll;
+    qEl.textContent = poll.question || 'Anket';
+    const total = Number(poll.totalVotes || 0);
+    const myVote = poll.myVote !== null && poll.myVote !== undefined ? Number(poll.myVote) : null;
+    const counts = Array.isArray(poll.counts) ? poll.counts : [];
+    const options = Array.isArray(poll.options) ? poll.options : [];
+
+    optsEl.innerHTML = options.map((opt, idx) => {
+      const cnt = Number(counts[idx] || 0);
+      const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
+      const isMine = myVote === idx;
+      if (myVote !== null) {
+        return `
+          <div class="live-poll-result-row ${isMine ? 'mine' : ''}">
+            <div class="live-poll-bar" style="width:${pct}%;"></div>
+            <span class="live-poll-opt-text">${isMine ? '✅ ' : ''}${this.escapeHtml(opt)}</span>
+            <span class="live-poll-opt-pct">%${pct} (${cnt})</span>
+          </div>
+        `;
+      }
+      return `<button type="button" class="live-poll-vote-btn" data-opt-idx="${idx}">${this.escapeHtml(opt)}</button>`;
+    }).join('');
+
+    if (footerEl) {
+      footerEl.textContent = myVote !== null
+        ? `Oyunuz kaydedildi • Toplam ${total} oy`
+        : `Katılım: ${total} oy • Bir seçenek belirleyin`;
+    }
+
+    optsEl.querySelectorAll('.live-poll-vote-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!this.authToken) {
+          this.showToast('Oy vermek için giriş yapmalısınız.', true);
+          return;
+        }
+        const optIdx = Number(btn.dataset.optIdx);
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/polls/vote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+            body: JSON.stringify({ pollId: poll.id, optionIndex: optIdx })
+          });
+          const d = await res.json();
+          if (d.success && d.poll) {
+            this.showLivePoll(d.poll, true);
+            this.showToast('✅ Anket oyun kaydedildi!');
+          } else {
+            this.showToast(d.error || 'Oy verilemedi.', true);
+          }
+        } catch (e) {
+          this.showToast('Bağlantı hatası.', true);
+        }
+      });
+    });
+
+    popup.style.display = 'block';
+    if (!silentUpdate) sound.playTurnAlert();
+  }
+
+  closeLivePoll() {
+    const popup = document.getElementById('live-poll-popup');
+    if (popup) popup.style.display = 'none';
+    this._activeLivePoll = null;
+  }
+
+  async openDmModal(friend) {
+    if (!friend || !this.authToken) return;
+    this._activeDmFriend = friend;
+    const modal = document.getElementById('modal-dm');
+    const av = document.getElementById('dm-friend-avatar');
+    const nameEl = document.getElementById('dm-friend-name');
+    const statusEl = document.getElementById('dm-friend-status');
+    const listEl = document.getElementById('dm-messages-list');
+    if (av) av.src = this.getAvatarUrl(friend.avatar);
+    if (nameEl) nameEl.textContent = friend.display_name || friend.username;
+    if (statusEl) {
+      statusEl.textContent = friend.isOnline ? '● Çevrimiçi' : '○ Çevrimdışı';
+      statusEl.style.color = friend.isOnline ? '#4ade80' : '#94a3b8';
+    }
+    if (listEl) listEl.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:20px; font-size:12px;">Mesajlar yükleniyor...</div>';
+    modal?.classList.add('open');
+
+    try {
+      const res = await fetch(`/api/messages/${friend.id}`, {
+        headers: { 'Authorization': `Bearer ${this.authToken}` }
+      });
+      const d = await res.json();
+      if (d.success && listEl) {
+        listEl.innerHTML = '';
+        if (!d.messages || d.messages.length === 0) {
+          listEl.innerHTML = '<div class="dm-empty-hint" style="text-align:center; color:#64748b; padding:24px; font-size:12px;">Henüz mesaj yok. İlk mesajı gönderin! 👋</div>';
+        } else {
+          d.messages.forEach(m => this.appendDmBubble(m));
+        }
+        this.loadFriendsList();
+      }
+    } catch (e) {
+      if (listEl) listEl.innerHTML = '<div style="text-align:center; color:#f87171; padding:16px; font-size:12px;">Mesajlar yüklenemedi.</div>';
+    }
+    setTimeout(() => document.getElementById('dm-message-input')?.focus(), 100);
+  }
+
+  appendDmBubble(pm) {
+    const listEl = document.getElementById('dm-messages-list');
+    if (!listEl || !pm) return;
+    if (listEl.querySelector(`[data-dm-id="${pm.id}"]`)) return;
+    listEl.querySelector('.dm-empty-hint')?.remove();
+    const isMine = this.currentUser && Number(pm.sender_id) === Number(this.currentUser.id);
+    const timeStr = pm.created_at ? new Date(pm.created_at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '';
+    const div = document.createElement('div');
+    div.className = `dm-bubble ${isMine ? 'mine' : 'theirs'}`;
+    div.dataset.dmId = pm.id;
+    div.innerHTML = `
+      <div class="dm-bubble-text">${this.escapeHtml(pm.message || '')}</div>
+      <div class="dm-bubble-time">${timeStr}</div>
+    `;
+    listEl.appendChild(div);
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  getOnboardingSlides() {
+    return [
+      {
+        icon: '🀄',
+        title: 'HancıOkey\'e Hoş Geldiniz!',
+        body: '<strong>Hemen Oyna</strong> ile saniyeler içinde açık bir masaya oturabilir veya <strong>Oda Kur</strong> ile kendi kurallarınızla 101 / Düz Okey masası açabilirsiniz. Aşağıdaki <strong>Aktif Masalar</strong> bölümünde masaları çip miktarına veya rütbeye göre gruplayabilirsiniz.'
+      },
+      {
+        icon: '🤝',
+        title: 'Arkadaş Ekleme & Özel Mesajlaşma',
+        body: 'Üst bardaki <strong>Arkadaşlar</strong> menüsünden kullanıcı adı veya oyuncu kodu ile arkadaş ekleyebilir, masada oyuncuların profiline tıklayarak arkadaşlık isteği gönderebilir ve arkadaşlarınızla <strong>💬 Mesaj</strong> butonuyla özel sohbet edebilirsiniz.'
+      },
+      {
+        icon: '☕',
+        title: 'Masa İçi Çay, Hediye & Sesli Sohbet',
+        body: 'Oyun sırasında masadaki diğer oyunculara <strong>☕ Çay / Hediye</strong> ikram edebilir, <strong>🎤 Sesli Sohbet</strong> ile masadaki arkadaşlarınızla canlı konuşabilir ve davet linkini kopyalayarak arkadaşlarınızı masanıza çağırabilirsiniz.'
+      },
+      {
+        icon: '📺',
+        title: 'Canlı TV & YouTube Müzik Keyfi',
+        body: 'Oyun oynarken veya lobideyken üst bardaki <strong>📺 TV / Müzik</strong> butonunu kullanarak canlı yayınları ve müzikleri masadan ayrılmadan izleyebilirsiniz.'
+      },
+      {
+        icon: '🏆',
+        title: 'Sıralama Ödülleri, Görevler & Çerçeveler',
+        body: '<strong>🏆 Sıralama</strong> bölümünde Galibiyet, En Çok Çip, En Yüksek Seviye ve En Çok Aktif kategorilerinde dereceye girip ödüller kazanın! <strong>🛒 Mağaza</strong> bölümünden hareketli ve özel avatar çerçeveleriyle profilinizi özelleştirin.'
+      },
+      {
+        icon: '🎫',
+        title: 'Günlük Hediye & Canlı Destek',
+        body: 'Her gün <strong>🎁 Hediye (Hazır!)</strong> butonundan ücretsiz çip alın, <strong>🎯 Görevler</strong> ile ekstra ödüller toplayın. Herhangi bir sorunuz olursa <strong>🎫 Destek</strong> bölümünden yönetime anlık talep açabilirsiniz. İyi oyunlar!'
+      }
+    ];
+  }
+
+  renderOnboardingStep(idx) {
+    const slides = this.getOnboardingSlides();
+    const safeIdx = Math.max(0, Math.min(slides.length - 1, idx));
+    this._tourStep = safeIdx;
+    const s = slides[safeIdx];
+    const bodyEl = document.getElementById('onboarding-step-body');
+    const indEl = document.getElementById('onboarding-step-indicator');
+    const prevBtn = document.getElementById('btn-tour-prev');
+    const nextBtn = document.getElementById('btn-tour-next');
+
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div style="text-align:center; padding:6px 4px;">
+          <div style="font-size:44px; margin-bottom:10px;">${s.icon}</div>
+          <h4 style="color:#ffd54f; font-size:17px; margin:0 0 10px 0;">${s.title}</h4>
+          <p style="color:#cbd5e1; font-size:13.5px; line-height:1.65; margin:0;">${s.body}</p>
+        </div>
+      `;
+    }
+    if (indEl) indEl.textContent = `${safeIdx + 1} / ${slides.length}`;
+    if (prevBtn) prevBtn.disabled = safeIdx === 0;
+    if (nextBtn) nextBtn.textContent = safeIdx === slides.length - 1 ? 'Lobiye Geç ▶' : 'İleri →';
+  }
+
+  openOnboardingTour() {
+    this._tourStep = 0;
+    this.renderOnboardingStep(0);
+    document.getElementById('modal-onboarding-tour')?.classList.add('open');
+  }
+
+  maybeStartOnboardingTour() {
+    if (!this.currentUser?.id) return;
+    const key = `okey_tour_done_${this.currentUser.id}`;
+    if (localStorage.getItem(key)) return;
+    // Sadece yeni/az oyun oynamış kullanıcılara ilk girişte otomatik göster
+    if ((this.currentUser.games_played || 0) <= 1) {
+      setTimeout(() => {
+        if (!document.getElementById('table-view')?.classList.contains('active')) {
+          this.openOnboardingTour();
+        }
+      }, 900);
+    }
   }
 }
 

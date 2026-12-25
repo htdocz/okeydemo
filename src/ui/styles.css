@@ -6007,3 +6007,306 @@ button.is-loading {
     border-radius: 0 !important;
   }
 }
+
+/* ==================== GERÇEK AVATAR ÇERÇEVELERİ ==================== */
+.has-real-frame-host {
+  position: relative !important;
+  overflow: visible !important;
+}
+.avatar-frame-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 138%;
+  height: 138%;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 6;
+  user-select: none;
+}
+.shop-frame-preview-box {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 8px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shop-frame-preview-box .shop-frame-avatar-sample {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+.shop-frame-preview-box .shop-frame-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* ==================== MEVSİMSEL TEMALAR (YILBAŞI & RAMAZAN) ==================== */
+#seasonal-fx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 950;
+}
+.seasonal-snowflake {
+  position: absolute;
+  top: -24px;
+  color: #e0f2fe;
+  text-shadow: 0 0 6px rgba(186, 230, 253, 0.7);
+  will-change: transform;
+  animation: seasonal-snowfall linear infinite;
+  user-select: none;
+}
+@keyframes seasonal-snowfall {
+  0% { transform: translate3d(0, -10px, 0) rotate(0deg); }
+  50% { transform: translate3d(18px, 50vh, 0) rotate(180deg); }
+  100% { transform: translate3d(-12px, 105vh, 0) rotate(360deg); }
+}
+body.seasonal-newyear {
+  background-image: radial-gradient(circle at 15% 10%, rgba(186, 230, 253, 0.12), transparent 45%),
+                    radial-gradient(circle at 85% 20%, rgba(224, 242, 254, 0.1), transparent 45%) !important;
+}
+body.seasonal-newyear .lobby-header,
+body.seasonal-newyear .quick-play-banner {
+  border-color: rgba(186, 230, 253, 0.35) !important;
+  box-shadow: 0 0 24px rgba(125, 211, 252, 0.14) !important;
+}
+.seasonal-ramadan-star {
+  position: absolute;
+  opacity: 0.45;
+  animation: seasonal-twinkle 3.8s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.6));
+  user-select: none;
+}
+@keyframes seasonal-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.92); }
+  50% { opacity: 0.75; transform: scale(1.12); }
+}
+body.seasonal-ramadan {
+  background-image: radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.14), transparent 55%) !important;
+}
+body.seasonal-ramadan .lobby-header,
+body.seasonal-ramadan .quick-play-banner {
+  border-color: rgba(251, 191, 36, 0.42) !important;
+}
+
+/* ==================== CANLI ANKET POPUP ==================== */
+.live-poll-popup {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  width: min(340px, calc(100vw - 28px));
+  background: linear-gradient(180deg, rgba(15, 28, 42, 0.98), rgba(9, 18, 28, 0.98));
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+  z-index: 9600;
+  color: #f8fafc;
+}
+.live-poll-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.live-poll-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+  letter-spacing: 0.4px;
+}
+.live-poll-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 18px;
+  cursor: pointer;
+  line-height: 1;
+}
+.live-poll-question {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  margin-bottom: 10px;
+  line-height: 1.35;
+}
+.live-poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.live-poll-vote-btn {
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(30, 41, 59, 0.75);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.live-poll-vote-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+}
+.live-poll-result-row {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.live-poll-result-row.mine {
+  border-color: rgba(74, 222, 128, 0.65);
+}
+.live-poll-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.32), rgba(250, 204, 21, 0.28));
+  pointer-events: none;
+  transition: width 0.35s ease;
+}
+.live-poll-opt-text,
+.live-poll-opt-pct {
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+}
+.live-poll-opt-pct {
+  color: #fde047;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.live-poll-footer {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+  text-align: right;
+}
+
+/* ==================== ARKADAŞ ÖZEL MESAJLAŞMA (DM) ==================== */
+.dm-messages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  min-height: 200px;
+  overflow-y: auto;
+  padding: 10px;
+  background: rgba(8, 15, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.dm-bubble {
+  max-width: 82%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.dm-bubble.mine {
+  align-self: flex-end;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #fff;
+  border-bottom-right-radius: 3px;
+}
+.dm-bubble.theirs {
+  align-self: flex-start;
+  background: rgba(30, 41, 59, 0.92);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-bottom-left-radius: 3px;
+}
+.dm-bubble-time {
+  font-size: 9.5px;
+  opacity: 0.7;
+  margin-top: 3px;
+  text-align: right;
+}
+
+/* ==================== ODA GRUPLAMA & SIRALAMA SEKMELERİ ==================== */
+.room-group-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.room-group-tab,
+.lb-tab-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.7);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.room-group-tab.active,
+.lb-tab-btn.active {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0b1320;
+  border-color: #fbbf24;
+}
+.room-group-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-top: 6px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fde68a;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.room-group-count {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
+}
+
+/* ==================== MOBİL KAYIT OL EKRANI KAYDIRMA DÜZELTMESİ ==================== */
+@media (max-width: 960px), (max-height: 760px) {
+  #auth-view.active {
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 12px 36px 12px !important;
+  }
+  #auth-view .auth-card {
+    margin: 0 auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}

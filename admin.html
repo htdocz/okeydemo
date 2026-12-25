@@ -605,6 +605,11 @@
         </button>
       </li>
       <li class="nav-item">
+        <button onclick="switchPane('engagement')">
+          <span class="icon">📊</span> Anket, Görev & Hediye
+        </button>
+      </li>
+      <li class="nav-item">
         <button onclick="switchPane('settings')">
           <span class="icon">⚙️</span> Sistem & Ekonomi
         </button>
@@ -1067,6 +1072,51 @@
                 <label>💬 WhatsApp Duyuru Kanalı Linki (Giriş Ekranı Butonu)</label>
                 <input type="url" class="form-control" id="setting-link-whatsapp" placeholder="https://whatsapp.com/channel/...">
               </div>
+
+              <!-- LEVEL BONUS ÇİP & SEZONLUK TEMA (YILBAŞI / RAMAZAN) & SIRALAMA ÖDÜLLERİ -->
+              <div class="form-group" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <label>⭐ Level Atlama Bonus Çip (Her Seviyede Otomatik Verilir)</label>
+                <input type="number" class="form-control" id="setting-level-bonus-chips" value="25000" min="0" step="1000">
+              </div>
+              <div class="form-group" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <label>💎 Level Atlama Bonus Elmas</label>
+                <input type="number" class="form-control" id="setting-level-bonus-diamonds" value="25" min="0">
+              </div>
+              <div class="form-group">
+                <label>🎄🌙 Sezonluk Site Teması (Anında Tüm Oyunculara Yansır)</label>
+                <select class="form-control" id="setting-seasonal-theme">
+                  <option value="none">Standart (Kapalı)</option>
+                  <option value="newyear">❄️ Yılbaşı Teması (İnce Kar Yağışı + Buz/Kış Tonu)</option>
+                  <option value="ramadan">🌙 Ramazan Ayı Teması (Hilal & Kandil + Altın Zümrüt Ton)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>❄️ Yılbaşı Kar Yağışı Yoğunluğu (Oyunu Etkilemez)</label>
+                <select class="form-control" id="setting-seasonal-snow-density">
+                  <option value="light">İnce ve Hafif (Önerilen — Sıfır Kasma)</option>
+                  <option value="medium">Orta Yoğunluk</option>
+                  <option value="off">Kar Yağışı Kapalı (Sadece Renk Tonu)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>🏅 Sıralama Otomatik Ödül Dağıtımı</label>
+                <select class="form-control" id="setting-lb-auto-period">
+                  <option value="off">Manuel (Sadece Admin Butonla Dağıtır)</option>
+                  <option value="daily">Her Gün Otomatik (24 Saatte Bir)</option>
+                  <option value="weekly">Her Hafta Otomatik (7 Günde Bir)</option>
+                </select>
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label>🏅 Sıralama Ödül Tarifesi (Galibiyet / Çip / Seviye / Aktif — 1., 2., 3. Ödülleri JSON)</label>
+                <textarea class="form-control" id="setting-lb-rewards-json" rows="4" style="font-family: monospace; font-size: 11px;"></textarea>
+                <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-warning btn-sm" onclick="distributeAdminLeaderboardRewards('all')">🏅 Tüm Kategorilerin Ödüllerini Şimdi Dağıt</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="distributeAdminLeaderboardRewards('wins')">🏆 Sadece Galibiyet</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="distributeAdminLeaderboardRewards('chips')">🪙 Sadece Çip</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="distributeAdminLeaderboardRewards('level')">⭐ Sadece Seviye</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="distributeAdminLeaderboardRewards('active')">⏱️ Sadece Aktiflik</button>
+                </div>
+              </div>
             </div>
             <div style="padding: 0 20px 20px;">
               <button type="submit" class="btn btn-success">Değişiklikleri Veritabanına Kaydet</button>
@@ -1226,6 +1276,25 @@
                   <input type="number" id="ashop-order" class="form-control" value="50">
                 </div>
               </div>
+              <div>
+                <label style="font-size: 11px; color: #94a3b8;">🖼️ Çerçeve Görseli (Avatar Çerçevesi İçin — .webp / .png)</label>
+                <input type="text" id="ashop-image-url" class="form-control" placeholder="./public/gfx/frames/venom.webp">
+                <select class="form-control" style="margin-top:5px; font-size:11px;" onchange="if(this.value) document.getElementById('ashop-image-url').value=this.value;">
+                  <option value="">-- Hazır Çerçevelerden Seç (magaza/cerceve) --</option>
+                  <option value="./public/gfx/frames/dolukalpler.webp">💖 Dolu Kalpler (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/hayaletcik.webp">👻 Hayaletçik (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/kedikulaklari.webp">🐱 Kedi Kulakları (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/kedisapkasi.webp">🎩 Kedi Şapkası (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/kopekbaligi.webp">🦈 Köpek Balığı (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/venom.webp">🕷️ Venom (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/yalnizkurt.webp">🐺 Yalnız Kurt (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/yitikmelek.webp">🪽 Yitik Melek (.webp Hareketli)</option>
+                  <option value="./public/gfx/frames/altin_tac.png">👑 Altın Taç (.png)</option>
+                  <option value="./public/gfx/frames/kraliyet.png">⚜️ Kraliyet (.png)</option>
+                  <option value="./public/gfx/frames/yilbasi.png">🎄 Yılbaşı (.png)</option>
+                  <option value="./public/gfx/frames/mucevher.png">💎 Mücevher (.png)</option>
+                </select>
+              </div>
               <button type="button" class="btn btn-success" onclick="saveAdminShopItem()" style="width:100%; margin-top:4px;">💾 Mağazaya Kaydet</button>
             </div>
 
@@ -1267,6 +1336,75 @@
               <h4 style="font-size:13px; color:#ffd54f; margin:6px 0 10px;">📋 Kayıtlı Hızlı Kanallar (Tek Tıkla Yayına Al)</h4>
               <div id="admin-tv-channels-list" style="display:flex; flex-direction:column; gap:8px;"></div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANE: ANLIK ANKET, ÖZEL GÜN HEDİYESİ & GÜNLÜK GÖREVLER -->
+      <section class="pane" id="pane-engagement">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px;">
+          <!-- 1. ANLIK ANKET SİSTEMİ -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <h3>📊 Anlık Anket Gönder (Tüm Online Oyunculara)</h3>
+            </div>
+            <div style="padding:16px; display:flex; flex-direction:column; gap:10px;">
+              <input type="text" id="poll-question" class="form-control" placeholder="Anket Sorusu (örn: Bu akşam turnuva olsun mu?)">
+              <input type="text" id="poll-opt-1" class="form-control" placeholder="1. Seçenek (örn: Evet, kesinlikle!)">
+              <input type="text" id="poll-opt-2" class="form-control" placeholder="2. Seçenek (örn: Yarın olsun)">
+              <input type="text" id="poll-opt-3" class="form-control" placeholder="3. Seçenek (Opsiyonel)">
+              <input type="text" id="poll-opt-4" class="form-control" placeholder="4. Seçenek (Opsiyonel)">
+              <button type="button" class="btn btn-success" onclick="createAdminPoll()">📡 Anketi Tüm Online Oyunculara Gönder</button>
+              <div id="admin-polls-list" style="margin-top:8px; display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </div>
+
+          <!-- 2. ÖZEL GÜNLER TOPLU & BİREYSEL HEDİYE GÖNDERME -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <h3>🎁 Özel Gün Hediyesi Gönder (Toplu / Bireysel)</h3>
+            </div>
+            <div style="padding:16px; display:flex; flex-direction:column; gap:10px;">
+              <select id="gift-target-mode" class="form-control" onchange="document.getElementById('gift-target-user-wrap').style.display = this.value === 'user' ? 'block' : 'none';">
+                <option value="all">🌍 Tüm Kayıtlı Oyunculara (Toplu Hediye)</option>
+                <option value="user">👤 Tek Bir Oyuncuya (Kullanıcı Adı / ID)</option>
+              </select>
+              <div id="gift-target-user-wrap" style="display:none;">
+                <input type="text" id="gift-target-user" class="form-control" placeholder="Kullanıcı adı veya #ID (örn: #100002)">
+              </div>
+              <input type="text" id="gift-title" class="form-control" value="🎉 Özel Gün Hediyesi!" placeholder="Hediye Başlığı">
+              <input type="text" id="gift-message" class="form-control" value="Mutlu yıllar! HancıOkey yönetimi hesabınıza hediye tanımladı." placeholder="Oyuncuya görünecek mesaj">
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <div>
+                  <label style="font-size:11px; color:#94a3b8;">🪙 Çip Miktarı</label>
+                  <input type="number" id="gift-chips" class="form-control" value="50000" min="0" step="5000">
+                </div>
+                <div>
+                  <label style="font-size:11px; color:#94a3b8;">💎 Elmas Miktarı</label>
+                  <input type="number" id="gift-diamonds" class="form-control" value="50" min="0">
+                </div>
+              </div>
+              <button type="button" class="btn btn-warning" onclick="sendAdminSpecialGift()">🎁 Hediyeyi Anında Gönder</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. GÜNLÜK GÖREVLER YÖNETİMİ -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-head">
+            <h3>🎯 Günlük Görevleri Düzenle (Ekle / Güncelle / Sil)</h3>
+          </div>
+          <div style="padding:16px;">
+            <div style="display:grid; grid-template-columns: 140px 1fr 70px 80px 110px 90px auto; gap:8px; margin-bottom:14px; align-items:end;">
+              <div><label style="font-size:10px;color:#94a3b8;">Anahtar (Key)</label><input type="text" id="aq-key" class="form-control" placeholder="play_3_hands"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Görev Başlığı</label><input type="text" id="aq-title" class="form-control" placeholder="3 El Oyun Oyna"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">İkon</label><input type="text" id="aq-icon" class="form-control" value="🎯"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Hedef</label><input type="number" id="aq-target" class="form-control" value="3" min="1"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Ödül Çip</label><input type="number" id="aq-chips" class="form-control" value="25000" min="0"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Elmas</label><input type="number" id="aq-diamonds" class="form-control" value="15" min="0"></div>
+              <button type="button" class="btn btn-success" onclick="saveAdminQuest()">💾 Kaydet</button>
+            </div>
+            <div id="admin-quests-list" style="display:flex; flex-direction:column; gap:8px;"></div>
           </div>
         </div>
       </section>
@@ -1606,6 +1744,7 @@
         tickets: '<span>🎫</span><span>Oyun İçi Destek Talepleri</span>',
         chat: '<span>💬</span><span>Canlı Sohbet Kayıtları & Lobi Moderasyonu</span>',
         tv: '<span>📡</span><span>Canlı TV / Maç Yayını Kontrol Merkezi</span>',
+        engagement: '<span>📊</span><span>Anlık Anket, Özel Gün Hediyesi & Günlük Görevler</span>',
         settings: '<span>⚙️</span><span>Sistem & Ekonomi Yapılandırması</span>',
         guide: '<span>📘</span><span>Yönetici Kullanım Kılavuzu & Rehber</span>'
       };
@@ -1615,6 +1754,7 @@
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
       if (name === 'tv') loadAdminTv();
+      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); }
       if (name === 'shop') loadAdminShopItems();
       if (name === 'tickets') loadAdminTickets();
       if (name === 'chat') { fetchChatLogs(); loadLobbyChatMod(); }
@@ -1739,6 +1879,12 @@
             setVal('setting-link-google-play', s.settings.link_google_play || '');
             setVal('setting-link-app-store', s.settings.link_app_store || '');
             setVal('setting-link-whatsapp', s.settings.link_whatsapp_channel || '');
+            setVal('setting-level-bonus-chips', s.settings.level_up_bonus_chips || '25000');
+            setVal('setting-level-bonus-diamonds', s.settings.level_up_bonus_diamonds || '25');
+            setVal('setting-seasonal-theme', s.settings.seasonal_theme || 'none');
+            setVal('setting-seasonal-snow-density', s.settings.seasonal_snow_density || 'light');
+            setVal('setting-lb-auto-period', s.settings.leaderboard_auto_period || 'off');
+            setVal('setting-lb-rewards-json', s.settings.leaderboard_rewards_json || '');
           }
 
           // Dashboard Canlı Masalar Tablosu
@@ -2169,7 +2315,14 @@
         site_phone: document.getElementById('setting-site-phone')?.value.trim() || '',
         link_google_play: document.getElementById('setting-link-google-play')?.value.trim() || '',
         link_app_store: document.getElementById('setting-link-app-store')?.value.trim() || '',
-        link_whatsapp_channel: document.getElementById('setting-link-whatsapp')?.value.trim() || ''
+        link_whatsapp_channel: document.getElementById('setting-link-whatsapp')?.value.trim() || '',
+        level_up_bonus_chips: document.getElementById('setting-level-bonus-chips')?.value || '25000',
+        level_up_bonus_diamonds: document.getElementById('setting-level-bonus-diamonds')?.value || '25',
+        seasonal_theme: document.getElementById('setting-seasonal-theme')?.value || 'none',
+        seasonal_snow_density: document.getElementById('setting-seasonal-snow-density')?.value || 'light',
+        seasonal_snow_enabled: (document.getElementById('setting-seasonal-snow-density')?.value || 'light') !== 'off' ? 'true' : 'false',
+        leaderboard_auto_period: document.getElementById('setting-lb-auto-period')?.value || 'off',
+        leaderboard_rewards_json: document.getElementById('setting-lb-rewards-json')?.value.trim() || ''
       };
 
       try {
@@ -2574,6 +2727,8 @@
       document.getElementById('ashop-badge').value = it.badge || '';
       document.getElementById('ashop-pack-qty').value = it.pack_qty || 1;
       document.getElementById('ashop-order').value = it.sort_order || 50;
+      const imgEl = document.getElementById('ashop-image-url');
+      if (imgEl) imgEl.value = it.image_url || '';
     }
 
     async function saveAdminShopItem() {
@@ -2589,7 +2744,8 @@
         diamonds_amount: parseInt(document.getElementById('ashop-diamonds').value, 10) || 0,
         badge: document.getElementById('ashop-badge').value.trim(),
         pack_qty: parseInt(document.getElementById('ashop-pack-qty').value, 10) || 1,
-        sort_order: parseInt(document.getElementById('ashop-order').value, 10) || 50
+        sort_order: parseInt(document.getElementById('ashop-order').value, 10) || 50,
+        image_url: document.getElementById('ashop-image-url')?.value.trim() || ''
       };
       if (!payload.name) return showToast('Ürün adı zorunludur!', 'error');
       const res = await adminFetch('/api/admin/shop/save', {
@@ -2620,6 +2776,173 @@
         showToast('🗑 Ürün mağazadan kaldırıldı!');
         adminShopCache = d.items || [];
         renderAdminShopList(adminShopCache);
+      }
+    }
+
+    // --- ANLIK ANKET, ÖZEL GÜN HEDİYESİ, GÜNLÜK GÖREVLER & SIRALAMA ÖDÜLLERİ ---
+    async function loadAdminPolls() {
+      try {
+        const res = await adminFetch('/api/admin/polls');
+        const d = await res.json();
+        const box = document.getElementById('admin-polls-list');
+        if (!box) return;
+        const polls = d.polls || [];
+        if (polls.length === 0) {
+          box.innerHTML = '<div style="font-size:12px; color:#64748b;">Henüz anket oluşturulmamış.</div>';
+          return;
+        }
+        box.innerHTML = polls.slice(0, 6).map(p => `
+          <div style="background:rgba(15,23,42,0.75); border:1px solid ${p.is_active ? 'rgba(52,211,153,0.45)' : 'rgba(255,255,255,0.08)'}; border-radius:10px; padding:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="font-size:12.5px; color:#fff;">${p.is_active ? '🟢 ' : '⚫ '}${p.question}</strong>
+              ${p.is_active ? `<button class="btn btn-danger btn-sm" onclick="closeAdminPoll(${p.id})">Kapat</button>` : ''}
+            </div>
+            <div style="margin-top:6px; font-size:11px; color:#cbd5e1;">
+              ${(p.options || []).map((o, i) => {
+                const cnt = (p.counts && p.counts[i]) || 0;
+                const pct = p.totalVotes > 0 ? Math.round((cnt / p.totalVotes) * 100) : 0;
+                return `<div style="margin-top:3px;">• ${o}: <strong>${cnt} oy (%${pct})</strong></div>`;
+              }).join('')}
+              <div style="margin-top:4px; color:#94a3b8;">Toplam: ${p.totalVotes || 0} oy</div>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {}
+    }
+
+    async function createAdminPoll() {
+      const question = document.getElementById('poll-question')?.value.trim();
+      const options = [1, 2, 3, 4].map(i => document.getElementById(`poll-opt-${i}`)?.value.trim()).filter(Boolean);
+      if (!question || options.length < 2) return showToast('Soru ve en az 2 seçenek girin!', 'error');
+      const res = await adminFetch('/api/admin/polls/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, options })
+      });
+      const d = await res.json();
+      if (d.success) {
+        showToast('📡 Anket tüm online oyuncuların ekranına gönderildi!');
+        document.getElementById('poll-question').value = '';
+        [1, 2, 3, 4].forEach(i => { const el = document.getElementById(`poll-opt-${i}`); if (el) el.value = ''; });
+        loadAdminPolls();
+      } else {
+        showToast(d.reason || 'Anket oluşturulamadı.', 'error');
+      }
+    }
+
+    async function closeAdminPoll(pollId) {
+      const res = await adminFetch('/api/admin/polls/close', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pollId })
+      });
+      if (res.ok) {
+        showToast('Anket kapatıldı.');
+        loadAdminPolls();
+      }
+    }
+
+    async function sendAdminSpecialGift() {
+      const target = document.getElementById('gift-target-mode')?.value || 'all';
+      const userQuery = document.getElementById('gift-target-user')?.value.trim() || '';
+      const title = document.getElementById('gift-title')?.value.trim() || '🎁 Özel Gün Hediyesi!';
+      const message = document.getElementById('gift-message')?.value.trim() || '';
+      const chips = parseInt(document.getElementById('gift-chips')?.value || '0', 10) || 0;
+      const diamonds = parseInt(document.getElementById('gift-diamonds')?.value || '0', 10) || 0;
+      if (target === 'user' && !userQuery) return showToast('Hedef kullanıcı adı veya #ID girin!', 'error');
+      if (chips === 0 && diamonds === 0) return showToast('Çip veya elmas miktarı girin!', 'error');
+      const res = await adminFetch('/api/admin/gifts/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, userQuery, title, message, chips, diamonds })
+      });
+      const d = await res.json();
+      if (d.success) {
+        showToast(`🎁 ${d.message || 'Hediye gönderildi!'}`);
+      } else {
+        showToast(d.reason || 'Hediye gönderilemedi.', 'error');
+      }
+    }
+
+    async function loadAdminQuests() {
+      try {
+        const res = await adminFetch('/api/admin/quests');
+        const d = await res.json();
+        const box = document.getElementById('admin-quests-list');
+        if (!box) return;
+        const list = d.quests || [];
+        box.innerHTML = list.map(q => `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:rgba(15,23,42,0.75); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; flex-wrap:wrap;">
+            <div>
+              <strong>${q.icon || '🎯'} ${q.title}</strong>
+              <span style="font-size:11px; color:#94a3b8; margin-left:6px;">(${q.quest_key})</span>
+              <div style="font-size:11.5px; color:#fbbf24; margin-top:2px;">Hedef: ${q.target} • Ödül: +${Number(q.reward_chips||0).toLocaleString('tr-TR')} Çip, +${q.reward_diamonds||0} Elmas</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-outline btn-sm" onclick="editAdminQuest('${q.quest_key}', '${String(q.title).replace(/'/g, '')}', '${q.icon || '🎯'}', ${q.target}, ${q.reward_chips}, ${q.reward_diamonds})">✏️</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteAdminQuest('${q.quest_key}')">🗑️</button>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {}
+    }
+
+    function editAdminQuest(key, title, icon, target, chips, diamonds) {
+      document.getElementById('aq-key').value = key;
+      document.getElementById('aq-title').value = title;
+      document.getElementById('aq-icon').value = icon;
+      document.getElementById('aq-target').value = target;
+      document.getElementById('aq-chips').value = chips;
+      document.getElementById('aq-diamonds').value = diamonds;
+    }
+
+    async function saveAdminQuest() {
+      const payload = {
+        quest_key: document.getElementById('aq-key')?.value.trim() || ('quest_' + Date.now()),
+        title: document.getElementById('aq-title')?.value.trim(),
+        icon: document.getElementById('aq-icon')?.value.trim() || '🎯',
+        target: parseInt(document.getElementById('aq-target')?.value || '1', 10) || 1,
+        reward_chips: parseInt(document.getElementById('aq-chips')?.value || '0', 10) || 0,
+        reward_diamonds: parseInt(document.getElementById('aq-diamonds')?.value || '0', 10) || 0,
+        active: 1
+      };
+      if (!payload.title) return showToast('Görev başlığı zorunludur!', 'error');
+      const res = await adminFetch('/api/admin/quests/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        showToast('✅ Günlük görev kaydedildi!');
+        loadAdminQuests();
+      }
+    }
+
+    async function deleteAdminQuest(key) {
+      if (!confirm('Bu görevi silmek istiyor musunuz?')) return;
+      const res = await adminFetch('/api/admin/quests/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quest_key: key })
+      });
+      if (res.ok) {
+        showToast('🗑️ Görev silindi.');
+        loadAdminQuests();
+      }
+    }
+
+    async function distributeAdminLeaderboardRewards(category = 'all') {
+      if (!confirm('Seçili sıralama kategorisindeki dereceye giren oyunculara ödüller şimdi dağıtılsın mı?')) return;
+      const res = await adminFetch('/api/admin/leaderboard/distribute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category })
+      });
+      const d = await res.json();
+      if (d.success) {
+        showToast(`🏅 ${d.awardedCount || 0} ödül kazananlara anında dağıtıldı!`);
+      } else {
+        showToast(d.reason || 'Dağıtım başarısız.', 'error');
       }
     }
 

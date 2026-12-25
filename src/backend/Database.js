@@ -288,16 +288,58 @@ class DatabaseManager {
     try { this.db.exec('ALTER TABLE users ADD COLUMN rank_points INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN player_code TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN display_name TEXT'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE users ADD COLUMN active_minutes INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec('ALTER TABLE user_inventory ADD COLUMN quantity INTEGER DEFAULT 1'); } catch (e) {}
     try { this.db.exec('ALTER TABLE shop_items ADD COLUMN pack_qty INTEGER DEFAULT 1'); } catch (e) {}
+    try { this.db.exec('ALTER TABLE shop_items ADD COLUMN image_url TEXT'); } catch (e) {}
+
+    // Anlık Anket Sistemi, Özel Mesajlaşma (DM) ve Admin Kontrollü Günlük Görev Tabloları
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS polls (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        question TEXT NOT NULL,
+        options_json TEXT NOT NULL,
+        is_active INTEGER DEFAULT 1,
+        created_by INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS poll_votes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        poll_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        option_index INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(poll_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS daily_quests_config (
+        quest_key TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        icon TEXT DEFAULT '🎯',
+        target INTEGER DEFAULT 1,
+        reward_chips INTEGER DEFAULT 15000,
+        reward_diamonds INTEGER DEFAULT 10,
+        active INTEGER DEFAULT 1,
+        sort_order INTEGER DEFAULT 10
+      );
+      CREATE TABLE IF NOT EXISTS private_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sender_id INTEGER NOT NULL,
+        receiver_id INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
 
     // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
     try {
       this.db.exec("UPDATE users SET player_code = CAST((100000 + id) AS TEXT) WHERE player_code IS NULL OR player_code = ''");
     } catch (e) {}
 
-    // Mağaza ürünleri boşsa varsayılan HancıOkey ürünlerini yükle (Admin sonradan ekleyip çıkarabilir)
+    // Mağaza ürünleri ve gerçek görselli avatar çerçevelerini yükle
     this.seedDefaultShopItems();
+    this.seedRealAvatarFrames();
+    this.seedDefaultQuestsConfig();
 
     // Varsayılan sistem ayarlarını yükle
     const defaultSettings = [
@@ -333,6 +375,19 @@ class DatabaseManager {
       ['smtp_pass', ''],
       ['smtp_from', ''],
       ['room_stake_options', '1000,2500,5000,25000,100000,500000'],
+      ['level_up_bonus_chips', '25000'],
+      ['level_up_bonus_diamonds', '25'],
+      ['seasonal_theme', 'none'],
+      ['seasonal_snow_enabled', 'true'],
+      ['seasonal_snow_density', 'light'],
+      ['leaderboard_auto_period', 'off'],
+      ['leaderboard_last_reward_at', ''],
+      ['leaderboard_rewards_json', JSON.stringify({
+        wins: [{ rank: 1, chips: 500000, diamonds: 250 }, { rank: 2, chips: 250000, diamonds: 120 }, { rank: 3, chips: 100000, diamonds: 50 }],
+        chips: [{ rank: 1, chips: 300000, diamonds: 150 }, { rank: 2, chips: 150000, diamonds: 75 }, { rank: 3, chips: 75000, diamonds: 30 }],
+        level: [{ rank: 1, chips: 350000, diamonds: 180 }, { rank: 2, chips: 175000, diamonds: 90 }, { rank: 3, chips: 80000, diamonds: 40 }],
+        active: [{ rank: 1, chips: 400000, diamonds: 200 }, { rank: 2, chips: 200000, diamonds: 100 }, { rank: 3, chips: 100000, diamonds: 50 }]
+      })],
       ['room_round_options', '1,3,5,7,11'],
       ['min_room_stake', '1000'],
       ['referral_bonus_chips', '25000'],
@@ -432,6 +487,52 @@ class DatabaseManager {
     } catch (e) {}
   }
 
+  seedRealAvatarFrames() {
+    try {
+      const realFrames = [
+        { id: 'frame_dolukalpler', name: 'Dolu Kalpler (Hareketli)', icon: '💖', description: 'Profilinde hareketli kalp efektli özel avatar çerçevesi.', currency: 'diamonds', price: 180, price_label: '180 Elmas', image_url: './public/gfx/frames/dolukalpler.webp', badge: 'Hareketli', sort_order: 23 },
+        { id: 'frame_hayaletcik', name: 'Hayaletçik (Hareketli)', icon: '👻', description: 'Eğlenceli hareketli hayalet efektli avatar çerçevesi.', currency: 'diamonds', price: 150, price_label: '150 Elmas', image_url: './public/gfx/frames/hayaletcik.webp', badge: 'Hareketli', sort_order: 24 },
+        { id: 'frame_kedikulaklari', name: 'Kedi Kulakları (Hareketli)', icon: '🐱', description: 'Sevimli hareketli kedi kulakları avatar çerçevesi.', currency: 'chips', price: 450000, price_label: '450.000 Çip', image_url: './public/gfx/frames/kedikulaklari.webp', badge: 'Hareketli', sort_order: 25 },
+        { id: 'frame_kedisapkasi', name: 'Kedi Şapkası (Hareketli)', icon: '🎩', description: 'Özel tasarım hareketli kedi şapkası çerçevesi.', currency: 'diamonds', price: 220, price_label: '220 Elmas', image_url: './public/gfx/frames/kedisapkasi.webp', badge: 'Hareketli', sort_order: 26 },
+        { id: 'frame_kopekbaligi', name: 'Köpek Balığı (Hareketli)', icon: '🦈', description: 'Masalara korku salan hareketli köpek balığı çerçevesi.', currency: 'diamonds', price: 320, price_label: '320 Elmas', image_url: './public/gfx/frames/kopekbaligi.webp', badge: 'Efsane', sort_order: 27 },
+        { id: 'frame_venom', name: 'Venom (Hareketli)', icon: '🕷️', description: 'Karanlık enerji yayan hareketli Venom çerçevesi.', currency: 'diamonds', price: 350, price_label: '350 Elmas', image_url: './public/gfx/frames/venom.webp', badge: 'VIP', sort_order: 28 },
+        { id: 'frame_yalnizkurt', name: 'Yalnız Kurt (Hareketli)', icon: '🐺', description: 'Asil ve karizmatik hareketli Yalnız Kurt çerçevesi.', currency: 'diamonds', price: 260, price_label: '260 Elmas', image_url: './public/gfx/frames/yalnizkurt.webp', badge: 'Hareketli', sort_order: 29 },
+        { id: 'frame_yitikmelek', name: 'Yitik Melek (Hareketli)', icon: '🪽', description: 'Kanat efektli özel hareketli Yitik Melek çerçevesi.', currency: 'diamonds', price: 300, price_label: '300 Elmas', image_url: './public/gfx/frames/yitikmelek.webp', badge: 'Efsane', sort_order: 30 },
+        { id: 'frame_altin_tac', name: 'Altın Taç Çerçeve', icon: '👑', description: 'Klasik parlak altın taçlı avatar çerçevesi.', currency: 'chips', price: 300000, price_label: '300.000 Çip', image_url: './public/gfx/frames/altin_tac.png', badge: 'Çerçeve', sort_order: 31 },
+        { id: 'frame_kraliyet', name: 'Kraliyet Çerçevesi', icon: '⚜️', description: 'Gösterişli kraliyet süslemeli avatar çerçevesi.', currency: 'chips', price: 500000, price_label: '500.000 Çip', image_url: './public/gfx/frames/kraliyet.png', badge: 'Premium', sort_order: 32 },
+        { id: 'frame_yilbasi', name: 'Yılbaşı Özel Çerçeve', icon: '🎄', description: 'Kar ve çam ağacı süslemeli yılbaşı özel çerçevesi.', currency: 'chips', price: 250000, price_label: '250.000 Çip', image_url: './public/gfx/frames/yilbasi.png', badge: 'Sezonluk', sort_order: 33 },
+        { id: 'frame_mucevher', name: 'Mücevher Çerçeve', icon: '💎', description: 'Parlayan değerli taşlarla bezeli özel çerçeve.', currency: 'diamonds', price: 140, price_label: '140 Elmas', image_url: './public/gfx/frames/mucevher.png', badge: 'Elmas', sort_order: 34 }
+      ];
+      const stmt = this.db.prepare(`
+        INSERT OR IGNORE INTO shop_items
+        (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, image_url, badge, active, sort_order)
+        VALUES (?, 'frame', ?, ?, ?, ?, ?, ?, 0, 0, 1, ?, ?, 1, ?)
+      `);
+      for (const f of realFrames) {
+        stmt.run(f.id, f.name, f.icon, f.description, f.currency, f.price, f.price_label, f.image_url, f.badge, f.sort_order);
+      }
+    } catch (e) {}
+  }
+
+  seedDefaultQuestsConfig() {
+    try {
+      const cnt = this.db.prepare('SELECT COUNT(*) as c FROM daily_quests_config').get();
+      if (cnt && cnt.c > 0) return;
+      const defaults = [
+        { quest_key: 'play_3_hands', title: '3 El Oyun Oyna', icon: '🎲', target: 3, reward_chips: 20000, reward_diamonds: 10, sort_order: 1 },
+        { quest_key: 'win_1_hand', title: '1 El Kazan', icon: '🏆', target: 1, reward_chips: 35000, reward_diamonds: 20, sort_order: 2 },
+        { quest_key: 'send_1_tea', title: 'Masaya 1 Çay/Hediye Ismarla', icon: '☕', target: 1, reward_chips: 15000, reward_diamonds: 10, sort_order: 3 }
+      ];
+      const stmt = this.db.prepare(`
+        INSERT OR IGNORE INTO daily_quests_config (quest_key, title, icon, target, reward_chips, reward_diamonds, active, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+      `);
+      for (const q of defaults) {
+        stmt.run(q.quest_key, q.title, q.icon, q.target, q.reward_chips, q.reward_diamonds, q.sort_order);
+      }
+    } catch (e) {}
+  }
+
   getShopItems(includeInactive = false) {
     const sql = includeInactive
       ? 'SELECT * FROM shop_items ORDER BY sort_order ASC, id ASC'
@@ -454,10 +555,11 @@ class DatabaseManager {
     const packQty = Math.max(1, parseInt(item.pack_qty, 10) || 1);
     const active = item.active === false || item.active === 0 ? 0 : 1;
     const sortOrder = parseInt(item.sort_order, 10) || 50;
+    const imageUrl = String(item.image_url || '').trim();
 
     this.db.prepare(`
-      INSERT INTO shop_items (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, badge, active, sort_order)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO shop_items (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, image_url, badge, active, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         category = excluded.category,
         name = excluded.name,
@@ -469,6 +571,7 @@ class DatabaseManager {
         chips_amount = excluded.chips_amount,
         diamonds_amount = excluded.diamonds_amount,
         pack_qty = excluded.pack_qty,
+        image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE shop_items.image_url END,
         badge = excluded.badge,
         active = excluded.active,
         sort_order = excluded.sort_order
@@ -484,6 +587,7 @@ class DatabaseManager {
       chipsAmt,
       diamondsAmt,
       packQty,
+      imageUrl,
       String(item.badge || '').slice(0, 24),
       active,
       sortOrder
@@ -654,11 +758,17 @@ class DatabaseManager {
       leveledUp += 1;
     }
 
-    const bonusChips = leveledUp * 25000;
-    const bonusDiamonds = leveledUp * 25;
+    const sCfg = this.getSettings();
+    const perLevelChips = Math.max(0, parseInt(sCfg.level_up_bonus_chips || '25000', 10) || 25000);
+    const perLevelDiamonds = Math.max(0, parseInt(sCfg.level_up_bonus_diamonds || '25', 10) || 25);
+    const bonusChips = leveledUp * perLevelChips;
+    const bonusDiamonds = leveledUp * perLevelDiamonds;
 
     const stmt = this.db.prepare('UPDATE users SET level = ?, xp = ?, chips = chips + ?, diamonds = diamonds + ? WHERE id = ?');
     stmt.run(newLevel, newXp, bonusChips, bonusDiamonds, userId);
+    if (leveledUp > 0 && typeof this.onLevelUp === 'function') {
+      try { this.onLevelUp(userId, newLevel, bonusChips, bonusDiamonds); } catch (e) {}
+    }
     this.mirrorToMysql('UPDATE users SET level = ?, xp = ?, chips = chips + ?, diamonds = diamonds + ? WHERE id = ?', [newLevel, newXp, bonusChips, bonusDiamonds, userId]);
 
     const updated = this.getUserById(userId);
@@ -744,18 +854,180 @@ class DatabaseManager {
     return this.getUserById(userId);
   }
 
-  getLeaderboard(limit = 25) {
+  incrementActiveMinutes(userId, delta = 1) {
+    if (!userId) return;
+    try {
+      this.db.prepare('UPDATE users SET active_minutes = COALESCE(active_minutes, 0) + ? WHERE id = ?').run(delta, userId);
+    } catch (e) {}
+  }
+
+  getLeaderboard(limit = 25, category = 'wins') {
+    const orderByMap = {
+      wins: 'COALESCE(wins, 0) DESC, COALESCE(rank_points, 0) DESC, level DESC',
+      chips: 'COALESCE(chips, 0) DESC, level DESC',
+      level: 'COALESCE(level, 1) DESC, COALESCE(xp, 0) DESC, COALESCE(wins, 0) DESC',
+      active: 'COALESCE(active_minutes, 0) DESC, COALESCE(games_played, 0) DESC, level DESC'
+    };
+    const orderClause = orderByMap[category] || orderByMap.wins;
     return this.db.prepare(`
-      SELECT id, player_code, username, avatar, level, xp, COALESCE(rank_points, 0) as rank_points, COALESCE(wins, 0) as wins, COALESCE(games_played, 0) as games_played, chips, equipped_frame
+      SELECT id, player_code, username, display_name, avatar, level, xp,
+             COALESCE(rank_points, 0) as rank_points,
+             COALESCE(wins, 0) as wins,
+             COALESCE(games_played, 0) as games_played,
+             COALESCE(active_minutes, 0) as active_minutes,
+             chips, equipped_frame
       FROM users
       WHERE is_banned = 0
-      ORDER BY COALESCE(rank_points, 0) DESC, COALESCE(wins, 0) DESC, level DESC
+      ORDER BY ${orderClause}
       LIMIT ?
     `).all(limit).map(u => ({
       ...u,
+      display_name: u.display_name || u.username,
       player_code: u.player_code || String(100000 + u.id),
       rankInfo: this.getRankInfo(u.rank_points || 0)
     }));
+  }
+
+  // --- ADMIN KONTROLLÜ GÜNLÜK GÖREV TANIMLARI ---
+  getQuestsConfig(includeInactive = false) {
+    const sql = includeInactive
+      ? 'SELECT * FROM daily_quests_config ORDER BY sort_order ASC, quest_key ASC'
+      : 'SELECT * FROM daily_quests_config WHERE active = 1 ORDER BY sort_order ASC, quest_key ASC';
+    return this.db.prepare(sql).all();
+  }
+
+  upsertQuestConfig(q) {
+    const key = String(q.quest_key || ('quest_' + Date.now())).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const title = String(q.title || 'Görev').trim();
+    const icon = String(q.icon || '🎯').trim();
+    const target = Math.max(1, parseInt(q.target, 10) || 1);
+    const rewardChips = Math.max(0, parseInt(q.reward_chips, 10) || 0);
+    const rewardDiamonds = Math.max(0, parseInt(q.reward_diamonds, 10) || 0);
+    const active = q.active === false || q.active === 0 ? 0 : 1;
+    const sortOrder = parseInt(q.sort_order, 10) || 10;
+    this.db.prepare(`
+      INSERT INTO daily_quests_config (quest_key, title, icon, target, reward_chips, reward_diamonds, active, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(quest_key) DO UPDATE SET
+        title = excluded.title,
+        icon = excluded.icon,
+        target = excluded.target,
+        reward_chips = excluded.reward_chips,
+        reward_diamonds = excluded.reward_diamonds,
+        active = excluded.active,
+        sort_order = excluded.sort_order
+    `).run(key, title, icon, target, rewardChips, rewardDiamonds, active, sortOrder);
+    return this.db.prepare('SELECT * FROM daily_quests_config WHERE quest_key = ?').get(key);
+  }
+
+  deleteQuestConfig(questKey) {
+    this.db.prepare('DELETE FROM daily_quests_config WHERE quest_key = ?').run(questKey);
+    return true;
+  }
+
+  // --- ANLIK ANKET SİSTEMİ (LIVE POLLS) ---
+  createPoll({ question, options = [], createdBy = null }) {
+    this.db.prepare('UPDATE polls SET is_active = 0 WHERE is_active = 1').run();
+    const cleanOpts = (Array.isArray(options) ? options : []).map(o => String(o || '').trim()).filter(Boolean).slice(0, 6);
+    const res = this.db.prepare('INSERT INTO polls (question, options_json, is_active, created_by) VALUES (?, ?, 1, ?)').run(
+      String(question || '').trim(),
+      JSON.stringify(cleanOpts),
+      createdBy
+    );
+    return this.getPollWithResults(res.lastInsertRowid, null);
+  }
+
+  getActivePoll(userId = null) {
+    const row = this.db.prepare('SELECT * FROM polls WHERE is_active = 1 ORDER BY id DESC LIMIT 1').get();
+    if (!row) return null;
+    return this.getPollWithResults(row.id, userId);
+  }
+
+  getAllPolls(limit = 20) {
+    const rows = this.db.prepare('SELECT * FROM polls ORDER BY id DESC LIMIT ?').all(limit);
+    return rows.map(r => this.getPollWithResults(r.id, null));
+  }
+
+  getPollWithResults(pollId, userId = null) {
+    const poll = this.db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId);
+    if (!poll) return null;
+    let options = [];
+    try { options = JSON.parse(poll.options_json || '[]'); } catch (e) {}
+    const votes = this.db.prepare('SELECT option_index, COUNT(*) as cnt FROM poll_votes WHERE poll_id = ? GROUP BY option_index').all(pollId);
+    const counts = options.map(() => 0);
+    let totalVotes = 0;
+    for (const v of votes) {
+      if (v.option_index >= 0 && v.option_index < counts.length) {
+        counts[v.option_index] = v.cnt;
+        totalVotes += v.cnt;
+      }
+    }
+    let myVote = null;
+    if (userId) {
+      const mv = this.db.prepare('SELECT option_index FROM poll_votes WHERE poll_id = ? AND user_id = ?').get(pollId, userId);
+      if (mv) myVote = mv.option_index;
+    }
+    return {
+      id: poll.id,
+      question: poll.question,
+      options,
+      counts,
+      totalVotes,
+      myVote,
+      is_active: !!poll.is_active,
+      created_at: poll.created_at
+    };
+  }
+
+  votePoll(pollId, userId, optionIndex) {
+    const poll = this.db.prepare('SELECT * FROM polls WHERE id = ? AND is_active = 1').get(pollId);
+    if (!poll) return { success: false, reason: 'Bu anket artık aktif değil.' };
+    let options = [];
+    try { options = JSON.parse(poll.options_json || '[]'); } catch (e) {}
+    const idx = parseInt(optionIndex, 10);
+    if (isNaN(idx) || idx < 0 || idx >= options.length) return { success: false, reason: 'Geçersiz seçenek.' };
+    this.db.prepare(`
+      INSERT INTO poll_votes (poll_id, user_id, option_index)
+      VALUES (?, ?, ?)
+      ON CONFLICT(poll_id, user_id) DO UPDATE SET option_index = excluded.option_index
+    `).run(pollId, userId, idx);
+    return { success: true, poll: this.getPollWithResults(pollId, userId) };
+  }
+
+  closePoll(pollId) {
+    this.db.prepare('UPDATE polls SET is_active = 0 WHERE id = ?').run(pollId);
+    return true;
+  }
+
+  // --- ARKADAŞLAR ARASI ÖZEL MESAJLAŞMA (DM) ---
+  sendPrivateMessage(senderId, receiverId, message) {
+    const res = this.db.prepare('INSERT INTO private_messages (sender_id, receiver_id, message, is_read) VALUES (?, ?, ?, 0)').run(
+      senderId, receiverId, String(message || '').trim().substring(0, 500)
+    );
+    return this.db.prepare('SELECT * FROM private_messages WHERE id = ?').get(res.lastInsertRowid);
+  }
+
+  getPrivateConversation(userA, userB, limit = 60) {
+    return this.db.prepare(`
+      SELECT * FROM private_messages
+      WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+      ORDER BY id DESC LIMIT ?
+    `).all(userA, userB, userB, userA, limit).reverse();
+  }
+
+  markConversationRead(userId, partnerId) {
+    this.db.prepare('UPDATE private_messages SET is_read = 1 WHERE receiver_id = ? AND sender_id = ? AND is_read = 0').run(userId, partnerId);
+  }
+
+  getUnreadPmCounts(userId) {
+    const rows = this.db.prepare('SELECT sender_id, COUNT(*) as cnt FROM private_messages WHERE receiver_id = ? AND is_read = 0 GROUP BY sender_id').all(userId);
+    const map = {};
+    let total = 0;
+    for (const r of rows) {
+      map[r.sender_id] = r.cnt;
+      total += r.cnt;
+    }
+    return { bySender: map, total };
   }
 
   // --- GÜNLÜK GÖREVLER (DAILY QUESTS) ---

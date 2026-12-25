@@ -859,19 +859,40 @@ const server = http.createServer(async (req, res) => {
         sitePhone: s.site_phone || '',
         linkGooglePlay: (s.link_google_play || '').trim(),
         linkAppStore: (s.link_app_store || '').trim(),
-        linkWhatsappChannel: (s.link_whatsapp_channel || '').trim()
+        linkWhatsappChannel: (s.link_whatsapp_channel || '').trim(),
+        seasonalTheme: s.seasonal_theme || 'none',
+        seasonalSnowEnabled: String(s.seasonal_snow_enabled ?? 'true') === 'true',
+        seasonalSnowDensity: s.seasonal_snow_density || 'light',
+        levelUpBonusChips: parseInt(s.level_up_bonus_chips || '25000', 10) || 25000,
+        levelUpBonusDiamonds: parseInt(s.level_up_bonus_diamonds || '25', 10) || 25,
+        frameCatalog: (() => {
+          const map = {};
+          try {
+            const items = dbManager.getShopItems(true);
+            for (const it of items) {
+              if (it.category === 'frame' && it.image_url) map[it.id] = it.image_url;
+            }
+          } catch (e) {}
+          return map;
+        })()
       }
     });
   }
 
-  // Günlük Görevler Listesi
+  // Dinamik Günlük Görevler Listesi (Admin Panelden Düzenlenebilir)
   if (pathname === '/api/user/quests' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    recentActiveUsers.set(user.id, Date.now());
     const dStr = todayStr();
     const rows = dbManager.getUserQuests(user.id, dStr);
     const map = new Map(rows.map(r => [r.quest_key, r]));
-    const quests = DAILY_QUESTS_DEF.map(q => {
+    const dbQuests = dbManager.getQuestsConfig(false);
+    const defs = dbQuests.length > 0 ? dbQuests.map(q => ({
+      key: q.quest_key, title: q.title, icon: q.icon || '🎯', target: q.target || 1,
+      rewardChips: q.reward_chips || 0, rewardDiamonds: q.reward_diamonds || 0, rewardXp: 150
+    })) : DAILY_QUESTS_DEF;
+    const quests = defs.map(q => {
       const r = map.get(q.key);
       const progress = r ? Math.min(q.target, r.progress) : 0;
       const claimed = !!(r && r.claimed);
@@ -885,7 +906,12 @@ const server = http.createServer(async (req, res) => {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
     const body = await parseJsonBody(req);
-    const qDef = DAILY_QUESTS_DEF.find(q => q.key === body.questKey);
+    const dbQuests = dbManager.getQuestsConfig(false);
+    const defs = dbQuests.length > 0 ? dbQuests.map(q => ({
+      key: q.quest_key, title: q.title, icon: q.icon || '🎯', target: q.target || 1,
+      rewardChips: q.reward_chips || 0, rewardDiamonds: q.reward_diamonds || 0, rewardXp: 150
+    })) : DAILY_QUESTS_DEF;
+    const qDef = defs.find(q => q.key === body.questKey);
     if (!qDef) return sendJson(res, 404, { success: false, reason: 'Görev bulunamadı.' });
     const dStr = todayStr();
     const rows = dbManager.getUserQuests(user.id, dStr);
@@ -908,10 +934,75 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // En Çok Galibiyet Alanlar Sıralaması (Leaderboard)
+  // Çok Kategorili Sıralama Sistemi (Galibiyet, En Çok Çip, En Yüksek Seviye, En Çok Aktif) + Ödül Tablosu
   if (pathname === '/api/leaderboard' && req.method === 'GET') {
-    const players = dbManager.getLeaderboard(25);
-    return sendJson(res, 200, { success: true, players });
+    const cat = String(parsedUrl.searchParams.get('category') || 'wins').toLowerCase();
+    const validCat = ['wins', 'chips', 'level', 'active'].includes(cat) ? cat : 'wins';
+    const players = dbManager.getLeaderboard(25, validCat);
+    const s = dbManager.getSettings();
+    let rewardsCfg = {};
+    try { rewardsCfg = JSON.parse(s.leaderboard_rewards_json || '{}'); } catch (e) {}
+    return sendJson(res, 200, {
+      success: true,
+      category: validCat,
+      players,
+      rewards: rewardsCfg[validCat] || [],
+      autoPeriod: s.leaderboard_auto_period || 'off'
+    });
+  }
+
+  // Anlık Anket: Aktif Anketi Getir & Oy Ver
+  if (pathname === '/api/polls/active' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    const poll = dbManager.getActivePoll(user ? user.id : null);
+    return sendJson(res, 200, { success: true, poll });
+  }
+
+  if (pathname === '/api/polls/vote' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Oy kullanmak için giriş yapmalısınız.' });
+    const body = await parseJsonBody(req);
+    const result = dbManager.votePoll(parseInt(body.pollId, 10), user.id, body.optionIndex);
+    if (result.success && result.poll) {
+      broadcastAll({ type: 'live_poll_update', poll: { ...result.poll, myVote: undefined } });
+    }
+    return sendJson(res, result.success ? 200 : 400, result);
+  }
+
+  // Arkadaşlar Arası Özel Mesajlaşma (DM) API
+  if (pathname === '/api/messages/unread' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    recentActiveUsers.set(user.id, Date.now());
+    return sendJson(res, 200, { success: true, ...dbManager.getUnreadPmCounts(user.id) });
+  }
+
+  if (pathname.startsWith('/api/messages/') && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const partnerId = parseInt(pathname.split('/').pop(), 10);
+    if (!partnerId) return sendJson(res, 400, { success: false, reason: 'Geçersiz kullanıcı.' });
+    dbManager.markConversationRead(user.id, partnerId);
+    const messages = dbManager.getPrivateConversation(user.id, partnerId, 60);
+    return sendJson(res, 200, { success: true, messages });
+  }
+
+  if (pathname === '/api/messages/send' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const receiverId = parseInt(body.receiverId, 10);
+    const cleanMsg = authManager.sanitizeInput(body.message || '').trim();
+    if (!receiverId || !cleanMsg) return sendJson(res, 400, { success: false, reason: 'Mesaj boş olamaz.' });
+    if (receiverId === user.id) return sendJson(res, 400, { success: false, reason: 'Kendinize mesaj gönderemezsiniz.' });
+    const saved = dbManager.sendPrivateMessage(user.id, receiverId, cleanMsg);
+    sendToUser(receiverId, {
+      type: 'private_message',
+      message: saved,
+      sender: { id: user.id, username: user.username, display_name: user.display_name || user.username, avatar: user.avatar }
+    });
+    return sendJson(res, 200, { success: true, message: saved });
   }
 
   // Kullanıcı E-posta Güncelleme (Toplu Duyuru Maili Almak İçin)
@@ -1102,11 +1193,14 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/friends' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    recentActiveUsers.set(user.id, Date.now());
 
     const friends = dbManager.getFriends(user.id);
+    const unreadPm = dbManager.getUnreadPmCounts(user.id).bySender;
     const enriched = friends.map(f => ({
       ...f,
-      isOnline: onlineSockets.has(f.id)
+      isOnline: isUserOnline(f.id),
+      unreadMessages: unreadPm[f.id] || 0
     }));
 
     return sendJson(res, 200, { success: true, friends: enriched });
@@ -1155,26 +1249,49 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, resRem);
   }
 
-  // Çevrimiçi Aktif Kullanıcıları Listele (Rastgele İnsanları Masaya Davet Etmek İçin)
+  // Çevrimiçi Aktif Kullanıcıları Listele (WS + son 3 dk HTTP aktif kullanıcılar)
   if (pathname === '/api/users/online' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
+    if (user) recentActiveUsers.set(user.id, Date.now());
     const onlineList = [];
+    const seenIds = new Set();
+    const now = Date.now();
 
-    for (const [uid, sockets] of onlineSockets.entries()) {
-      if (user && uid === user.id) continue; // Kendini hariç tut
+    const addIfActive = (uid) => {
+      if (seenIds.has(uid)) return;
+      if (user && uid === user.id) return;
       const dbU = dbManager.getUserById(uid);
-      if (dbU) {
+      if (dbU && !dbU.is_banned) {
+        seenIds.add(uid);
         onlineList.push({
           id: dbU.id,
           username: dbU.username,
+          display_name: dbU.display_name || dbU.username,
+          player_code: dbU.player_code || String(100000 + dbU.id),
           avatar: dbU.avatar,
+          equipped_frame: dbU.equipped_frame || 'none',
           level: dbU.level || 1,
           chips: dbU.chips || 0
         });
       }
+    };
+
+    for (const [uid] of onlineSockets.entries()) addIfActive(uid);
+    for (const [uid, ts] of recentActiveUsers.entries()) {
+      if (now - ts < 3 * 60 * 1000) addIfActive(uid);
     }
 
     return sendJson(res, 200, { success: true, users: onlineList });
+  }
+
+  // HTTP Yedek: Oda Sahibi Oyunu Başlat (WS gecikmesinde bile 100% çalışır!)
+  if (pathname === '/api/rooms/start' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const result = roomManager.fillBotsAndStart(body.roomId, user.id);
+    return sendJson(res, result.success ? 200 : 400, result);
   }
 
   // Oyuncu Herkese Açık Profil Özeti (Masa içi tıklama kartı için)
@@ -1436,7 +1553,89 @@ const server = http.createServer(async (req, res) => {
         dbManager.updateSetting(k, v);
       }
       broadcastOnlineCount();
+      // Sezonluk tema (Yılbaşı/Ramazan) veya site ayarları anında tüm online oyunculara yansısın!
+      broadcastAll({ type: 'theme_updated' });
       return sendJson(res, 200, { success: true, settings: dbManager.getSettings() });
+    }
+
+    // Admin: Anlık Anket Yönetimi (Tüm Online Oyunculara Anında Gönder!)
+    if (pathname === '/api/admin/polls' && req.method === 'GET') {
+      return sendJson(res, 200, { success: true, polls: dbManager.getAllPolls(20) });
+    }
+    if (pathname === '/api/admin/polls/create' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const q = String(body.question || '').trim();
+      const opts = Array.isArray(body.options) ? body.options.map(x => String(x || '').trim()).filter(Boolean) : [];
+      if (!q || opts.length < 2) {
+        return sendJson(res, 400, { success: false, reason: 'Anket sorusu ve en az 2 seçenek gereklidir.' });
+      }
+      const poll = dbManager.createPoll({ question: q, options: opts, createdBy: user.id });
+      broadcastAll({ type: 'live_poll', poll });
+      return sendJson(res, 200, { success: true, poll });
+    }
+    if (pathname === '/api/admin/polls/close' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      dbManager.closePoll(parseInt(body.pollId, 10));
+      broadcastAll({ type: 'live_poll_closed', pollId: parseInt(body.pollId, 10) });
+      return sendJson(res, 200, { success: true });
+    }
+
+    // Admin: Günlük Görevleri Düzenleme / Ekleme / Silme
+    if (pathname === '/api/admin/quests' && req.method === 'GET') {
+      return sendJson(res, 200, { success: true, quests: dbManager.getQuestsConfig(true) });
+    }
+    if (pathname === '/api/admin/quests/save' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const saved = dbManager.upsertQuestConfig(body);
+      return sendJson(res, 200, { success: true, quest: saved });
+    }
+    if (pathname === '/api/admin/quests/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      dbManager.deleteQuestConfig(body.quest_key || body.questKey);
+      return sendJson(res, 200, { success: true });
+    }
+
+    // Admin: Özel Günler İçin Toplu & Bireysel Hediye Gönderme
+    if (pathname === '/api/admin/gifts/send' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const target = String(body.target || 'all'); // 'all' | 'user'
+      const chips = Math.max(0, parseInt(body.chips || '0', 10) || 0);
+      const diamonds = Math.max(0, parseInt(body.diamonds || '0', 10) || 0);
+      const title = String(body.title || '🎁 Özel Gün Hediyesi!').trim();
+      const message = String(body.message || 'Yönetimden hesabınıza özel hediye tanımlandı!').trim();
+      if (chips === 0 && diamonds === 0) {
+        return sendJson(res, 400, { success: false, reason: 'En az çip veya elmas miktarı girmelisiniz.' });
+      }
+      let recipients = [];
+      if (target === 'all') {
+        recipients = dbManager.getAllUsers(5000).filter(u => !u.is_banned);
+      } else {
+        const targetId = parseInt(body.userId, 10);
+        const found = targetId ? dbManager.getUserById(targetId) : dbManager.findUserByIdOrUsername(body.userQuery || '');
+        if (!found) return sendJson(res, 404, { success: false, reason: 'Hedef oyuncu bulunamadı.' });
+        recipients = [found];
+      }
+      for (const r of recipients) {
+        if (chips > 0) dbManager.updateUserChips(r.id, chips);
+        if (diamonds > 0) dbManager.updateUserDiamonds(r.id, diamonds);
+        const updatedU = dbManager.getUserById(r.id);
+        sendToUser(r.id, {
+          type: 'admin_gift_received',
+          title,
+          message,
+          chips,
+          diamonds,
+          user: updatedU
+        });
+      }
+      return sendJson(res, 200, { success: true, count: recipients.length, message: `${recipients.length} oyuncuya hediye gönderildi!` });
+    }
+
+    // Admin: Sıralama Ödüllerini Dağıt (Manuel veya Otomatik)
+    if (pathname === '/api/admin/leaderboard/distribute' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const result = distributeLeaderboardRewardsNow(body.category || 'all');
+      return sendJson(res, 200, { success: true, ...result });
     }
 
     // Admin Destek Talepleri Yönetimi
@@ -1866,7 +2065,100 @@ const server = http.createServer(async (req, res) => {
 // ==========================================
 const wsServer = new SimpleWebSocketServer(server);
 const onlineSockets = new Map(); // userId -> Set<ws>
+const recentActiveUsers = new Map(); // userId -> lastActivityMs (HTTP + WS)
 const allSockets = new Set(); // Tüm aktif soketler (Lobi & Global Yayınlar için)
+
+const isUserOnline = (uid) => {
+  if (onlineSockets.has(uid)) return true;
+  const ts = recentActiveUsers.get(uid);
+  return !!(ts && (Date.now() - ts < 3 * 60 * 1000));
+};
+
+const broadcastAll = (obj) => {
+  const payload = JSON.stringify(obj);
+  for (const s of allSockets) {
+    try { s.send(payload); } catch (e) {}
+  }
+};
+
+// Seviye Atlama (Level Bonus Çip) Canlı Bildirimi
+dbManager.onLevelUp = (userId, newLevel, bonusChips, bonusDiamonds) => {
+  try {
+    const updatedUser = dbManager.getUserById(userId);
+    sendToUser(userId, {
+      type: 'level_up_reward',
+      newLevel,
+      bonusChips,
+      bonusDiamonds,
+      user: updatedUser
+    });
+  } catch (e) {}
+};
+
+// Sıralama Ödüllerini Dağıt (Manuel Admin veya Otomatik Günlük/Haftalık)
+const distributeLeaderboardRewardsNow = (category = 'all') => {
+  const s = dbManager.getSettings();
+  let cfg = {};
+  try { cfg = JSON.parse(s.leaderboard_rewards_json || '{}'); } catch (e) {}
+  const categories = category === 'all' ? ['wins', 'chips', 'level', 'active'] : [category];
+  const catNames = { wins: '🏆 Galibiyet', chips: '🪙 En Çok Çip', level: '⭐ En Yüksek Seviye', active: '⏱️ En Çok Aktif' };
+  const awarded = [];
+  for (const cat of categories) {
+    const tiers = Array.isArray(cfg[cat]) ? cfg[cat] : [];
+    if (tiers.length === 0) continue;
+    const topPlayers = dbManager.getLeaderboard(tiers.length, cat);
+    tiers.forEach((tier, idx) => {
+      const winner = topPlayers[idx];
+      if (!winner) return;
+      const c = Math.max(0, parseInt(tier.chips || 0, 10) || 0);
+      const d = Math.max(0, parseInt(tier.diamonds || 0, 10) || 0);
+      if (c === 0 && d === 0) return;
+      if (c > 0) dbManager.updateUserChips(winner.id, c);
+      if (d > 0) dbManager.updateUserDiamonds(winner.id, d);
+      const u = dbManager.getUserById(winner.id);
+      sendToUser(winner.id, {
+        type: 'admin_gift_received',
+        title: `🏅 ${catNames[cat] || cat} Sıralaması #${idx + 1} Ödülü!`,
+        message: `${catNames[cat] || cat} sıralamasında ${idx + 1}. oldunuz! Ödülünüz hesabınıza yatırıldı.`,
+        chips: c,
+        diamonds: d,
+        user: u
+      });
+      awarded.push({ category: cat, rank: idx + 1, username: winner.username, chips: c, diamonds: d });
+    });
+  }
+  dbManager.updateSetting('leaderboard_last_reward_at', new Date().toISOString());
+  return { awardedCount: awarded.length, awarded };
+};
+
+// Her 60 saniyede bir online oyuncuların aktif dakikasını +1 artır & otomatik sıralama ödülünü kontrol et
+setInterval(() => {
+  try {
+    const now = Date.now();
+    const counted = new Set();
+    for (const [uid] of onlineSockets.entries()) {
+      counted.add(uid);
+      dbManager.incrementActiveMinutes(uid, 1);
+    }
+    for (const [uid, ts] of recentActiveUsers.entries()) {
+      if (now - ts < 90 * 1000 && !counted.has(uid)) {
+        dbManager.incrementActiveMinutes(uid, 1);
+      } else if (now - ts > 10 * 60 * 1000) {
+        recentActiveUsers.delete(uid);
+      }
+    }
+    // Otomatik sıralama ödülü (daily = 24s, weekly = 7g)
+    const st = dbManager.getSettings();
+    const period = st.leaderboard_auto_period || 'off';
+    if (period === 'daily' || period === 'weekly') {
+      const intervalMs = period === 'daily' ? 24 * 3600 * 1000 : 7 * 24 * 3600 * 1000;
+      const lastTs = st.leaderboard_last_reward_at ? new Date(st.leaderboard_last_reward_at).getTime() : 0;
+      if (!lastTs || (now - lastTs >= intervalMs)) {
+        distributeLeaderboardRewardsNow('all');
+      }
+    }
+  } catch (e) {}
+}, 60 * 1000);
 
 // HancıOkey Global Yönetici Kontrollü YouTube / Canlı Radyo Odası
 const globalRadioRoom = {
@@ -2010,8 +2302,14 @@ wsServer.on('connection', (ws, req) => {
           kickPreviousSessions(user.id, ws);
           if (!onlineSockets.has(user.id)) onlineSockets.set(user.id, new Set());
           onlineSockets.get(user.id).add(ws);
+          recentActiveUsers.set(user.id, Date.now());
           ws.send(JSON.stringify({ type: 'auth_success', user }));
           broadcastOnlineCount();
+          // Aktif anket varsa yeni bağlanan oyuncuya anında göster
+          const activePoll = dbManager.getActivePoll(user.id);
+          if (activePoll && activePoll.myVote === null) {
+            ws.send(JSON.stringify({ type: 'live_poll', poll: activePoll }));
+          }
           // Global HancıOkey YouTube yayını aktifse yeni bağlanan kullanıcıyı anında eşitle
           if (globalRadioRoom.mediaSync && globalRadioRoom.mediaSync.videoId) {
             const gState = roomManager.getRoomMediaState(globalRadioRoom);
@@ -2023,12 +2321,22 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 2. Odaya Katılma (Oyuncu veya Seyirci/İzleyici) — Her zaman güncel PP ve kullanıcı verisini DB'den çek
-      // Güvenlik: Kimlik doğrulaması (auth) yapmamış soketler hiçbir oda/oyun/hediye işlemi yapamaz!
+      // 2. Odaya Katılma / Başlatma: Token ile gelmişse satır içi otomatik doğrula (yarış durumunu sıfırla!)
+      if ((!currentUser || !currentUser.id) && data.token) {
+        const inlineUser = authManager.getUserByToken(data.token);
+        if (inlineUser && !inlineUser.is_banned) {
+          currentUser = inlineUser;
+          if (!onlineSockets.has(inlineUser.id)) onlineSockets.set(inlineUser.id, new Set());
+          onlineSockets.get(inlineUser.id).add(ws);
+          recentActiveUsers.set(inlineUser.id, Date.now());
+        }
+      }
+
       if (!currentUser || !currentUser.id) {
         ws.send(JSON.stringify({ type: 'auth_error', reason: 'Bu işlem için önce oturum açmalısınız.' }));
         return;
       }
+      recentActiveUsers.set(currentUser.id, Date.now());
 
       if (action === 'join_room') {
         const freshUser = dbManager.getUserById(currentUser.id);
