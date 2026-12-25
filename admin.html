@@ -1834,8 +1834,8 @@
               const el = document.getElementById(id);
               if (el && val !== undefined && document.activeElement !== el) el.value = val;
             };
-            setVal('setting-initial-chips', s.settings.initial_chips);
-            setVal('setting-initial-diamonds', s.settings.initial_diamonds);
+            setVal('setting-initial-chips', s.settings.starting_chips ?? s.settings.initial_chips ?? '100000');
+            setVal('setting-initial-diamonds', s.settings.starting_diamonds ?? s.settings.initial_diamonds ?? '500');
             setVal('setting-daily-bonus', s.settings.daily_bonus);
             setVal('setting-vip-multiplier', s.settings.vip_multiplier);
             setVal('setting-turn-timer', s.settings.turn_timer);
@@ -2271,7 +2271,9 @@
     // SİSTEM AYARLARI
     async function saveSystemSettings() {
       const body = {
+        starting_chips: document.getElementById('setting-initial-chips').value,
         initial_chips: document.getElementById('setting-initial-chips').value,
+        starting_diamonds: document.getElementById('setting-initial-diamonds').value,
         initial_diamonds: document.getElementById('setting-initial-diamonds').value,
         daily_bonus: document.getElementById('setting-daily-bonus').value,
         vip_multiplier: document.getElementById('setting-vip-multiplier').value,

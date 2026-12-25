@@ -6295,6 +6295,38 @@ body.seasonal-ramadan .quick-play-banner {
   color: #f8fafc;
 }
 
+/* ==================== KAYIT SÖZLEŞME ONAY KUTUSU ==================== */
+.reg-terms-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  margin: 10px 0 12px 0;
+  border-radius: 10px;
+  background: rgba(15, 28, 42, 0.72);
+  border: 1px solid rgba(240, 195, 101, 0.28);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.reg-terms-box input[type="checkbox"] {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: #f59e0b;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.reg-terms-box a {
+  color: #ffd54f;
+  text-decoration: underline;
+  font-weight: 700;
+}
+.reg-terms-box a:hover {
+  color: #fef08a;
+}
+
 /* ==================== MOBİL KAYIT OL EKRANI KAYDIRMA DÜZELTMESİ ==================== */
 @media (max-width: 960px), (max-height: 760px) {
   #auth-view.active {

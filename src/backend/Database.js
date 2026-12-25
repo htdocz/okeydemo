@@ -329,6 +329,15 @@ class DatabaseManager {
         is_read INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS password_resets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        email TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
@@ -1451,6 +1460,32 @@ class DatabaseManager {
       if (v !== undefined) this.updateSetting(k, String(v));
     }
     return this.getSettings();
+  }
+
+  // --- E-POSTA İLE ŞİFRE SIFIRLAMA KODLARI ---
+  createPasswordResetCode(userId, email, codeHash, expiresAt) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    try {
+      this.db.prepare('UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0').run(userId);
+    } catch (e) {}
+    this.db.prepare(`
+      INSERT INTO password_resets (user_id, email, code_hash, expires_at, used)
+      VALUES (?, ?, ?, ?, 0)
+    `).run(userId, cleanEmail, codeHash, expiresAt);
+    return true;
+  }
+
+  verifyAndConsumePasswordResetCode(email, codeHash) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const now = Date.now();
+    const row = this.db.prepare(`
+      SELECT * FROM password_resets
+      WHERE LOWER(email) = ? AND code_hash = ? AND used = 0 AND expires_at > ?
+      ORDER BY id DESC LIMIT 1
+    `).get(cleanEmail, codeHash, now);
+    if (!row) return null;
+    this.db.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').run(row.id);
+    return row;
   }
 }
 

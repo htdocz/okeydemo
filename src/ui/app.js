@@ -707,11 +707,20 @@ class AppController {
         return;
       }
 
+      const acceptTermsEl = document.getElementById('gate-reg-accept-terms');
+      if (acceptTermsEl && !acceptTermsEl.checked) {
+        if (gateRegErr) {
+          gateRegErr.textContent = 'Kayıt olmak için Üyelik Sözleşmesi, Gizlilik Politikası ve KVKK metnini onaylamanız gerekmektedir.';
+          gateRegErr.style.display = 'block';
+        }
+        return;
+      }
+
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: u, email: em, password: p, avatar: av, recaptchaToken })
+          body: JSON.stringify({ username: u, email: em, password: p, avatar: av, recaptchaToken, acceptedTerms: true })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -719,7 +728,8 @@ class AppController {
           localStorage.setItem('token', data.token);
           localStorage.setItem('okey_auth_token', data.token);
           this.setUser(data.user);
-          this.showToast(`Kayıt Başarılı! 100.000 Hoş Geldin Çipi Eklendi.`);
+          const bonusTxt = Number(data.user?.chips || 0).toLocaleString('tr-TR');
+          this.showToast(`Kayıt Başarılı! ${bonusTxt} Hoş Geldin Çipi Eklendi.`);
           sound.playMeld();
           this.loadLobbyData();
         } else {
@@ -7301,6 +7311,12 @@ class AppController {
         }
       }
       this.applySeasonalTheme(t.seasonalTheme || 'none', !!t.seasonalSnowEnabled, Number(t.seasonalSnowDensity || 24));
+      if (t.startingChips && Number(t.startingChips) > 0) {
+        const regBtn = document.getElementById('gate-reg-submit-btn');
+        if (regBtn) {
+          regBtn.innerHTML = `<span class="icon-plus-slot"></span> KAYIT OL &amp; ${Number(t.startingChips).toLocaleString('tr-TR')} ÇİP AL`;
+        }
+      }
       if (t.siteName) {
         const at = document.getElementById('auth-site-title');
         const lt = document.getElementById('lobby-site-title');
@@ -8028,12 +8044,24 @@ class AppController {
 
     const docs = {
       terms: {
-        title: `📜 ${info.companyName} Kullanıcı Sözleşmesi`,
+        title: `📜 ${info.companyName} Üyelik ve Kullanıcı Sözleşmesi`,
         html: `
-          <p><b>1. Taraflar:</b> İşbu sözleşme, <b>${info.domain}</b> alan adı üzerinden hizmet veren <b>${info.companyName}</b> ile siteye üye olan kullanıcı arasında elektronik ortamda onaylanarak yürürlüğe girer.</p><br>
-          <p><b>2. Hizmetin Kapsamı:</b> ${info.companyName}, 101 Okey ve Klasik Düz Okey oyunlarını eğlence amaçlı dijital ortamda sunan bir çevrimiçi oyun platformudur. Oyun içi çip, elmas ve sanal hediyelerin gerçek para karşılığı nakde çevrilmesi veya üçüncü kişilere satılması yasaktır.</p><br>
-          <p><b>3. Hesap Güvenliği ve Tek Oturum:</b> Her kullanıcı yalnızca kendi hesabıyla tek aktif oturumda oynayabilir. Hile, bot, hakaret veya suistimal tespitinde hesap süresiz engellenebilir.</p><br>
-          <p><b>4. İletişim:</b> Her türlü soru ve talep için <b>${info.contactEmail}</b> adresinden bize ulaşabilirsiniz.</p>
+          <p><b>1. Taraflar ve Yürürlük:</b> İşbu Üyelik ve Kullanıcı Sözleşmesi, <b>https://${info.domain}</b> alan adı üzerinden hizmet sunan <b>${info.companyName}</b> ("Platform") ile siteye üye olan kullanıcı ("Üye") arasında elektronik ortamda onaylanması ile birlikte yürürlüğe girer. Üye, kayıt formundaki onay kutusunu işaretleyerek bu sözleşmenin tüm hükümlerini okuduğunu, anladığını ve kayıtsız şartsız kabul ettiğini beyan eder.</p><br>
+          <p><b>2. Eğlence Amaçlı Sosyal Oyun ve Sanal Çip Beyanı (Kumar / Bahis Değildir):</b> ${info.companyName}, 101 Okey ve Düz Okey oyunlarını yalnızca <b>eğlence ve sosyalleşme</b> amacıyla sunan bir dijital oyun platformudur. Platformda kazanılan, hediye edilen veya satın alınan çip, elmas, rütbe puanı, çerçeve ve sanal hediyeler <b>hiçbir şekilde gerçek para, kripto varlık, nakit veya maddi değer taşımaz</b>. Sanal varlıkların nakde çevrilmesi, iade edilmesi, başka hesaplara ticari amaçla aktarılması veya üçüncü kişilere satılması kesinlikle yasaktır.</p><br>
+          <p><b>3. Yaş Sınırı ve Hesap Güvenliği:</b> Üye, yürürlükteki mevzuata göre yasal fiil ehliyetine sahip olduğunu (18 yaşını doldurduğunu veya yasal veli/vasi onayı ile işlem yaptığını) ve kayıt sırasında verdiği bilgilerin doğru olduğunu taahhüt eder. Kullanıcı adı ve şifresinin güvenliğinden münhasıran Üye sorumludur. Her Üye aynı anda yalnızca tek aktif oturumla oynayabilir.</p><br>
+          <p><b>4. Yasaklı Davranışlar ve Platformun Müdahale Hakkı:</b> Hile yazılımı, otomasyon/bot kullanımı, çoklu hesap (multi-account) ile çip aktarımı, diğer kullanıcılara hakaret/küfür/taciz, reklam/spam, sistem açıklarını istismar etme veya yasa dışı paylaşım yapılması halinde <b>${info.companyName}</b>, herhangi bir ön bildirimde bulunmaksızın ve tazminat yükümlülüğü doğmaksızın ilgili hesabı geçici veya kalıcı olarak askıya alma, sanal bakiyeyi sıfırlama ve kapatma hakkını saklı tutar.</p><br>
+          <p><b>5. Sorumluluk Sınırı ve Mücbir Sebepler:</b> Platform, internet altyapısı, kullanıcı cihazı, elektrik/sunucu kesintisi, siber saldırı veya mücbir sebeplerden kaynaklanan bağlantı kopmaları, el kayıpları veya kesintilerden dolayı maddi ya da manevi tazminat sorumluluğu kabul etmez. Platform, hizmet şartlarını, oyun kurallarını ve sanal ekonomi dengesini önceden haber vermeksizin güncelleme hakkını saklı tutar.</p><br>
+          <p><b>6. Fikri Mülkiyet ve Uyuşmazlıklar:</b> Site tasarımı, yazılım kodları, görseller, ses efektleri ve markalar ${info.companyName}'a aittir; izinsiz kopyalanamaz. İşbu sözleşmeden doğabilecek uyuşmazlıklarda Türkiye Cumhuriyeti hukuku uygulanır ve <b>İstanbul Mahkemeleri ve İcra Daireleri</b> yetkilidir. İletişim: <b>${info.contactEmail}</b></p>
+        `
+      },
+      rules: {
+        title: `⚖️ Topluluk Kuralları, Sanal Eşya ve Sorumluluk Reddi Beyanı`,
+        html: `
+          <p><b>1. Saygılı İletişim ve Sohbet Kuralları:</b> Lobi genel sohbeti, masa içi sohbet, özel mesajlaşma (DM) ve sesli sohbet alanlarında küfür, hakaret, tehdit, nefret söylemi, siyasi/dini provokasyon, kişisel veri ifşası ve başka site/uygulama reklamı yapmak kesinlikle yasaktır. İhlal durumunda sohbet yasağı veya kalıcı hesap kapatma uygulanır.</p><br>
+          <p><b>2. Kullanıcı İçeriği Sorumluluğu:</b> Üyelerin sohbet, profil fotoğrafı veya kullanıcı adı olarak paylaştığı tüm içeriklerden 5651 sayılı Kanun kapsamında münhasıran ilgili Üye sorumludur. Platform, yasa dışı veya kural dışı içerikleri derhal kaldırma ve resmi mercilerle paylaşma hakkına sahiptir.</p><br>
+          <p><b>3. Sanal Ürün ve Dijital Hizmetlerin Niteliği:</b> Oyun içi mağazadan temin edilen çip, elmas, avatar çerçevesi, tema ve benzeri sanal öğeler yalnızca platform içi kullanım lisansı sağlar; mülkiyet devri veya nakit karşılık oluşturmaz. Hesabın kural ihlali nedeniyle kapatılması halinde kalan sanal bakiyeler için hak veya iade talep edilemez.</p><br>
+          <p><b>4. Üçüncü Taraf Medya ve Bağlantılar:</b> Platform bünyesinde sunulan YouTube veya dış yayın bağlantıları ilgili üçüncü taraf servisler tarafından sağlanır; bu servislerin erişilebilirliği veya içeriğinden ${info.companyName} sorumlu tutulamaz.</p><br>
+          <p><b>5. Adil Oyun Garantisi:</b> Masalarda taş paylaşımı ve oyun akışı sunucu tarafında güvenli rastgelelik algoritmalarıyla yönetilir; istemci tarafı müdahaleler sistem tarafından engellenir ve kayıt altına alınır.</p>
         `
       },
       distance: {
@@ -8054,12 +8082,14 @@ class AppController {
         `
       },
       privacy: {
-        title: `🔒 Gizlilik Politikası ve KVKK Aydınlatma Metni`,
+        title: `🔒 Gizlilik Politikası ve 6698 Sayılı KVKK Aydınlatma Metni`,
         html: `
-          <p><b>Veri Sorumlusu:</b> ${info.companyName} (${info.domain} — ${info.contactEmail})</p><br>
-          <p><b>1. İşlenen Veriler:</b> Üyelik sırasında sağladığınız kullanıcı adı, görünen isim, e-posta adresi, IP bilgisi ve ödeme esnasında PayTR güvenli ödeme sistemi için gereken fatura/iletişim bilgileri yalnızca hizmetin ifası ve yasal yükümlülükler kapsamında işlenir.</p><br>
-          <p><b>2. Veri Güvenliği:</b> Şifreler tek yönlü kriptografik özetleme (PBKDF2-SHA512) ile saklanır. Kredi/banka kartı bilgileriniz kesinlikle sunucularımızda tutulmaz.</p><br>
-          <p><b>3. KVKK Haklarınız:</b> 6698 sayılı KVKK'nın 11. maddesi kapsamındaki veri silme, güncelleme ve bilgi alma taleplerinizi <b>${info.contactEmail}</b> adresine iletebilirsiniz.</p>
+          <p><b>Veri Sorumlusu:</b> ${info.companyName} (https://${info.domain} — ${info.contactEmail})</p><br>
+          <p><b>1. İşlenen Kişisel Veriler:</b> Üyelik ve hizmet kullanımı kapsamında kullanıcı adı, görünen isim, e-posta adresi, IP adresi, oturum/güvenlik kayıtları, oyun içi işlem geçmişi ve ödeme yapılması halinde PayTR ödeme kuruluşu tarafından işlenen fatura/iletişim verileri işlenmektedir.</p><br>
+          <p><b>2. İşleme Amaçları ve Hukuki Sebepler:</b> Kişisel verileriniz; 6698 sayılı KVKK'nın 5. maddesi uyarınca sözleşmenin kurulması ve ifası (üyelik, şifre sıfırlama, oyun hizmeti, destek talepleri), hukuki yükümlülüklerin yerine getirilmesi (5651 sayılı Kanun erişim kayıtları), hile/suistimal önleme ve bilgi güvenliğinin sağlanması amaçlarıyla işlenir.</p><br>
+          <p><b>3. Veri Güvenliği ve Saklama:</b> Şifreleriniz tek yönlü kriptografik özetleme (PBKDF2-SHA512) ile korunur ve personelimiz dahil kimse tarafından görüntülenemez. Kredi/banka kartı bilgileriniz kesinlikle sunucularımızda saklanmaz.</p><br>
+          <p><b>4. Üçüncü Taraflara Aktarım:</b> Verileriniz yalnızca yasal zorunluluk halinde yetkili kamu kurumlarına ve ödeme işlemleri için lisanslı ödeme kuruluşuna (PayTR) aktarılabilir; izinsiz üçüncü kişilere satılmaz.</p><br>
+          <p><b>5. KVKK Madde 11 Haklarınız:</b> Verilerinizin işlenip işlenmediğini öğrenme, düzeltme, silme/yok edilmesini isteme ve itiraz haklarınızı <b>${info.contactEmail}</b> adresine e-posta göndererek kullanabilirsiniz.</p>
         `
       },
       contact: {
@@ -8962,6 +8992,103 @@ class AppController {
 
     // Canlı Anket kapatma
     document.getElementById('btn-close-live-poll')?.addEventListener('click', () => this.closeLivePoll());
+
+    // E-posta ile Şifremi Unuttum (Şifre Sıfırlama)
+    const fpModal = document.getElementById('modal-forgot-password');
+    const fpStep1 = document.getElementById('form-forgot-step1');
+    const fpStep2 = document.getElementById('form-forgot-step2');
+    const fpErr = document.getElementById('forgot-pass-error');
+    const fpOk = document.getElementById('forgot-pass-success');
+    const fpShowErr = (msg) => {
+      if (fpOk) fpOk.style.display = 'none';
+      if (fpErr) { fpErr.textContent = msg; fpErr.style.display = 'block'; }
+    };
+    const fpShowOk = (msg) => {
+      if (fpErr) fpErr.style.display = 'none';
+      if (fpOk) { fpOk.textContent = msg; fpOk.style.display = 'block'; }
+    };
+
+    document.getElementById('btn-open-forgot-password')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (fpErr) fpErr.style.display = 'none';
+      if (fpOk) fpOk.style.display = 'none';
+      if (fpStep1) fpStep1.style.display = 'block';
+      if (fpStep2) fpStep2.style.display = 'none';
+      fpModal?.classList.add('open');
+      setTimeout(() => document.getElementById('forgot-email-input')?.focus(), 80);
+    });
+    document.getElementById('btn-close-forgot-password')?.addEventListener('click', () => {
+      fpModal?.classList.remove('open');
+    });
+    document.getElementById('btn-forgot-back')?.addEventListener('click', () => {
+      if (fpErr) fpErr.style.display = 'none';
+      if (fpStep1) fpStep1.style.display = 'block';
+      if (fpStep2) fpStep2.style.display = 'none';
+    });
+
+    fpStep1?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('forgot-email-input')?.value?.trim() || '';
+      const btn = document.getElementById('btn-send-reset-code');
+      if (!email) return fpShowErr('Lütfen e-posta adresinizi girin.');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Gönderiliyor...'; }
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const d = await res.json();
+        if (res.ok && d.success) {
+          this._forgotPassEmail = email;
+          fpShowOk(d.message || 'Doğrulama kodu e-posta adresinize gönderildi.');
+          if (fpStep1) fpStep1.style.display = 'none';
+          if (fpStep2) fpStep2.style.display = 'block';
+          setTimeout(() => document.getElementById('forgot-code-input')?.focus(), 80);
+        } else {
+          fpShowErr(d.reason || d.error || 'Kod gönderilemedi.');
+        }
+      } catch (err) {
+        fpShowErr('Sunucuya bağlanılamadı.');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📧 Doğrulama Kodu Gönder'; }
+      }
+    });
+
+    fpStep2?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = this._forgotPassEmail || document.getElementById('forgot-email-input')?.value?.trim() || '';
+      const code = document.getElementById('forgot-code-input')?.value?.trim() || '';
+      const p1 = document.getElementById('forgot-newpass-input')?.value || '';
+      const p2 = document.getElementById('forgot-newpass2-input')?.value || '';
+      if (p1 !== p2) return fpShowErr('Girilen şifreler birbiriyle eşleşmiyor.');
+      if (p1.length < 5) return fpShowErr('Yeni şifre en az 5 karakter olmalıdır.');
+      const btn = document.getElementById('btn-confirm-reset-pass');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Güncelleniyor...'; }
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, code, newPassword: p1 })
+        });
+        const d = await res.json();
+        if (res.ok && d.success) {
+          fpShowOk(d.message || 'Şifreniz güncellendi!');
+          this.showToast('✅ Şifreniz güncellendi! Yeni şifrenizle giriş yapabilirsiniz.');
+          setTimeout(() => {
+            fpModal?.classList.remove('open');
+            fpStep1?.reset();
+            fpStep2?.reset();
+          }, 1800);
+        } else {
+          fpShowErr(d.reason || d.error || 'Şifre güncellenemedi.');
+        }
+      } catch (err) {
+        fpShowErr('Sunucuya bağlanılamadı.');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔐 Şifremi Güncelle'; }
+      }
+    });
 
     // Özel Mesajlaşma (DM) modalı
     document.getElementById('btn-close-dm')?.addEventListener('click', () => {

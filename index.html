@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=2.9.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=2.9.1">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -97,7 +97,10 @@
               <input type="text" id="gate-login-username" class="form-control" placeholder="Kullanıcı adınız" required autocomplete="username">
             </div>
             <div class="form-group">
-              <label>Şifre</label>
+              <label style="display:flex; justify-content:space-between; align-items:center;">
+                <span>Şifre</span>
+                <a href="#" id="btn-open-forgot-password" style="font-size:11.5px; color:#ffd54f; text-decoration:underline; font-weight:700;">🔑 Şifremi Unuttum?</a>
+              </label>
               <input type="password" id="gate-login-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
             </div>
             <div id="gate-recaptcha-login" style="margin: 8px 0; display: flex; justify-content: center;"></div>
@@ -140,8 +143,17 @@
               </div>
             </div>
             <div id="gate-recaptcha-register" style="margin: 8px 0; display: flex; justify-content: center;"></div>
-            <button type="submit" class="btn btn-success btn-block-auth">
-              <span class="icon-plus-slot"></span> KAYIT OL & 100.000 ÇİP AL
+            <label class="reg-terms-box" for="gate-reg-accept-terms">
+              <input type="checkbox" id="gate-reg-accept-terms" required>
+              <span>
+                <a href="#" class="legal-open-link" data-legal="terms">Üyelik ve Kullanıcı Sözleşmesi</a>'ni,
+                <a href="#" class="legal-open-link" data-legal="privacy">Gizlilik Politikası &amp; KVKK Aydınlatma Metni</a>'ni ve
+                <a href="#" class="legal-open-link" data-legal="rules">Topluluk Kuralları &amp; Sanal Çip Beyanı</a>'nı
+                okudum, anladım ve kabul ediyorum.
+              </span>
+            </label>
+            <button type="submit" id="gate-reg-submit-btn" class="btn btn-success btn-block-auth">
+              <span class="icon-plus-slot"></span> KAYIT OL &amp; 100.000 ÇİP AL
             </button>
           </form>
         </div>
@@ -1625,6 +1637,55 @@
   </div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="./src/ui/app.js?v=2.9.0"></script>
+  <!-- ŞİFREMİ UNUTTUM (E-POSTA İLE ŞİFRE SIFIRLAMA) MODALI -->
+  <div class="modal-overlay" id="modal-forgot-password" style="z-index: 9800;">
+    <div class="modal-box" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3>🔑 Şifre Sıfırlama (E-posta)</h3>
+        <button class="modal-close" id="btn-close-forgot-password">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-error-box" id="forgot-pass-error" style="display:none; margin-bottom:10px;"></div>
+        <div id="forgot-pass-success" style="display:none; background:rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.5); color:#6ee7b7; padding:10px 12px; border-radius:9px; font-size:12.5px; margin-bottom:10px;"></div>
+
+        <!-- Adım 1: E-posta Gir -->
+        <form id="form-forgot-step1">
+          <p style="font-size:12.5px; color:#cbd5e1; margin-bottom:12px; line-height:1.5;">
+            Hesabınıza kayıtlı e-posta adresinizi girin. Size <b>6 haneli şifre sıfırlama kodu</b> göndereceğiz.
+          </p>
+          <div class="form-group">
+            <label>Kayıtlı E-posta Adresiniz</label>
+            <input type="email" id="forgot-email-input" class="form-control" placeholder="ornek@mail.com" required autocomplete="email">
+          </div>
+          <button type="submit" id="btn-send-reset-code" class="btn btn-gold" style="width:100%;">📧 Doğrulama Kodu Gönder</button>
+        </form>
+
+        <!-- Adım 2: Kod + Yeni Şifre -->
+        <form id="form-forgot-step2" style="display:none; margin-top:6px;">
+          <p style="font-size:12px; color:#94a3b8; margin-bottom:10px;">
+            E-postanıza gelen 6 haneli kodu ve yeni şifrenizi girin:
+          </p>
+          <div class="form-group">
+            <label>6 Haneli Doğrulama Kodu</label>
+            <input type="text" id="forgot-code-input" class="form-control" placeholder="123456" maxlength="6" inputmode="numeric" required style="letter-spacing:4px; font-weight:800; text-align:center;">
+          </div>
+          <div class="form-group">
+            <label>Yeni Şifre (En az 5 karakter)</label>
+            <input type="password" id="forgot-newpass-input" class="form-control" placeholder="••••••••" minlength="5" required autocomplete="new-password">
+          </div>
+          <div class="form-group">
+            <label>Yeni Şifre (Tekrar)</label>
+            <input type="password" id="forgot-newpass2-input" class="form-control" placeholder="••••••••" minlength="5" required autocomplete="new-password">
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="btn-forgot-back" class="btn btn-secondary" style="flex:0 0 auto;">← Geri</button>
+            <button type="submit" id="btn-confirm-reset-pass" class="btn btn-success" style="flex:1;">🔐 Şifremi Güncelle</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui/app.js?v=2.9.1"></script>
 </body>
 </html>

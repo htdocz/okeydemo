@@ -68,8 +68,11 @@ class AuthManager {
     return crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
   }
 
-  // Kullanıcı Kaydı (Register — Kullanıcı Adı + Şifre + E-posta)
-  register({ username, password, email = '', avatar = 'ali.webp' }) {
+  // Kullanıcı Kaydı (Register — Kullanıcı Adı + Şifre + E-posta + Sözleşme Onayı)
+  register({ username, password, email = '', avatar = 'ali.webp', acceptedTerms = true }) {
+    if (acceptedTerms === false) {
+      return { success: false, reason: 'Kayıt olmak için Üyelik Sözleşmesi, Gizlilik Politikası ve KVKK metnini okuyup onaylamanız gerekmektedir.' };
+    }
     const cleanUsername = this.sanitizeInput(username);
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 20) {
@@ -94,8 +97,8 @@ class AuthManager {
     const password_hash = this.hashPassword(password, salt);
 
     const settings = dbManager.getSettings();
-    const startingChips = parseInt(settings.starting_chips || '100000', 10);
-    const startingDiamonds = parseInt(settings.starting_diamonds || '500', 10);
+    const startingChips = parseInt(settings.starting_chips || settings.initial_chips || '100000', 10) || 100000;
+    const startingDiamonds = parseInt(settings.starting_diamonds || settings.initial_diamonds || '500', 10) || 500;
 
     const userId = dbManager.createUser({
       username: cleanUsername,
@@ -222,7 +225,7 @@ class AuthManager {
     return this.getUserByToken(token);
   }
 
-  // Admin: Kullanıcı Şifresi Sıfırla
+  // Admin veya E-posta Sıfırlama: Kullanıcı Şifresi Sıfırla
   adminResetPassword(userId, newPassword) {
     if (!newPassword || newPassword.length < 5) {
       return { success: false, reason: 'Şifre en az 5 karakter olmalıdır.' };
@@ -230,6 +233,10 @@ class AuthManager {
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = this.hashPassword(newPassword, salt);
     dbManager.adminResetPassword(userId, hash, salt);
+    // Güvenlik: Kullanıcının eski oturumlarını düşür
+    for (const [tok, sess] of this.sessions.entries()) {
+      if (Number(sess.userId) === Number(userId)) this.sessions.delete(tok);
+    }
     return { success: true };
   }
 
@@ -306,8 +313,8 @@ class AuthManager {
     }
 
     const settings = dbManager.getSettings ? dbManager.getSettings() : {};
-    const startingChips = parseInt(settings.starting_chips || '100000', 10);
-    const startingDiamonds = parseInt(settings.starting_diamonds || '500', 10);
+    const startingChips = parseInt(settings.starting_chips || settings.initial_chips || '100000', 10) || 100000;
+    const startingDiamonds = parseInt(settings.starting_diamonds || settings.initial_diamonds || '500', 10) || 500;
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = this.hashPassword(crypto.randomBytes(24).toString('hex'), salt);
 

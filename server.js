@@ -28,6 +28,121 @@ process.on('unhandledRejection', reason => {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Şifre sıfırlama e-posta hız sınırı (IP + Email -> son istek zamanı)
+const forgotPasswordRateLimit = new Map();
+
+// Sıfır Bağımlılıklı Native Node.js SMTP İstemcisi (Port 465 SSL/TLS & Port 587 STARTTLS)
+function sendSmtpEmail({ host, port = 587, user, pass, from, to, subject, html }) {
+  return new Promise((resolve, reject) => {
+    const useImplicitTls = Number(port) === 465;
+    let socket = null;
+    let settled = false;
+    const finish = (err, val) => {
+      if (settled) return;
+      settled = true;
+      try { socket?.destroy(); } catch (e) {}
+      if (err) reject(err); else resolve(val);
+    };
+
+    const createLineReader = (sock) => {
+      let buf = '';
+      const waiters = [];
+      let multi = [];
+      const onData = (chunk) => {
+        buf += chunk.toString('utf8');
+        let idx;
+        while ((idx = buf.indexOf('\r\n')) !== -1) {
+          const line = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          multi.push(line);
+          if (/^\d{3} /.test(line)) {
+            const full = multi.join('\n');
+            const code = parseInt(line.slice(0, 3), 10);
+            multi = [];
+            const w = waiters.shift();
+            if (w) w.resolve({ code, text: full });
+          }
+        }
+      };
+      sock.on('data', onData);
+      return {
+        readResp: () => new Promise((res, rej) => {
+          waiters.push({ resolve: res, reject: rej });
+        }),
+        detach: () => sock.off('data', onData)
+      };
+    };
+
+    const runSmtp = async () => {
+      socket = useImplicitTls
+        ? tls.connect({ host, port: Number(port), servername: host, rejectUnauthorized: false })
+        : net.connect({ host, port: Number(port) });
+
+      socket.setTimeout(15000, () => finish(new Error('SMTP bağlantı zaman aşımı (15 sn).')));
+      socket.on('error', (err) => finish(err));
+
+      await new Promise((res) => socket.once(useImplicitTls ? 'secureConnect' : 'connect', res));
+      let reader = createLineReader(socket);
+
+      const sendCmd = async (cmd, expectedCodes) => {
+        if (cmd !== null) socket.write(cmd + '\r\n');
+        const resp = await reader.readResp();
+        if (expectedCodes && !expectedCodes.includes(resp.code)) {
+          throw new Error(`SMTP yanıt hatası (${resp.code}): ${resp.text}`);
+        }
+        return resp;
+      };
+
+      await sendCmd(null, [220]);
+      const ehloResp = await sendCmd(`EHLO ${host}`, [250]);
+
+      if (!useImplicitTls && /STARTTLS/i.test(ehloResp.text)) {
+        await sendCmd('STARTTLS', [220]);
+        reader.detach();
+        const plainSock = socket;
+        socket = tls.connect({ socket: plainSock, servername: host, rejectUnauthorized: false });
+        socket.setTimeout(15000, () => finish(new Error('SMTP TLS zaman aşımı.')));
+        socket.on('error', (err) => finish(err));
+        await new Promise((res) => socket.once('secureConnect', res));
+        reader = createLineReader(socket);
+        await sendCmd(`EHLO ${host}`, [250]);
+      }
+
+      if (user && pass) {
+        await sendCmd('AUTH LOGIN', [334]);
+        await sendCmd(Buffer.from(user, 'utf8').toString('base64'), [334]);
+        await sendCmd(Buffer.from(pass, 'utf8').toString('base64'), [235]);
+      }
+
+      const fromAddr = (from && /<([^>]+)>/.test(from)) ? from.match(/<([^>]+)>/)[1] : (from || user);
+      await sendCmd(`MAIL FROM:<${fromAddr}>`, [250]);
+      await sendCmd(`RCPT TO:<${to}>`, [250, 251]);
+      await sendCmd('DATA', [354]);
+
+      const encodedSubject = `=?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`;
+      const encodedBody = Buffer.from(html, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\r\n');
+      const rawMsg = [
+        `From: ${from || user}`,
+        `To: ${to}`,
+        `Subject: ${encodedSubject}`,
+        `Date: ${new Date().toUTCString()}`,
+        `MIME-Version: 1.0`,
+        `Content-Type: text/html; charset=UTF-8`,
+        `Content-Transfer-Encoding: base64`,
+        ``,
+        encodedBody,
+        `.`
+      ].join('\r\n');
+
+      await sendCmd(rawMsg, [250]);
+      try { await sendCmd('QUIT', [221, 250]); } catch (e) {}
+      finish(null, true);
+    };
+
+    runSmtp().catch(err => finish(err));
+  });
+}
+
 // config.json + ENV + SQLite Dinamik Yapılandırma Yükleyici
 const readFileConfig = () => {
   try {
@@ -186,6 +301,102 @@ const server = http.createServer(async (req, res) => {
     const token = authHeader?.replace('Bearer ', '') || req.headers['x-auth-token'];
     authManager.logout(token);
     return sendJson(res, 200, { success: true }, { 'Set-Cookie': 'auth_token=; Path=/; Max-Age=0' });
+  }
+
+  // E-posta ile Şifre Sıfırlama: 1. Adım (6 Haneli Kod Gönder)
+  if (pathname === '/api/auth/forgot-password' && req.method === 'POST') {
+    const body = await parseJsonBody(req);
+    const cleanEmail = String(body.email || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return sendJson(res, 400, { success: false, reason: 'Lütfen geçerli bir e-posta adresi girin.' });
+    }
+    const now = Date.now();
+    const rateKey = `fp_${clientIp}_${cleanEmail}`;
+    const lastReq = forgotPasswordRateLimit.get(rateKey) || 0;
+    if (now - lastReq < 60000) {
+      const waitSec = Math.ceil((60000 - (now - lastReq)) / 1000);
+      return sendJson(res, 429, { success: false, reason: `Lütfen yeni kod istemeden önce ${waitSec} saniye bekleyin.` });
+    }
+
+    const user = dbManager.getUserByEmail(cleanEmail);
+    if (!user) {
+      return sendJson(res, 404, { success: false, reason: 'Bu e-posta adresiyle kayıtlı bir hesap bulunamadı.' });
+    }
+
+    const s = dbManager.getSettings();
+    if (!s.smtp_host || !s.smtp_user || !s.smtp_pass) {
+      return sendJson(res, 503, {
+        success: false,
+        reason: 'E-posta (SMTP) gönderim ayarları henüz yapılandırılmamış. Lütfen yönetici ile iletişime geçin.'
+      });
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const expiresAt = now + 15 * 60 * 1000; // 15 dakika
+    dbManager.createPasswordResetCode(user.id, cleanEmail, codeHash, expiresAt);
+    forgotPasswordRateLimit.set(rateKey, now);
+
+    const siteName = s.site_name || 'HancıOkey';
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#0b1924;color:#f8fafc;border:1px solid #f0c365;border-radius:12px;padding:24px;">
+        <h2 style="color:#f0c365;margin:0 0 12px 0;">🔐 ${siteName} Şifre Sıfırlama</h2>
+        <p style="font-size:14px;line-height:1.6;color:#cbd5e1;">Merhaba <b>${user.username}</b>,</p>
+        <p style="font-size:14px;line-height:1.6;color:#cbd5e1;">Hesabınız için şifre sıfırlama talebinde bulundunuz. Aşağıdaki 6 haneli doğrulama kodunu ekrana girerek yeni şifrenizi belirleyebilirsiniz:</p>
+        <div style="text-align:center;margin:20px 0;">
+          <span style="display:inline-block;font-size:32px;font-weight:900;letter-spacing:8px;color:#0b1924;background:#f0c365;padding:12px 26px;border-radius:10px;">${code}</span>
+        </div>
+        <p style="font-size:12px;color:#94a3b8;">Bu kod <b>15 dakika</b> boyunca geçerlidir. Eğer bu talebi siz oluşturmadıysanız bu e-postayı dikkate almayın.</p>
+      </div>
+    `;
+
+    try {
+      await sendSmtpEmail({
+        host: s.smtp_host.trim(),
+        port: parseInt(s.smtp_port || '587', 10) || 587,
+        user: s.smtp_user.trim(),
+        pass: s.smtp_pass.trim(),
+        from: (s.smtp_from || s.smtp_user).trim(),
+        to: cleanEmail,
+        subject: `${siteName} - Şifre Sıfırlama Kodunuz: ${code}`,
+        html
+      });
+      return sendJson(res, 200, {
+        success: true,
+        message: '6 haneli şifre sıfırlama kodu e-posta adresinize gönderildi! (Gelen kutusu ve Gereksiz/Spam klasörünü kontrol edin.)'
+      });
+    } catch (mailErr) {
+      console.error('SMTP Şifre Sıfırlama Hatası:', mailErr.message || mailErr);
+      return sendJson(res, 500, {
+        success: false,
+        reason: `E-posta gönderilemedi: ${mailErr.message || 'SMTP sunucu bağlantı hatası'}`
+      });
+    }
+  }
+
+  // E-posta ile Şifre Sıfırlama: 2. Adım (Kodu Doğrula & Yeni Şifre Kaydet)
+  if (pathname === '/api/auth/reset-password' && req.method === 'POST') {
+    const body = await parseJsonBody(req);
+    const cleanEmail = String(body.email || '').trim().toLowerCase();
+    const code = String(body.code || '').trim();
+    const newPassword = String(body.newPassword || '');
+    if (!cleanEmail || !code || code.length !== 6) {
+      return sendJson(res, 400, { success: false, reason: 'Lütfen e-posta adresinizi ve 6 haneli doğrulama kodunu eksiksiz girin.' });
+    }
+    if (newPassword.length < 5) {
+      return sendJson(res, 400, { success: false, reason: 'Yeni şifreniz en az 5 karakter olmalıdır.' });
+    }
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const resetRow = dbManager.verifyAndConsumePasswordResetCode(cleanEmail, codeHash);
+    if (!resetRow) {
+      return sendJson(res, 400, { success: false, reason: 'Doğrulama kodu geçersiz veya süresi dolmuş.' });
+    }
+    const r = authManager.adminResetPassword(resetRow.user_id, newPassword);
+    if (!r.success) return sendJson(res, 400, r);
+    return sendJson(res, 200, {
+      success: true,
+      message: '✅ Şifreniz başarıyla sıfırlandı! Şimdi yeni şifrenizle giriş yapabilirsiniz.'
+    });
   }
 
   // Sosyal Giriş (Google & Facebook OAuth 2.0) Durumu
@@ -863,6 +1074,8 @@ const server = http.createServer(async (req, res) => {
         seasonalTheme: s.seasonal_theme || 'none',
         seasonalSnowEnabled: String(s.seasonal_snow_enabled ?? 'true') === 'true',
         seasonalSnowDensity: s.seasonal_snow_density || 'light',
+        startingChips: parseInt(s.starting_chips || s.initial_chips || '100000', 10) || 100000,
+        startingDiamonds: parseInt(s.starting_diamonds || s.initial_diamonds || '500', 10) || 500,
         levelUpBonusChips: parseInt(s.level_up_bonus_chips || '25000', 10) || 25000,
         levelUpBonusDiamonds: parseInt(s.level_up_bonus_diamonds || '25', 10) || 25,
         frameCatalog: (() => {
@@ -1549,6 +1762,11 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/admin/settings' && req.method === 'POST') {
       const body = await parseJsonBody(req);
+      // Başlangıç çip/elmas anahtarları (starting_chips <-> initial_chips) her zaman senkron kalsın
+      if (body.initial_chips !== undefined && body.starting_chips === undefined) body.starting_chips = body.initial_chips;
+      if (body.starting_chips !== undefined && body.initial_chips === undefined) body.initial_chips = body.starting_chips;
+      if (body.initial_diamonds !== undefined && body.starting_diamonds === undefined) body.starting_diamonds = body.initial_diamonds;
+      if (body.starting_diamonds !== undefined && body.initial_diamonds === undefined) body.initial_diamonds = body.starting_diamonds;
       for (const [k, v] of Object.entries(body)) {
         dbManager.updateSetting(k, v);
       }
