@@ -290,17 +290,43 @@ class RoomManager {
     if (!room) return { success: false, reason: 'Masa bulunamadı.' };
 
     if (room.isGameRunning) {
-      return { success: false, reason: 'Oyun zaten başlamış durumda.' };
+      return {
+        success: true,
+        alreadyRunning: true,
+        seats: room.seats,
+        roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules }
+      };
     }
 
     // Oda sahibi mi veya masadaki ilk oyuncu mu kontrol et
     const firstHuman = room.seats.find(s => s && !s.isBot);
     const isOwner = (requesterUserId && (room.createdBy === requesterUserId || (firstHuman && firstHuman.dbId === requesterUserId)))
       || (!room.createdBy)
-      || (firstHuman && (!requesterUserId || firstHuman.dbId === requesterUserId));
+      || (!firstHuman);
 
     if (!isOwner && requesterUserId) {
       return { success: false, reason: 'Sadece oda sahibi masadaki boşlukları botla doldurabilir.' };
+    }
+
+    // Güvenlik: İstek yapan kullanıcı WS gecikmesi yüzünden henüz koltuğa oturmamışsa önce onu oturt!
+    if (requesterUserId && !room.seats.some(s => s && s.dbId === requesterUserId)) {
+      const dbUser = dbManager.getUserById(requesterUserId);
+      if (dbUser) {
+        const emptyIdx = room.seats.findIndex(s => s === null);
+        if (emptyIdx >= 0) {
+          room.seats[emptyIdx] = {
+            id: `u_${dbUser.id}`,
+            dbId: dbUser.id,
+            name: dbUser.username,
+            display_name: dbUser.display_name || dbUser.username,
+            avatar: dbUser.avatar || 'ali.webp',
+            equipped_frame: dbUser.equipped_frame || 'default',
+            level: dbUser.level || 1,
+            isBot: false,
+            seat: emptyIdx
+          };
+        }
+      }
     }
 
     const botNames = ['Doğan Yıldız', 'Nur Kaya', 'Ebru Uçar', 'Ahmet Demir'];
@@ -311,6 +337,7 @@ class RoomManager {
         room.seats[i] = {
           id: `bot_${i}`,
           name: botNames[i % botNames.length],
+          display_name: botNames[i % botNames.length],
           avatar: botAvatars[i % botAvatars.length],
           level: 2,
           isBot: true,
@@ -321,7 +348,13 @@ class RoomManager {
 
     this.startRoomGame(room);
     this.notifyLobby();
-    return { success: true };
+    const requesterSeat = requesterUserId ? room.seats.findIndex(s => s && s.dbId === requesterUserId) : 0;
+    return {
+      success: true,
+      seats: room.seats,
+      roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
+      gameState: (room.game && requesterSeat >= 0) ? room.game.getStateForPlayer(requesterSeat) : null
+    };
   }
 
   // Masadaki Oyunu Başlat

@@ -1793,6 +1793,12 @@ class AppController {
         if (this.authToken) {
           this.ws.send(JSON.stringify({ action: 'auth', token: this.authToken }));
         }
+        // Masa açılırken WS henüz bağlanıyorsa bekleyen join_room isteğini şimdi gönder!
+        if (this._pendingJoinRoomPayload && this.authToken) {
+          const payload = { ...this._pendingJoinRoomPayload, token: this.authToken };
+          this._pendingJoinRoomPayload = null;
+          try { this.ws.send(JSON.stringify(payload)); } catch (e) {}
+        }
         clearInterval(this.wsPingInterval);
         this.wsPingInterval = setInterval(() => {
           if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -2147,8 +2153,24 @@ class AppController {
     } else if (msg.type === 'game_action_error') {
       this.showToast(msg.reason || 'Geçersiz hamle.', true);
     } else if (msg.type === 'fill_bots_response') {
-      if (!msg.success && msg.reason) {
-        this.showToast(msg.reason, true);
+      if (this._fillBotsFallbackTimer) {
+        clearTimeout(this._fillBotsFallbackTimer);
+        this._fillBotsFallbackTimer = null;
+      }
+      const btnFillBots = document.getElementById('btn-host-fill-bots');
+      if (msg.success) {
+        if (btnFillBots) { btnFillBots.style.display = 'none'; btnFillBots.disabled = false; btnFillBots.textContent = '🤖 Botlarla Başlat'; }
+        if (msg.seats) this.updateTableSeats(msg.seats);
+        if (msg.gameState && !this.game) {
+          this.applyServerGameState(msg.gameState, 'round_start', msg);
+        }
+      } else {
+        if (btnFillBots) {
+          btnFillBots.disabled = false;
+          btnFillBots.style.display = 'inline-flex';
+          btnFillBots.textContent = '🤖 Botlarla Başlat';
+        }
+        if (msg.reason) this.showToast(msg.reason, true);
       }
     } else if (msg.type === 'room_update') {
       if (this.currentRoom && this.currentRoom.id === msg.roomId && msg.room) {
@@ -2572,6 +2594,8 @@ class AppController {
     }
 
     this.isSpectator = !!asSpectator;
+    this.isServerAuthoritative = false;
+    this._pendingJoinRoomPayload = null;
 
     // Önceki oyun veya zamanlayıcıları temizle
     if (this.game) {
@@ -2705,6 +2729,12 @@ class AppController {
 
         this.bindGameEvents();
         this.game.startRound();
+        this.updateTableSeats([
+          { id: `u_${this.currentUser.id}`, dbId: this.currentUser.id, name: this.currentUser.username, display_name: this.currentUser.display_name || this.currentUser.username, avatar: this.currentUser.avatar, equipped_frame: this.currentUser.equipped_frame, level: this.currentUser.level || 1, isBot: false },
+          { id: 'p1', name: 'Doğan Yıldız', display_name: 'Doğan Yıldız', avatar: 'adam.webp', level: 2, isBot: true },
+          { id: 'p2', name: 'Nur Kaya', display_name: 'Nur Kaya', avatar: 'denise.webp', level: 2, isBot: true },
+          { id: 'p3', name: 'Ebru Uçar', display_name: 'Ebru Uçar', avatar: 'yasmin.webp', level: 2, isBot: true }
+        ]);
         this.renderAll(true);
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN && room.id) {
@@ -2739,15 +2769,20 @@ class AppController {
         ]);
       }
 
+      const joinPayload = {
+        action: 'join_room',
+        token: this.authToken,
+        roomId: room.id,
+        username: this.currentUser.username,
+        asSpectator: this.isSpectator,
+        asPartner: !!asPartner
+      };
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({
-          action: 'join_room',
-          token: this.authToken,
-          roomId: room.id,
-          username: this.currentUser.username,
-          asSpectator: this.isSpectator,
-          asPartner: !!asPartner
-        }));
+        this.ws.send(JSON.stringify(joinPayload));
+      } else {
+        // WS henüz bağlanıyorsa kuyruğa al ve bağlantıyı tetikle — asla düşmesin!
+        this._pendingJoinRoomPayload = joinPayload;
+        this.connectWebSocket();
       }
 
       if (this.isSpectator) {
@@ -3959,21 +3994,18 @@ class AppController {
       this.leaveTableToLobby();
     });
 
-    // Oda Sahibi: Boşlukları Botla Doldur ve Başlat (WS + HTTP Yedek — Asla Takılmaz!)
+    // Oda Sahibi: Boşlukları Botla Doldur ve Başlat (WS + Otomatik HTTP Yedek — Asla Takılmaz!)
     document.getElementById('btn-host-fill-bots')?.addEventListener('click', async () => {
       if (!this.currentRoom) return;
       const btnFill = document.getElementById('btn-host-fill-bots');
-      if (btnFill) btnFill.disabled = true;
+      const prevTxt = btnFill ? btnFill.textContent : '🤖 Botlarla Başlat';
+      if (btnFill) {
+        btnFill.disabled = true;
+        btnFill.textContent = '⏳ Başlatılıyor...';
+      }
       this.showToast('Boş koltuklar botlarla dolduruluyor ve oyun başlatılıyor...');
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({
-          action: 'fill_bots_and_start',
-          token: this.authToken,
-          roomId: this.currentRoom.id,
-          userId: this.currentUser ? this.currentUser.id : null
-        }));
-        if (btnFill) { btnFill.style.display = 'none'; btnFill.disabled = false; }
-      } else {
+
+      const startViaHttp = async () => {
         try {
           const r = await fetch('/api/rooms/start', {
             method: 'POST',
@@ -3985,15 +4017,37 @@ class AppController {
           });
           const d = await r.json();
           if (d.success) {
-            if (btnFill) btnFill.style.display = 'none';
+            if (btnFill) { btnFill.style.display = 'none'; btnFill.disabled = false; btnFill.textContent = prevTxt; }
+            if (d.seats) this.updateTableSeats(d.seats);
+            if (d.gameState && !this.game) {
+              this.applyServerGameState(d.gameState, 'round_start', d);
+            } else if (!this.game) {
+              this.startHumanMatch(d);
+            }
           } else {
             this.showToast(d.reason || 'Oyun başlatılamadı.', true);
+            if (btnFill) { btnFill.disabled = false; btnFill.textContent = prevTxt; }
           }
         } catch (e) {
           this.showToast('Sunucuya bağlanılamadı, tekrar deneyin.', true);
-        } finally {
-          if (btnFill) btnFill.disabled = false;
+          if (btnFill) { btnFill.disabled = false; btnFill.textContent = prevTxt; }
         }
+      };
+
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({
+          action: 'fill_bots_and_start',
+          token: this.authToken,
+          roomId: this.currentRoom.id,
+          userId: this.currentUser ? this.currentUser.id : null
+        }));
+        // WS yanıtı 2.2 saniyede gelmezse otomatik olarak HTTP ile başlat (Plesk proxy koruması)
+        if (this._fillBotsFallbackTimer) clearTimeout(this._fillBotsFallbackTimer);
+        this._fillBotsFallbackTimer = setTimeout(() => {
+          if (!this.game) startViaHttp();
+        }, 2200);
+      } else {
+        await startViaHttp();
       }
     });
 
