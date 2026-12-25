@@ -353,7 +353,7 @@ class RoomManager {
       success: true,
       seats: room.seats,
       roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
-      gameState: (room.game && requesterSeat >= 0) ? room.game.getStateForPlayer(requesterSeat) : null
+      gameState: (room.game && requesterSeat >= 0) ? this.serializeGameStateForSeat(room, requesterSeat) : null
     };
   }
 
