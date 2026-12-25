@@ -7577,8 +7577,8 @@ class AppController {
         const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(category)}`);
         const d = await res.json();
         if (d.success) {
-          if (rewardBanner && d.rewards && d.rewards[category]) {
-            const rw = d.rewards[category];
+          const rw = Array.isArray(d.rewards) ? d.rewards : (d.rewards?.[category] || []);
+          if (rewardBanner && Array.isArray(rw) && rw.length > 0) {
             const fmt = (obj) => {
               if (!obj) return '';
               const parts = [];
@@ -7593,6 +7593,8 @@ class AppController {
             } else {
               rewardBanner.style.display = 'none';
             }
+          } else if (rewardBanner) {
+            rewardBanner.style.display = 'none';
           }
           if (body) {
             body.innerHTML = (d.players || []).map((p, idx) => {
@@ -7619,8 +7621,12 @@ class AppController {
               `;
             }).join('') || '<div style="text-align:center; padding:16px; color:#94a3b8;">Henüz sıralama verisi yok.</div>';
           }
+        } else if (body) {
+          body.innerHTML = `<div style="text-align:center; padding:16px; color:#f87171;">Sıralama alınamadı: ${this.escapeHtml(d.reason || 'Bilinmeyen hata')}</div>`;
         }
-      } catch (e) {}
+      } catch (e) {
+        if (body) body.innerHTML = '<div style="text-align:center; padding:16px; color:#f87171;">Sıralama yüklenirken hata oluştu. Lütfen tekrar deneyin.</div>';
+      }
     };
     const openLeaderboard = () => {
       document.getElementById('modal-table-menu')?.classList.remove('open');
@@ -9007,6 +9013,16 @@ class AppController {
   }
 
   // ==================== YENİ SİSTEMLER: ÇERÇEVE, TEMA, ANKET, DM, REHBER, ODA GRUPLAMA ====================
+  escapeHtml(str) {
+    return String(str ?? '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[ch]));
+  }
+
   bindNewEngagementFeatures() {
     this._roomGroupMode = 'all';
     this._frozenFrameCache = this._frozenFrameCache || {};
