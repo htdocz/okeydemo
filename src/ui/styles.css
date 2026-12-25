@@ -6315,67 +6315,97 @@ body.seasonal-newyear .lobby-legal-footer {
   }
 }
 
-/* ============ SEZONLUK SÜSLÜ & KARLI BUTON STİLLERİ (OKUNAKLI & HAFİF) ============ */
+/* ============ SEZONLUK SÜSLÜ & KARLI BUTON STİLLERİ (SVG DOKU — GÖRSELLERLE BİREBİR) ============ */
 
-/* 1. YENİ YIL: Kar kaplı üst kenar, ince buz sarkıtları & okunaklı buzlu cam */
+/* 1. YENİ YIL: Gerçekçi 3D kabartmalı kar tabakası, şeffaf buz sarkıtları & kırağılı cam */
 body.seasonal-newyear .lobby-quick-tile,
 body.seasonal-newyear .quick-play-banner,
 body.seasonal-newyear .room-card {
   position: relative;
   overflow: visible;
+  background-clip: padding-box;
 }
-body.seasonal-newyear .lobby-quick-tile::before,
-body.seasonal-newyear .quick-play-banner::before,
-body.seasonal-newyear .room-card::before {
+body.seasonal-newyear .quick-play-banner {
+  border: 1.5px solid rgba(196, 232, 255, 0.85) !important;
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(125, 211, 252, 0.22),
+    inset 0 0 24px rgba(210, 238, 255, 0.16) !important;
+}
+/* Hero banner üstü gerçekçi kar yığını + buz sarkıtları */
+body.seasonal-newyear .quick-play-banner::before {
   content: '';
   position: absolute;
-  left: 6px;
-  right: 6px;
-  top: -5px;
-  height: 9px;
+  left: -2px;
+  right: -2px;
+  top: -11px;
+  height: 30px;
   pointer-events: none;
-  z-index: 4;
-  border-radius: 999px 999px 6px 6px;
-  background:
-    radial-gradient(ellipse 22% 90% at 14% 75%, #ffffff 0%, #e0f2fe 65%, rgba(224,242,254,0) 100%),
-    radial-gradient(ellipse 28% 100% at 48% 80%, #ffffff 0%, #e0f2fe 68%, rgba(224,242,254,0) 100%),
-    radial-gradient(ellipse 24% 88% at 82% 72%, #ffffff 0%, #e0f2fe 65%, rgba(224,242,254,0) 100%),
-    linear-gradient(180deg, rgba(255,255,255,0.94) 0%, rgba(224,242,254,0.82) 55%, rgba(186,230,253,0) 100%);
-  opacity: 0.92;
+  z-index: 6;
+  background-repeat: repeat-x;
+  background-size: 360px 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='30' viewBox='0 0 360 30'%3E%3Cdefs%3E%3ClinearGradient id='sn' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='62%25' stop-color='%23e8f4fd'/%3E%3Cstop offset='100%25' stop-color='%239dc8ec'/%3E%3C/linearGradient%3E%3ClinearGradient id='ic' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23eef8ff' stop-opacity='0.92'/%3E%3Cstop offset='55%25' stop-color='%23bfe0fa' stop-opacity='0.68'/%3E%3Cstop offset='100%25' stop-color='%2389c2f0' stop-opacity='0.12'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 11 Q22 2 52 8 Q84 1 118 7 Q152 0 190 7 Q228 2 264 8 Q304 1 336 7 Q350 9 360 11 L360 14 Q326 17 290 14 Q256 18 222 14 Q186 19 150 14 Q112 18 76 13 Q38 18 0 14 Z' fill='url(%23sn)'/%3E%3Cpath d='M18 13 L25 13 L21 26 Z M46 13 L51 13 L48 21 Z M78 13 L86 13 L82 29 Z M118 13 L123 13 L120 22 Z M156 13 L165 13 L160 28 Z M198 13 L204 13 L201 23 Z M234 13 L242 13 L238 27 Z M278 13 L283 13 L280 21 Z M312 13 L320 13 L316 28 Z M342 13 L347 13 L344 20 Z' fill='url(%23ic)'/%3E%3Cpath d='M0 11 Q22 2 52 8 Q84 1 118 7 Q152 0 190 7 Q228 2 264 8 Q304 1 336 7 Q350 9 360 11' fill='none' stroke='%23ffffff' stroke-width='1.4' stroke-opacity='0.95'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 2px 3px rgba(6, 22, 46, 0.55));
 }
 body.seasonal-newyear .quick-play-banner::after {
   content: '';
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: -9px;
-  height: 10px;
+  left: 8px;
+  right: 8px;
+  bottom: -14px;
+  height: 16px;
   pointer-events: none;
-  z-index: 4;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='10' viewBox='0 0 64 10'%3E%3Cpath d='M0 0 L8 0 L4 9 Z M14 0 L22 0 L18 6 Z M28 0 L38 0 L33 10 Z M44 0 L52 0 L48 7 Z M56 0 L64 0 L60 5 Z' fill='%23dbeafe' fill-opacity='0.78'/%3E%3C/svg%3E");
+  z-index: 5;
   background-repeat: repeat-x;
+  background-size: 260px 16px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='16' viewBox='0 0 260 16'%3E%3Cdefs%3E%3ClinearGradient id='ib' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23e8f6ff' stop-opacity='0.82'/%3E%3Cstop offset='60%25' stop-color='%23aed8fa' stop-opacity='0.48'/%3E%3Cstop offset='100%25' stop-color='%2374b7ec' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M6 0 L13 0 L9.5 14 Z M34 0 L39 0 L36.5 9 Z M64 0 L72 0 L68 15 Z M102 0 L108 0 L105 10 Z M136 0 L144 0 L140 16 Z M174 0 L179 0 L176.5 9 Z M204 0 L212 0 L208 14 Z M238 0 L244 0 L241 11 Z' fill='url(%23ib)'/%3E%3C/svg%3E");
+}
+/* Hızlı erişim kartları & oda kartları için gerçekçi kar şapkası + kırağı */
+body.seasonal-newyear .lobby-quick-tile {
+  background:
+    linear-gradient(180deg, rgba(226, 244, 255, 0.24) 0%, rgba(16, 48, 88, 0.88) 28%, rgba(7, 22, 46, 0.95) 100%) !important;
+  border: 1.5px solid rgba(204, 236, 255, 0.78) !important;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.52),
+    inset 0 0 14px rgba(186, 230, 253, 0.16),
+    inset 0 2px 3px rgba(255, 255, 255, 0.55) !important;
+}
+body.seasonal-newyear .lobby-quick-tile::before,
+body.seasonal-newyear .room-card::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: -8px;
+  height: 22px;
+  pointer-events: none;
+  z-index: 5;
+  background-repeat: repeat-x;
+  background-size: 200px 22px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='22' viewBox='0 0 200 22'%3E%3Cdefs%3E%3ClinearGradient id='s2' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='66%25' stop-color='%23e5f3fc'/%3E%3Cstop offset='100%25' stop-color='%2399c7ea'/%3E%3C/linearGradient%3E%3ClinearGradient id='i2' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23eef8ff' stop-opacity='0.88'/%3E%3Cstop offset='100%25' stop-color='%2391c8f5' stop-opacity='0.08'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 8 Q20 1 44 6 Q72 0 100 6 Q130 1 160 6 Q182 2 200 8 L200 10 Q176 13 152 10 Q124 14 96 10 Q66 13 38 10 Q18 13 0 10 Z' fill='url(%23s2)'/%3E%3Cpath d='M18 9 L23 9 L20.5 19 Z M62 9 L67 9 L64.5 17 Z M108 9 L114 9 L111 21 Z M156 9 L161 9 L158.5 18 Z M184 9 L188 9 L186 15 Z' fill='url(%23i2)'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 1px 2px rgba(6, 22, 46, 0.5));
 }
 body.seasonal-newyear .lobby-quick-tile .qt-label,
 body.seasonal-newyear .lobby-quick-tile .qt-icon {
   position: relative;
   z-index: 2;
   color: #f8fafc !important;
-  text-shadow: 0 1px 4px rgba(0, 12, 30, 0.9);
+  text-shadow: 0 1px 4px rgba(0, 12, 30, 0.92);
 }
 body.seasonal-newyear .lobby-controls .btn,
 body.seasonal-newyear .room-group-btn,
 body.seasonal-newyear .btn-hero,
 body.seasonal-newyear .btn-hero-secondary {
   position: relative;
-  border-color: rgba(224, 242, 254, 0.85) !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 3px 5px -2px rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(224, 242, 254, 0.88) !important;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.48), inset 0 3px 5px -1px rgba(255, 255, 255, 0.85) !important;
 }
 body.seasonal-newyear .btn-hero,
 body.seasonal-newyear .lobby-controls .btn-gold {
-  background: linear-gradient(180deg, #fff6cc 0%, #facc15 48%, #d97706 100%) !important;
+  background: linear-gradient(180deg, #fff7d1 0%, #facc15 50%, #d97706 100%) !important;
   color: #17120a !important;
   font-weight: 900 !important;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 body.seasonal-newyear .btn-hero-secondary,
 body.seasonal-newyear .btn-join-room {
@@ -6385,56 +6415,121 @@ body.seasonal-newyear .btn-join-room {
 }
 body.seasonal-newyear .lobby-controls .btn-secondary,
 body.seasonal-newyear .room-group-btn.btn-secondary {
-  background: linear-gradient(180deg, rgba(186, 230, 253, 0.22) 0%, rgba(12, 42, 78, 0.92) 45%, rgba(7, 24, 48, 0.96) 100%) !important;
+  background: linear-gradient(180deg, rgba(196, 232, 255, 0.25) 0%, rgba(12, 42, 78, 0.92) 44%, rgba(7, 24, 48, 0.96) 100%) !important;
   color: #f0f9ff !important;
 }
 body.seasonal-newyear .auth-card-main {
-  border-color: rgba(186, 230, 253, 0.72) !important;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.72), inset 0 4px 8px -3px rgba(240, 249, 255, 0.5) !important;
+  border-color: rgba(186, 230, 253, 0.78) !important;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.75), inset 0 5px 10px -3px rgba(240, 249, 255, 0.55) !important;
 }
 
-/* 2. RAMAZAN: Altın varaklı arabesk çerçeve + sol/sağ kandil ışıltılı okunaklı butonlar */
+/* 2. RAMAZAN & KURBAN: Gerçek SVG pirinç kandil + ince altın arabesk geometrik doku */
+body.seasonal-ramadan .lobby-quick-tile,
+body.seasonal-kurban .lobby-quick-tile {
+  position: relative;
+  overflow: hidden;
+  padding-left: 28px !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M24 2 L30 18 L46 24 L30 30 L24 46 L18 30 L2 24 L18 18 Z' fill='none' stroke='%23f5c252' stroke-opacity='0.09' stroke-width='1'/%3E%3Ccircle cx='24' cy='24' r='9' fill='none' stroke='%23f5c252' stroke-opacity='0.07' stroke-width='0.8'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 18px 50%, rgba(251, 191, 36, 0.34) 0%, rgba(251, 191, 36, 0.08) 38%, transparent 62%),
+    linear-gradient(135deg, rgba(8, 28, 54, 0.94) 0%, rgba(5, 16, 34, 0.96) 100%) !important;
+  background-repeat: repeat, no-repeat, no-repeat !important;
+  background-size: 48px 48px, 100% 100%, 100% 100% !important;
+  border: 1.5px solid rgba(235, 188, 92, 0.78) !important;
+  box-shadow:
+    0 5px 16px rgba(0, 0, 0, 0.54),
+    inset 0 0 0 2px rgba(245, 194, 82, 0.14),
+    inset 0 0 18px rgba(245, 158, 11, 0.08) !important;
+}
+body.seasonal-kurban .lobby-quick-tile {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M24 2 L30 18 L46 24 L30 30 L24 46 L18 30 L2 24 L18 18 Z' fill='none' stroke='%23f5c252' stroke-opacity='0.11' stroke-width='1'/%3E%3Ccircle cx='24' cy='24' r='9' fill='none' stroke='%23f5c252' stroke-opacity='0.08' stroke-width='0.8'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 18px 50%, rgba(251, 176, 59, 0.36) 0%, rgba(245, 158, 11, 0.08) 40%, transparent 64%),
+    linear-gradient(135deg, rgba(20, 26, 40, 0.94) 0%, rgba(26, 19, 18, 0.96) 100%) !important;
+}
+/* Gerçek asılı Osmanlı pirinç kandili SVG */
 body.seasonal-ramadan .lobby-quick-tile::before,
 body.seasonal-kurban .lobby-quick-tile::before {
   content: '';
   position: absolute;
-  left: 7px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 6px;
-  height: 18px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #fde047 0%, #f59e0b 55%, #b45309 100%);
-  box-shadow: 0 0 10px rgba(251, 191, 36, 0.9), 0 0 3px #fff8dc;
+  left: 6px;
+  top: 0;
+  width: 22px;
+  height: 52px;
   pointer-events: none;
-  opacity: 0.9;
+  z-index: 3;
+  background-repeat: no-repeat;
+  background-position: center top;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='58' viewBox='0 0 26 58'%3E%3Cdefs%3E%3CradialGradient id='g' cx='50%25' cy='50%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%23fffbe0'/%3E%3Cstop offset='45%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23d97706' stop-opacity='0.2'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cline x1='13' y1='0' x2='13' y2='14' stroke='%23e5b95c' stroke-width='1.2'/%3E%3Ccircle cx='13' cy='15' r='2' fill='none' stroke='%23e5b95c' stroke-width='1.2'/%3E%3Cpath d='M7 22 Q13 15 19 22 L21 24 L5 24 Z' fill='%23c69232' stroke='%23f7d882' stroke-width='0.7'/%3E%3Ccircle cx='13' cy='34' r='11' fill='url(%23g)' opacity='0.55'/%3E%3Cpath d='M6 24 L20 24 L18 42 L8 42 Z' fill='%23fde68a' fill-opacity='0.88' stroke='%23b78020' stroke-width='1'/%3E%3Cpath d='M13 24 L13 42 M9 24 L10 42 M17 24 L16 42 M7 33 L19 33' stroke='%238c5a12' stroke-width='0.8'/%3E%3Cpath d='M7 42 L19 42 L16 46 L10 46 Z' fill='%23b88224' stroke='%23f7d882' stroke-width='0.6'/%3E%3Cpath d='M13 46 L13 52' stroke='%23f5c252' stroke-width='1.2'/%3E%3Ccircle cx='13' cy='53' r='1.6' fill='%23f5c252'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.72));
 }
 body.seasonal-ramadan .lobby-quick-tile::after,
 body.seasonal-kurban .lobby-quick-tile::after {
   content: '';
   position: absolute;
-  right: 7px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 4px;
-  height: 12px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #fef08a 0%, #d97706 100%);
-  box-shadow: 0 0 7px rgba(251, 191, 36, 0.65);
+  inset: 3px;
+  border-radius: 9px;
+  border: 1px solid rgba(253, 230, 138, 0.24);
   pointer-events: none;
-  opacity: 0.65;
+  z-index: 1;
+}
+body.seasonal-ramadan .quick-play-banner,
+body.seasonal-kurban .quick-play-banner {
+  position: relative;
+  overflow: hidden;
+  padding-left: 48px !important;
+}
+body.seasonal-ramadan .quick-play-banner::before,
+body.seasonal-kurban .quick-play-banner::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 0;
+  width: 34px;
+  height: 76px;
+  pointer-events: none;
+  z-index: 3;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='76' viewBox='0 0 26 58'%3E%3Cdefs%3E%3CradialGradient id='g2' cx='50%25' cy='50%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%23fffbe0'/%3E%3Cstop offset='48%25' stop-color='%23fbbf24'/%3E%3Cstop offset='100%25' stop-color='%23d97706' stop-opacity='0.18'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cline x1='13' y1='0' x2='13' y2='14' stroke='%23e5b95c' stroke-width='1.2'/%3E%3Ccircle cx='13' cy='15' r='2' fill='none' stroke='%23e5b95c' stroke-width='1.2'/%3E%3Cpath d='M7 22 Q13 15 19 22 L21 24 L5 24 Z' fill='%23c69232' stroke='%23f7d882' stroke-width='0.7'/%3E%3Ccircle cx='13' cy='34' r='12' fill='url(%23g2)' opacity='0.65'/%3E%3Cpath d='M6 24 L20 24 L18 42 L8 42 Z' fill='%23fde68a' fill-opacity='0.92' stroke='%23b78020' stroke-width='1'/%3E%3Cpath d='M13 24 L13 42 M9 24 L10 42 M17 24 L16 42 M7 33 L19 33' stroke='%238c5a12' stroke-width='0.8'/%3E%3Cpath d='M7 42 L19 42 L16 46 L10 46 Z' fill='%23b88224' stroke='%23f7d882' stroke-width='0.6'/%3E%3Cpath d='M13 46 L13 52' stroke='%23f5c252' stroke-width='1.2'/%3E%3Ccircle cx='13' cy='53' r='1.6' fill='%23f5c252'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.8));
+}
+body.seasonal-ramadan .quick-play-banner::after,
+body.seasonal-kurban .quick-play-banner::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(253, 230, 138, 0.28);
+  pointer-events: none;
+  z-index: 1;
 }
 body.seasonal-ramadan .lobby-quick-tile .qt-label,
 body.seasonal-kurban .lobby-quick-tile .qt-label {
   color: #fef9e7 !important;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.94);
+  position: relative;
+  z-index: 2;
+}
+body.seasonal-ramadan .lobby-quick-tile .qt-icon,
+body.seasonal-kurban .lobby-quick-tile .qt-icon {
+  position: relative;
+  z-index: 2;
 }
 body.seasonal-ramadan .lobby-controls .btn-secondary,
 body.seasonal-ramadan .room-group-btn.btn-secondary {
   background: linear-gradient(180deg, rgba(14, 42, 78, 0.92) 0%, rgba(6, 20, 42, 0.96) 100%) !important;
-  border: 1px solid rgba(245, 194, 82, 0.62) !important;
+  border: 1px solid rgba(245, 194, 82, 0.68) !important;
   color: #fef3c7 !important;
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 243, 199, 0.28) !important;
+}
+body.seasonal-kurban .lobby-controls .btn-secondary,
+body.seasonal-kurban .room-group-btn.btn-secondary {
+  background: linear-gradient(180deg, rgba(44, 28, 18, 0.92) 0%, rgba(20, 16, 22, 0.96) 100%) !important;
+  border: 1px solid rgba(245, 194, 82, 0.72) !important;
+  color: #fef3c7 !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 243, 199, 0.3) !important;
 }
 body.seasonal-ramadan .btn-hero,
 body.seasonal-ramadan .lobby-controls .btn-gold,
@@ -6444,37 +6539,40 @@ body.seasonal-kurban .lobby-controls .btn-gold {
   border: 1.5px solid #fff3bf !important;
   color: #1c1003 !important;
   font-weight: 900 !important;
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.55), 0 0 16px rgba(245, 190, 65, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.55), 0 0 16px rgba(245, 190, 65, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.75) !important;
 }
 body.seasonal-ramadan .btn-hero-secondary,
 body.seasonal-kurban .btn-hero-secondary {
   background: linear-gradient(180deg, #16a34a 0%, #15803d 60%, #14532d 100%) !important;
-  border: 1.5px solid rgba(253, 230, 138, 0.72) !important;
+  border: 1.5px solid rgba(253, 230, 138, 0.78) !important;
   color: #f8fafc !important;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(254, 243, 199, 0.3) !important;
-}
-
-/* 3. KURBAN BAYRAMI: Sıcak altın-kehribar çerçeveli şenlikli butonlar */
-body.seasonal-kurban .lobby-controls .btn-secondary,
-body.seasonal-kurban .room-group-btn.btn-secondary {
-  background: linear-gradient(180deg, rgba(44, 28, 18, 0.92) 0%, rgba(20, 16, 22, 0.96) 100%) !important;
-  border: 1px solid rgba(245, 194, 82, 0.68) !important;
-  color: #fef3c7 !important;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(254, 243, 199, 0.3) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(254, 243, 199, 0.32) !important;
 }
 body.seasonal-ramadan .auth-card-main,
 body.seasonal-kurban .auth-card-main {
-  border-color: rgba(245, 194, 82, 0.72) !important;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.74), 0 0 22px rgba(245, 184, 65, 0.16) !important;
+  border-color: rgba(245, 194, 82, 0.78) !important;
+  box-shadow: 0 14px 42px rgba(0, 0, 0, 0.74), 0 0 24px rgba(245, 184, 65, 0.18) !important;
 }
 
-/* Mobilde küçük kartlarda kandil noktaları etikete çarpmasın */
+/* Mobil küçük kartlarda kandili biraz küçült, yazıya çarpmasın */
 @media (max-width: 640px) {
+  body.seasonal-ramadan .lobby-quick-tile,
+  body.seasonal-kurban .lobby-quick-tile {
+    padding-left: 20px !important;
+  }
   body.seasonal-ramadan .lobby-quick-tile::before,
-  body.seasonal-ramadan .lobby-quick-tile::after,
-  body.seasonal-kurban .lobby-quick-tile::before,
-  body.seasonal-kurban .lobby-quick-tile::after {
+  body.seasonal-kurban .lobby-quick-tile::before {
+    left: 3px;
+    width: 16px;
+    height: 38px;
+  }
+  body.seasonal-ramadan .quick-play-banner,
+  body.seasonal-kurban .quick-play-banner {
+    padding-left: 20px !important;
+  }
+  body.seasonal-ramadan .quick-play-banner::before,
+  body.seasonal-kurban .quick-play-banner::before {
     display: none;
   }
 }

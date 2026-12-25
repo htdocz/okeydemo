@@ -559,17 +559,59 @@ class RoomManager {
       return { success: false, reason: 'İzleyiciler hamle yapamaz.' };
     }
 
-    const seat = clientInfo.seatIndex;
+    const move = data.move || data.moveType;
+    if (move === 'request_sync') {
+      this.sendGameStateToClient(ws, room, clientInfo.seatIndex, 'sync');
+      return { success: true };
+    }
+    return this.executeGameMoveForSeat(room, clientInfo.seatIndex, data);
+  }
+
+  // HTTP Yedek (Plesk/Cloudflare WS kesintilerinde %100 kesintisiz oyun ve bot hamleleri!)
+  handlePlayerGameActionByUserId(userId, roomId, data = {}) {
+    let room = roomId ? this.rooms.get(roomId) : null;
+    if (!room && userId) {
+      for (const r of this.rooms.values()) {
+        if (r.seats.some(s => s && !s.isBot && Number(s.dbId) === Number(userId))) {
+          room = r;
+          break;
+        }
+      }
+    }
+    if (!room || !room.game) {
+      return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
+    }
+
+    const seat = room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(userId));
+    if (seat < 0) {
+      return { success: false, reason: 'Bu masada aktif oyuncu koltuğunuz bulunamadı.' };
+    }
+
+    const move = data.move || data.moveType;
+    if (move === 'request_sync') {
+      return {
+        success: true,
+        event: 'http_sync',
+        seats: room.seats,
+        gameState: this.serializeGameStateForSeat(room, seat)
+      };
+    }
+
+    const res = this.executeGameMoveForSeat(room, seat, data);
+    return {
+      ...res,
+      event: res.event || move,
+      seats: room.seats,
+      gameState: room.game ? this.serializeGameStateForSeat(room, seat) : null
+    };
+  }
+
+  executeGameMoveForSeat(room, seat, data = {}) {
     const game = room.game;
     const move = data.move || data.moveType;
 
     if (game.isRoundOver && move !== 'request_sync') {
       return { success: false, reason: 'Bu el sona erdi.' };
-    }
-
-    if (move === 'request_sync') {
-      this.sendGameStateToClient(ws, room, seat, 'sync');
-      return { success: true };
     }
 
     if (move === 'draw_deck') {

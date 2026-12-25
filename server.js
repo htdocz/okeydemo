@@ -1525,6 +1525,26 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, result.success ? 200 : 400, result);
   }
 
+  // HTTP Yedek: Sunucu Otoriteli Oyun Hamlesi (WS kopsa veya proxy engellese bile bot/insan oyunları ASLA durmaz!)
+  if (pathname === '/api/rooms/action' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const result = roomManager.handlePlayerGameActionByUserId(user.id, body.roomId, body);
+    return sendJson(res, result.success ? 200 : 400, result);
+  }
+
+  // HTTP Yedek: Aktif Oda Durumunu Çek (WS kopukken bot hamlelerini canlı eşitle)
+  if (pathname === '/api/rooms/state' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const roomId = (parsedUrl.searchParams.get('roomId') || '').trim();
+    const result = roomManager.handlePlayerGameActionByUserId(user.id, roomId, { move: 'request_sync' });
+    return sendJson(res, result.success ? 200 : 404, result);
+  }
+
   // Oyuncu Herkese Açık Profil Özeti (Masa içi tıklama kartı için)
   if (pathname === '/api/users/public' && req.method === 'GET') {
     const reqId = parseInt(parsedUrl.searchParams.get('id') || '0', 10);

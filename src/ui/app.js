@@ -33,6 +33,7 @@ class AppController {
     this.giftCountdownTimer = null;
     this.isSpectator = false;
     this.isServerAuthoritative = false;
+    this._httpSyncTimer = null;
     this.serverSeatIndex = 0;
     this.lastServerTurnKey = null;
     this.pendingSpectateRoom = null;
@@ -2595,6 +2596,7 @@ class AppController {
 
     this.isSpectator = !!asSpectator;
     this.isServerAuthoritative = false;
+    this.stopHttpGameSyncFallback();
     this._pendingJoinRoomPayload = null;
 
     // Önceki oyun veya zamanlayıcıları temizle
@@ -2825,21 +2827,83 @@ class AppController {
   }
 
   sendServerMove(move, payload = {}) {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      this.showToast('Sunucu bağlantısı koptu, yeniden bağlanılıyor...', true);
-      return { success: false, reason: 'Sunucu bağlantısı yok.' };
-    }
     if (!this.currentRoom || !this.currentRoom.id) {
       return { success: false, reason: 'Aktif masa bulunamadı.' };
     }
-    this.ws.send(JSON.stringify({
+    const packet = {
       action: 'game_action',
+      token: this.authToken,
       roomId: this.currentRoom.id,
       move,
       ...payload
-    }));
-    // Sunucu otoritelidir; gerçek sonuç game_state_sync / game_action_error ile döner
-    return { success: true, pending: true };
+    };
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(packet));
+        return { success: true, pending: true };
+      } catch (e) {}
+    }
+    // Kalıcı Çözüm: WS kopuk veya proxy engelliyse hamleyi anında HTTP üzerinden yürüt!
+    this.sendMoveViaHttp(packet);
+    this.startHttpGameSyncFallback();
+    return { success: true, pending: true, viaHttp: true };
+  }
+
+  async sendMoveViaHttp(packet) {
+    if (!this.authToken || !packet?.roomId) return;
+    try {
+      const res = await fetch('/api/rooms/action', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.authToken}`
+        },
+        body: JSON.stringify(packet)
+      });
+      const d = await res.json();
+      if (d && d.gameState) {
+        this.applyServerGameState(d.gameState, d.event || packet.move || 'http_sync', d);
+      }
+      if (!d.success && d.reason && packet.move !== 'request_sync') {
+        this.showToast(d.reason, true);
+      }
+    } catch (e) {
+      if (packet.move !== 'request_sync') {
+        this.showToast('Sunucu yanıt vermedi, tekrar deneniyor...', true);
+      }
+    }
+  }
+
+  startHttpGameSyncFallback() {
+    if (this._httpSyncTimer) return;
+    this._httpSyncTimer = setInterval(async () => {
+      if (!this.isServerAuthoritative || !this.currentRoom?.id || !this.authToken) {
+        this.stopHttpGameSyncFallback();
+        return;
+      }
+      // WS tekrar bağlanıp açıldıysa HTTP polling'i durdur (sıfır gereksiz yük!)
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.stopHttpGameSyncFallback();
+        return;
+      }
+      try {
+        const res = await fetch(`/api/rooms/state?roomId=${encodeURIComponent(this.currentRoom.id)}`, {
+          headers: { 'Authorization': `Bearer ${this.authToken}` }
+        });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (d.success && d.gameState) {
+          this.applyServerGameState(d.gameState, 'http_sync', d);
+        }
+      } catch (e) {}
+    }, 1800);
+  }
+
+  stopHttpGameSyncFallback() {
+    if (this._httpSyncTimer) {
+      clearInterval(this._httpSyncTimer);
+      this._httpSyncTimer = null;
+    }
   }
 
   applyServerGameState(state, eventName = 'sync', meta = {}) {
@@ -3267,6 +3331,7 @@ class AppController {
     this.mySeatIndex = null;
     this.isSpectator = false;
     this.isServerAuthoritative = false;
+    this.stopHttpGameSyncFallback();
     this.serverSeatIndex = 0;
     this.lastServerTurnKey = null;
     this.roomSeats = [null, null, null, null];
@@ -4023,6 +4088,9 @@ class AppController {
               this.applyServerGameState(d.gameState, 'round_start', d);
             } else if (!this.game) {
               this.startHumanMatch(d);
+            }
+            if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+              this.startHttpGameSyncFallback();
             }
           } else {
             this.showToast(d.reason || 'Oyun başlatılamadı.', true);
@@ -9389,6 +9457,16 @@ class AppController {
       ? (snowCountMap[density] ?? 18)
       : Number(density || 18);
 
+    // Mevcut kar animasyonunu durdur
+    if (this._snowRafId) {
+      cancelAnimationFrame(this._snowRafId);
+      this._snowRafId = null;
+    }
+    if (this._snowResizeHandler) {
+      window.removeEventListener('resize', this._snowResizeHandler);
+      this._snowResizeHandler = null;
+    }
+
     if (theme === 'newyear') {
       document.body.classList.add('seasonal-newyear');
       if (greetBar && greetText) {
@@ -9397,20 +9475,72 @@ class AppController {
       }
       if (snowEnabled && resolvedCount > 0 && layer) {
         const isMobile = window.innerWidth <= 900;
-        const count = Math.max(8, Math.min(isMobile ? 16 : 38, resolvedCount));
-        const frag = document.createDocumentFragment();
-        for (let i = 0; i < count; i++) {
-          const fl = document.createElement('span');
-          fl.className = 'seasonal-snowflake';
-          fl.textContent = i % 3 === 0 ? '❄' : '•';
-          fl.style.left = `${(Math.random() * 100).toFixed(2)}%`;
-          fl.style.fontSize = `${(isMobile ? 8 : 10) + Math.random() * 9}px`;
-          fl.style.opacity = `${(0.32 + Math.random() * 0.48).toFixed(2)}`;
-          fl.style.animationDuration = `${(8 + Math.random() * 11).toFixed(2)}s`;
-          fl.style.animationDelay = `${(-Math.random() * 12).toFixed(2)}s`;
-          frag.appendChild(fl);
-        }
-        layer.appendChild(frag);
+        const count = Math.max(24, Math.min(isMobile ? 42 : 95, Math.round(resolvedCount * (isMobile ? 1.8 : 2.8))));
+        const canvas = document.createElement('canvas');
+        canvas.className = 'seasonal-snow-canvas';
+        canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:950;';
+        layer.appendChild(canvas);
+        const ctx = canvas.getContext('2d');
+        const resize = () => {
+          const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          canvas.width = Math.floor(window.innerWidth * dpr);
+          canvas.height = Math.floor(window.innerHeight * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        resize();
+        this._snowResizeHandler = resize;
+        window.addEventListener('resize', resize, { passive: true });
+
+        // Gerçekçi yumuşak radial bokeh kar taneleri (sıfır keskin emoji, ultra hafif!)
+        const flakes = Array.from({ length: count }, () => {
+          const r = 1.0 + Math.pow(Math.random(), 1.8) * (isMobile ? 3.2 : 4.6);
+          return {
+            x: Math.random() * window.innerWidth,
+            y: Math.random() * window.innerHeight,
+            r,
+            vy: 0.45 + r * 0.38 + Math.random() * 0.35,
+            vx: (Math.random() - 0.5) * 0.35,
+            sway: Math.random() * Math.PI * 2,
+            swaySpeed: 0.006 + Math.random() * 0.012,
+            swayAmp: 0.25 + r * 0.14,
+            alpha: Math.min(0.92, 0.28 + (r / 5.2) * 0.62)
+          };
+        });
+
+        let lastTs = 0;
+        const tick = (ts) => {
+          if (!document.body.classList.contains('seasonal-newyear')) {
+            this._snowRafId = null;
+            return;
+          }
+          // 30-45 fps sınırı — mobilde pil ve GPU dostu
+          if (ts - lastTs >= 24) {
+            lastTs = ts;
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            ctx.clearRect(0, 0, w, h);
+            for (let i = 0; i < flakes.length; i++) {
+              const f = flakes[i];
+              f.sway += f.swaySpeed;
+              f.x += f.vx + Math.sin(f.sway) * f.swayAmp;
+              f.y += f.vy;
+              if (f.y > h + 8) { f.y = -8; f.x = Math.random() * w; }
+              if (f.x > w + 8) f.x = -8;
+              if (f.x < -8) f.x = w + 8;
+
+              const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.45);
+              g.addColorStop(0, `rgba(255, 255, 255, ${f.alpha.toFixed(2)})`);
+              g.addColorStop(0.5, `rgba(220, 242, 255, ${(f.alpha * 0.55).toFixed(2)})`);
+              g.addColorStop(1, 'rgba(186, 230, 253, 0)');
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.arc(f.x, f.y, f.r * 1.45, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          this._snowRafId = requestAnimationFrame(tick);
+        };
+        this._snowRafId = requestAnimationFrame(tick);
       }
     } else if (theme === 'ramadan') {
       document.body.classList.add('seasonal-ramadan');
