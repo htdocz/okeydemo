@@ -1184,6 +1184,23 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Arkadaşlar Arası Özel Mesajlaşma (DM) API
+  if (pathname === '/api/notifications' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const data = dbManager.getUserNotifications(user.id, 30);
+    const activePoll = dbManager.getActivePoll(user.id);
+    return sendJson(res, 200, { success: true, ...data, activePoll });
+  }
+
+  if (pathname === '/api/notifications/read' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    dbManager.markUserNotificationsRead(user.id, body.id ? parseInt(body.id, 10) : null);
+    return sendJson(res, 200, { success: true });
+  }
+
   if (pathname === '/api/messages/unread' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
@@ -1789,6 +1806,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { success: false, reason: 'Anket sorusu ve en az 2 seçenek gereklidir.' });
       }
       const poll = dbManager.createPoll({ question: q, options: opts, createdBy: user.id });
+      dbManager.addNotificationForAllUsers({
+        type: 'poll',
+        title: '📊 Yeni Canlı Anket!',
+        message: q,
+        payload: { pollId: poll.id }
+      });
       broadcastAll({ type: 'live_poll', poll });
       return sendJson(res, 200, { success: true, poll });
     }
@@ -1838,8 +1861,20 @@ const server = http.createServer(async (req, res) => {
         if (chips > 0) dbManager.updateUserChips(r.id, chips);
         if (diamonds > 0) dbManager.updateUserDiamonds(r.id, diamonds);
         const updatedU = dbManager.getUserById(r.id);
+        const rewardSummary = [
+          chips > 0 ? `+${chips.toLocaleString('tr-TR')} Çip` : '',
+          diamonds > 0 ? `+${diamonds.toLocaleString('tr-TR')} Elmas` : ''
+        ].filter(Boolean).join(' & ');
+        const notifId = dbManager.addUserNotification({
+          userId: r.id,
+          type: 'gift',
+          title,
+          message: `${message} (${rewardSummary})`,
+          payload: { chips, diamonds, title, rawMessage: message }
+        });
         sendToUser(r.id, {
           type: 'admin_gift_received',
+          notifId,
           title,
           message,
           chips,
@@ -2304,6 +2339,17 @@ const broadcastAll = (obj) => {
 dbManager.onLevelUp = (userId, newLevel, bonusChips, bonusDiamonds) => {
   try {
     const updatedUser = dbManager.getUserById(userId);
+    const rewardSummary = [
+      bonusChips > 0 ? `+${Number(bonusChips).toLocaleString('tr-TR')} Çip` : '',
+      bonusDiamonds > 0 ? `+${Number(bonusDiamonds).toLocaleString('tr-TR')} Elmas` : ''
+    ].filter(Boolean).join(' & ');
+    dbManager.addUserNotification({
+      userId,
+      type: 'level_up',
+      title: `🎉 Seviye ${newLevel} Oldunuz!`,
+      message: rewardSummary ? `Seviye atlama bonusu hesabınıza eklendi: ${rewardSummary}` : `Tebrikler! Seviye ${newLevel} oldunuz.`,
+      payload: { newLevel, bonusChips, bonusDiamonds }
+    });
     sendToUser(userId, {
       type: 'level_up_reward',
       newLevel,

@@ -405,6 +405,7 @@ class AppController {
     this.applyRealAvatarFrame('#lobby-user-avatar', user.equipped_frame, false);
     this.applyRealAvatarFrame('#prof-avatar-img', user.equipped_frame, false);
     this.applyRealAvatarFrame('#table-user-avatar', user.equipped_frame, true);
+    this.startNotificationsSync?.();
     this.maybeStartOnboardingTour();
     const xpPercent = Math.min(100, Math.floor((curXp / xpNeeded) * 100));
     const xpFill = document.getElementById('prof-xp-fill');
@@ -1948,12 +1949,15 @@ class AppController {
     }
 
     if (msg.type === 'live_poll' && msg.poll) {
+      if (this._dismissedPollIds) this._dismissedPollIds.delete(Number(msg.poll.id));
       this.showLivePoll(msg.poll);
+      this.syncNotificationsAndPolls?.(false);
       return;
     }
     if (msg.type === 'live_poll_update' && msg.poll) {
       if (this._activeLivePoll && Number(this._activeLivePoll.id) === Number(msg.poll.id)) {
-        this.showLivePoll(msg.poll, true);
+        const merged = { ...msg.poll, myVote: this._activeLivePoll.myVote };
+        this.showLivePoll(merged, true);
       }
       return;
     }
@@ -1984,32 +1988,40 @@ class AppController {
     }
 
     if (msg.type === 'admin_gift_received') {
-      if (this.currentUser) {
+      if (msg.user) {
+        this.setUser(msg.user);
+      } else if (this.currentUser) {
         if (msg.chips > 0) this.currentUser.chips = (this.currentUser.chips || 0) + Number(msg.chips);
         if (msg.diamonds > 0) this.currentUser.diamonds = (this.currentUser.diamonds || 0) + Number(msg.diamonds);
-        this.updateLobbyUserUI();
+        this.setUser(this.currentUser);
       }
-      const parts = [];
-      if (msg.chips > 0) parts.push(`+${Number(msg.chips).toLocaleString('tr-TR')} Çip`);
-      if (msg.diamonds > 0) parts.push(`+${Number(msg.diamonds).toLocaleString('tr-TR')} Elmas`);
-      this.showToast(`🎁 ${msg.title || 'Özel Gün Hediyesi'}: ${parts.join(' ve ')}! ${msg.message || ''}`, false, 7000);
-      sound.playWin();
+      this.showSpecialGiftPopup({
+        notifId: msg.notifId,
+        title: msg.title || '🎁 Özel Gün Hediyesi!',
+        message: msg.message || 'Yönetimden hesabınıza özel hediye tanımlandı!',
+        chips: msg.chips || 0,
+        diamonds: msg.diamonds || 0
+      });
+      this.syncNotificationsAndPolls?.(false);
       return;
     }
 
     if (msg.type === 'level_up_reward') {
-      if (this.currentUser) {
+      if (msg.user) {
+        this.setUser(msg.user);
+      } else if (this.currentUser) {
         if (msg.newLevel) this.currentUser.level = msg.newLevel;
         if (msg.bonusChips > 0) this.currentUser.chips = (this.currentUser.chips || 0) + Number(msg.bonusChips);
         if (msg.bonusDiamonds > 0) this.currentUser.diamonds = (this.currentUser.diamonds || 0) + Number(msg.bonusDiamonds);
-        this.updateLobbyUserUI();
+        this.setUser(this.currentUser);
       }
       const rewardTxt = [
         msg.bonusChips > 0 ? `+${Number(msg.bonusChips).toLocaleString('tr-TR')} Çip` : '',
         msg.bonusDiamonds > 0 ? `+${Number(msg.bonusDiamonds).toLocaleString('tr-TR')} Elmas` : ''
       ].filter(Boolean).join(' ve ');
-      this.showToast(`🎉 Tebrikler! Seviye ${msg.newLevel} oldunuz! ${rewardTxt ? 'Seviye bonusu: ' + rewardTxt : ''}`, false, 6500);
+      this.showToast(`🎉 Tebrikler! Seviye ${msg.newLevel} oldunuz! ${rewardTxt ? 'Seviye bonusu: ' + rewardTxt : ''}`);
       sound.playWin();
+      this.syncNotificationsAndPolls?.(false);
       return;
     }
 
@@ -9159,6 +9171,32 @@ class AppController {
     document.getElementById('btn-frame-preview-cancel')?.addEventListener('click', () => {
       document.getElementById('modal-frame-preview')?.classList.remove('open');
     });
+
+    // Bildirimler Merkezi & Özel Gün Hediyesi kutlama modalı
+    this._dismissedPollIds = new Set();
+    this._shownGiftNotifIds = new Set();
+    document.getElementById('btn-open-notifications')?.addEventListener('click', () => {
+      sound.playClick();
+      this.openNotificationsModal();
+    });
+    document.getElementById('btn-close-notifications')?.addEventListener('click', () => {
+      document.getElementById('modal-notifications')?.classList.remove('open');
+    });
+    document.getElementById('btn-mark-all-notifs-read')?.addEventListener('click', async () => {
+      if (!this.authToken) return;
+      try {
+        await fetch('/api/notifications/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({})
+        });
+        this.updateNotificationsBadge(0);
+        this.openNotificationsModal();
+      } catch (e) {}
+    });
+    document.getElementById('btn-close-special-gift')?.addEventListener('click', () => {
+      document.getElementById('modal-special-gift')?.classList.remove('open');
+    });
     document.getElementById('btn-tour-prev')?.addEventListener('click', () => {
       if (this._tourStep > 0) {
         this._tourStep--;
@@ -9363,9 +9401,160 @@ class AppController {
   }
 
   closeLivePoll() {
+    if (this._activeLivePoll?.id) {
+      if (!this._dismissedPollIds) this._dismissedPollIds = new Set();
+      this._dismissedPollIds.add(Number(this._activeLivePoll.id));
+    }
     const popup = document.getElementById('live-poll-popup');
     if (popup) popup.style.display = 'none';
     this._activeLivePoll = null;
+  }
+
+  updateNotificationsBadge(count = 0) {
+    const badge = document.getElementById('badge-notifications');
+    if (!badge) return;
+    const n = Math.max(0, Number(count || 0));
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.style.display = n > 0 ? 'inline-block' : 'none';
+  }
+
+  showSpecialGiftPopup({ notifId = null, title = '🎁 Özel Gün Hediyesi!', message = '', chips = 0, diamonds = 0 } = {}) {
+    if (notifId) {
+      if (!this._shownGiftNotifIds) this._shownGiftNotifIds = new Set();
+      if (this._shownGiftNotifIds.has(Number(notifId))) return;
+      this._shownGiftNotifIds.add(Number(notifId));
+    }
+    const modal = document.getElementById('modal-special-gift');
+    const tEl = document.getElementById('special-gift-title');
+    const mEl = document.getElementById('special-gift-message');
+    const rEl = document.getElementById('special-gift-rewards');
+    if (tEl) tEl.textContent = title;
+    if (mEl) mEl.textContent = message;
+    if (rEl) {
+      const chipsHtml = Number(chips) > 0
+        ? `<span style="background:rgba(250,204,21,0.18); border:1px solid #facc15; color:#fde047; padding:7px 14px; border-radius:999px; font-weight:900; font-size:14px;">🪙 +${Number(chips).toLocaleString('tr-TR')} Çip</span>`
+        : '';
+      const diaHtml = Number(diamonds) > 0
+        ? `<span style="background:rgba(56,189,248,0.18); border:1px solid #38bdf8; color:#7dd3fc; padding:7px 14px; border-radius:999px; font-weight:900; font-size:14px;">💎 +${Number(diamonds).toLocaleString('tr-TR')} Elmas</span>`
+        : '';
+      rEl.innerHTML = chipsHtml + diaHtml;
+    }
+    if (modal) modal.classList.add('open');
+    sound.playWin();
+  }
+
+  startNotificationsSync() {
+    if (!this.authToken) return;
+    this.syncNotificationsAndPolls(true);
+    if (this._notifSyncTimer) return;
+    this._notifSyncTimer = setInterval(() => {
+      if (this.authToken && this.currentUser) {
+        this.syncNotificationsAndPolls(true);
+      }
+    }, 12000);
+  }
+
+  async syncNotificationsAndPolls(autoPopup = true) {
+    if (!this.authToken) return;
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { 'Authorization': `Bearer ${this.authToken}` }
+      });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!d.success) return;
+
+      this.updateNotificationsBadge(d.unreadCount || 0);
+      this._cachedNotifications = d.notifications || [];
+
+      if (autoPopup) {
+        // 1. Aktif ve henüz oy verilmemiş anket varsa (ve kullanıcı kapatmadıysa) anında ekrana getir
+        if (d.activePoll && d.activePoll.myVote === null) {
+          const pid = Number(d.activePoll.id);
+          const alreadyOpen = this._activeLivePoll && Number(this._activeLivePoll.id) === pid;
+          const dismissed = this._dismissedPollIds && this._dismissedPollIds.has(pid);
+          if (!alreadyOpen && !dismissed) {
+            this.showLivePoll(d.activePoll);
+          }
+        }
+
+        // 2. Okunmamış özel gün hediyesi varsa (WS kaçırılsa bile) anında kutlama popup'ını aç
+        const unreadGift = (d.notifications || []).find(n => n.type === 'gift' && !n.is_read && !(this._shownGiftNotifIds && this._shownGiftNotifIds.has(Number(n.id))));
+        if (unreadGift) {
+          const p = unreadGift.payload || {};
+          this.showSpecialGiftPopup({
+            notifId: unreadGift.id,
+            title: p.title || unreadGift.title,
+            message: p.rawMessage || unreadGift.message,
+            chips: p.chips || 0,
+            diamonds: p.diamonds || 0
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  async openNotificationsModal() {
+    const modal = document.getElementById('modal-notifications');
+    const body = document.getElementById('notifications-list-body');
+    if (!modal || !body) return;
+    modal.classList.add('open');
+    body.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:20px; font-size:12.5px;">Bildirimler yükleniyor...</div>';
+    if (!this.authToken) {
+      body.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:20px;">Bildirimleri görmek için giriş yapmalısınız.</div>';
+      return;
+    }
+    try {
+      const res = await fetch('/api/notifications', {
+        headers: { 'Authorization': `Bearer ${this.authToken}` }
+      });
+      const d = await res.json();
+      const list = d.notifications || [];
+      this.updateNotificationsBadge(d.unreadCount || 0);
+
+      if (!list.length) {
+        body.innerHTML = '<div style="text-align:center; color:#64748b; padding:28px; font-size:13px;">🔔 Henüz bildiriminiz bulunmuyor.</div>';
+        return;
+      }
+
+      body.innerHTML = list.map(n => {
+        const dt = n.created_at ? new Date(n.created_at).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const pollBtn = (n.type === 'poll' && d.activePoll && Number(d.activePoll.id) === Number(n.payload?.pollId))
+          ? `<button type="button" class="btn btn-gold btn-sm btn-open-poll-from-notif" style="margin-top:6px; align-self:flex-start;">📊 Ankete Katıl / Sonuçları Gör</button>`
+          : '';
+        return `
+          <div class="notif-item-card ${n.is_read ? '' : 'unread'}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="color:#fde047; font-size:13px;">${this.escapeHtml(n.title)}</strong>
+              <span style="font-size:10.5px; color:#94a3b8; white-space:nowrap;">${dt}</span>
+            </div>
+            <div style="font-size:12.5px; color:#e2e8f0; line-height:1.45;">${this.escapeHtml(n.message)}</div>
+            ${pollBtn}
+          </div>
+        `;
+      }).join('');
+
+      body.querySelectorAll('.btn-open-poll-from-notif').forEach(btn => {
+        btn.addEventListener('click', () => {
+          modal.classList.remove('open');
+          if (d.activePoll) {
+            if (this._dismissedPollIds) this._dismissedPollIds.delete(Number(d.activePoll.id));
+            this.showLivePoll(d.activePoll);
+          }
+        });
+      });
+
+      // Açılınca okunmamışları okundu işaretle
+      if ((d.unreadCount || 0) > 0) {
+        fetch('/api/notifications/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({})
+        }).then(() => this.updateNotificationsBadge(0)).catch(() => {});
+      }
+    } catch (e) {
+      body.innerHTML = '<div style="text-align:center; color:#f87171; padding:20px;">Bildirimler yüklenemedi.</div>';
+    }
   }
 
   async openDmModal(friend) {

@@ -338,6 +338,16 @@ class DatabaseManager {
         used INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS user_notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        type TEXT NOT NULL DEFAULT 'info',
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        payload_json TEXT DEFAULT '{}',
+        is_read INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
@@ -1486,6 +1496,78 @@ class DatabaseManager {
     if (!row) return null;
     this.db.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').run(row.id);
     return row;
+  }
+
+  // --- KALICI KULLANICI BİLDİRİMLERİ (ANKET, ÖZEL GÜN HEDİYESİ, SEVİYE, DUYURU) ---
+  addUserNotification({ userId, type = 'info', title, message, payload = {} }) {
+    try {
+      const res = this.db.prepare(`
+        INSERT INTO user_notifications (user_id, type, title, message, payload_json, is_read)
+        VALUES (?, ?, ?, ?, ?, 0)
+      `).run(userId, type, String(title || 'Bildirim'), String(message || ''), JSON.stringify(payload || {}));
+      // Kullanıcı başına son 50 bildirimi tut (RAM & DB dostu)
+      this.db.prepare(`
+        DELETE FROM user_notifications
+        WHERE user_id = ? AND id NOT IN (
+          SELECT id FROM user_notifications WHERE user_id = ? ORDER BY id DESC LIMIT 50
+        )
+      `).run(userId, userId);
+      return Number(res.lastInsertRowid);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  addNotificationForAllUsers({ type = 'info', title, message, payload = {} }) {
+    try {
+      const users = this.db.prepare('SELECT id FROM users WHERE is_banned = 0').all();
+      const stmt = this.db.prepare(`
+        INSERT INTO user_notifications (user_id, type, title, message, payload_json, is_read)
+        VALUES (?, ?, ?, ?, ?, 0)
+      `);
+      const pJson = JSON.stringify(payload || {});
+      for (const u of users) {
+        stmt.run(u.id, type, String(title || 'Bildirim'), String(message || ''), pJson);
+      }
+      return users.length;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  getUserNotifications(userId, limit = 30) {
+    try {
+      const rows = this.db.prepare(`
+        SELECT * FROM user_notifications
+        WHERE user_id = ?
+        ORDER BY id DESC LIMIT ?
+      `).all(userId, limit);
+      const unreadRow = this.db.prepare(`
+        SELECT COUNT(*) as c FROM user_notifications WHERE user_id = ? AND is_read = 0
+      `).get(userId);
+      return {
+        notifications: rows.map(r => ({
+          ...r,
+          payload: (() => { try { return JSON.parse(r.payload_json || '{}'); } catch (e) { return {}; } })()
+        })),
+        unreadCount: unreadRow ? Number(unreadRow.c || 0) : 0
+      };
+    } catch (e) {
+      return { notifications: [], unreadCount: 0 };
+    }
+  }
+
+  markUserNotificationsRead(userId, notifId = null) {
+    try {
+      if (notifId) {
+        this.db.prepare('UPDATE user_notifications SET is_read = 1 WHERE user_id = ? AND id = ?').run(userId, notifId);
+      } else {
+        this.db.prepare('UPDATE user_notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0').run(userId);
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 }
 
