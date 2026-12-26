@@ -2657,6 +2657,7 @@ class AppController {
   // ========================================================
   joinTable(room, asSpectator = false, asPartner = false) {
     this.afkTimeoutCount = 0;
+    this.afkStartedAt = null;
     document.body.classList.add('in-table-mode');
     if (!this.currentUser) {
       this.setUser({ id: 1, username: 'Oyuncu', chips: 100000, diamonds: 500, level: 1, avatar: 'ali.webp' });
@@ -3426,6 +3427,7 @@ class AppController {
 
   leaveTableToLobby() {
     this.afkTimeoutCount = 0;
+    this.afkStartedAt = null;
     document.body.classList.remove('in-table-mode');
     clearInterval(this.turnTimerInterval);
     this.turnTimerInterval = null;
@@ -3842,16 +3844,26 @@ class AppController {
     const hand = this.game.hands[playerIdx];
     if (!hand || hand.length === 0) return;
 
-    // 2 kez üst üste süre biter ve oyuncu taş atmazsa odadan otomatik atılır (Oto Oyna açık değilse)
+    // 5 Dakika boyunca hiç hamle yapılmazsa masadan otomatik çıkarılır (Oto Oyna açık değilse)
     if (playerIdx === 0 && isFromTimeout && !this.autoPlay) {
+      const AFK_KICK_MS = 5 * 60 * 1000; // 5 dakika
+      const now = Date.now();
+      if (!this.afkStartedAt) this.afkStartedAt = now;
       this.afkTimeoutCount = (this.afkTimeoutCount || 0) + 1;
-      if (this.afkTimeoutCount >= 2) {
+      const elapsed = now - this.afkStartedAt;
+      if (elapsed >= AFK_KICK_MS) {
         this.afkTimeoutCount = 0;
-        this.showToast('⏰ 2 kez üst üste hamle yapmadığınız için masadan çıkarıldınız!', true);
+    this.afkStartedAt = null;
+        this.afkStartedAt = null;
+        this.showToast('⏰ 5 dakika boyunca hamle yapmadığınız için masadan çıkarıldınız!', true);
         setTimeout(() => this.leaveTableToLobby(), 600);
         return;
       } else {
-        this.showToast('⚠️ 1. Süre Aşımı! Bir kez daha hamle yapmazsanız masadan atılacaksınız!', true);
+        const remSec = Math.max(1, Math.ceil((AFK_KICK_MS - elapsed) / 1000));
+        const remMin = Math.floor(remSec / 60);
+        const remS = remSec % 60;
+        const remLabel = remMin > 0 ? `${remMin} dk ${remS} sn` : `${remS} sn`;
+        this.showToast(`⚠️ Süre dolduğu için taş otomatik atıldı (${remLabel} daha işlem yapmazsanız masadan çıkarılırsınız).`, true);
       }
     }
 
@@ -5796,6 +5808,7 @@ class AppController {
   handleDiscard() {
     if (!this.game) return;
     this.afkTimeoutCount = 0;
+    this.afkStartedAt = null;
     if (this.game.activePlayer !== 0) {
       this.showToast('Sıra sizde değil!', true);
       return;
@@ -7222,32 +7235,140 @@ class AppController {
   }
 
   playGiftShowcaseAndDock({ sender = 'Oyuncu', targetSeat = -1, targetName = 'tüm masaya', giftIcon = '☕', giftName = 'Tavşan Kanı Çay' }) {
-    const surface = document.querySelector('.table-surface') || document.body;
     const oldStage = document.getElementById('gift-showcase-stage');
     if (oldStage) oldStage.remove();
 
+    // Hızlı peş peşe gönderimlerde TikTok COMBO sayacı (x2, x3...)
+    const now = Date.now();
+    const comboKey = `${sender}|${giftName}`;
+    if (this._lastGiftComboKey === comboKey && (now - (this._lastGiftComboAt || 0)) < 6000) {
+      this._giftComboCount = (this._giftComboCount || 1) + 1;
+    } else {
+      this._lastGiftComboKey = comboKey;
+      this._giftComboCount = 1;
+    }
+    this._lastGiftComboAt = now;
+    const comboCount = this._giftComboCount;
+
+    // Hediye türüne göre özel neon renk paleti & tam ekran parçacık fırtınası
+    const lower = `${giftName} ${giftIcon}`.toLowerCase();
+    let themeCls = 'tt-theme-vip';
+    let particles = [giftIcon, '✨', '🔥', '💎', '👑', '🎉', '⚡', '🌟'];
+    let tagline = targetSeat === -1 ? '🔥 TÜM MASAYA DEV HEDİYE! 🔥' : '⚡ ÖZEL HEDİYE ŞÖLENİ! ⚡';
+    if (lower.includes('çay') || lower.includes('cay') || giftIcon === '☕') {
+      themeCls = 'tt-theme-tea';
+      particles = ['☕', '🫖', '✨', '💨', '🌟', '💛', '🔥', '🍪'];
+      tagline = targetSeat === -1 ? '☕ TAVŞAN KANI ÇAY ŞÖLENİ! ☕' : '☕ SICACIK ÇAY İKRAMI! ☕';
+    } else if (lower.includes('gül') || lower.includes('gul') || lower.includes('çiçek') || giftIcon === '🌹' || giftIcon === '💐') {
+      themeCls = 'tt-theme-rose';
+      particles = ['🌹', '🌺', '💖', '❤️', '✨', '🌸', '💘', '💐'];
+      tagline = '🌹 GÜL YAĞMURU BAŞLADI! 🌹';
+    } else if (lower.includes('nazar') || giftIcon === '🧿') {
+      themeCls = 'tt-theme-nazar';
+      particles = ['🧿', '💙', '⚡', '✨', '💎', '🌀', '🌟', '🛡️'];
+      tagline = '🧿 NAZAR DEĞMESİN ENERJİSİ! 🧿';
+    } else if (lower.includes('çorba') || lower.includes('corba') || lower.includes('kahve') || lower.includes('baklava') || lower.includes('yemek') || giftIcon === '🍲') {
+      themeCls = 'tt-theme-feast';
+      particles = [giftIcon, '🔥', '✨', '😋', '🌟', '💫', '🎉', '🍽️'];
+      tagline = '🔥 MASADA ZİYAFET VAR! 🔥';
+    }
+
+    const safeSender = this.escapeHtml(sender);
+    const safeTarget = this.escapeHtml(targetName);
+    const safeGiftName = this.escapeHtml(giftName);
+    const safeIcon = this.escapeHtml(giftIcon);
+
+    // Coşkulu ses + hafif ekran sarsıntısı
+    try { sound.playFanfare?.(); } catch (e) {}
+    const tableView = document.getElementById('table-view');
+    if (tableView) {
+      tableView.classList.remove('tt-gift-shake');
+      void tableView.offsetWidth;
+      tableView.classList.add('tt-gift-shake');
+      setTimeout(() => tableView.classList.remove('tt-gift-shake'), 650);
+    }
+
     const stage = document.createElement('div');
     stage.id = 'gift-showcase-stage';
-    stage.className = 'gift-showcase-stage';
+    stage.className = `tt-gift-stage ${themeCls}`;
     stage.innerHTML = `
-      <div class="gift-showcase-card">
-        <div class="gift-showcase-ring"></div>
-        <div class="gift-showcase-icon">${giftIcon}</div>
-        <div class="gift-showcase-title">${giftName}</div>
-        <div class="gift-showcase-sub"><b>${sender}</b> ➔ <b>${targetName}</b></div>
+      <div class="tt-gift-aurora"></div>
+      <div class="tt-gift-rays"></div>
+      <div class="tt-gift-rays tt-gift-rays-rev"></div>
+      <div class="tt-shockwave tt-sw-1"></div>
+      <div class="tt-shockwave tt-sw-2"></div>
+      <div class="tt-shockwave tt-sw-3"></div>
+      <div class="tt-particle-layer"></div>
+      <div class="tt-gift-hero">
+        <div class="tt-tagline">${tagline}</div>
+        <div class="tt-hero-orb">
+          <div class="tt-orbit-ring">
+            <span class="tt-orbit-dot d1">✨</span>
+            <span class="tt-orbit-dot d2">⭐</span>
+            <span class="tt-orbit-dot d3">💫</span>
+          </div>
+          <div class="tt-hero-icon">${safeIcon}</div>
+        </div>
+        <div class="tt-gift-ribbon">
+          <div class="tt-ribbon-shine"></div>
+          <div class="tt-ribbon-main">
+            <span class="tt-ribbon-sender">👑 ${safeSender}</span>
+            <span class="tt-ribbon-arrow">➤</span>
+            <span class="tt-ribbon-target">${safeTarget}</span>
+          </div>
+          <div class="tt-ribbon-gift-name">${safeIcon} ${safeGiftName} ${comboCount > 1 ? `<span class="tt-combo-badge">x${comboCount} COMBO!</span>` : ''}</div>
+        </div>
       </div>
     `;
-    surface.appendChild(stage);
+    document.body.appendChild(stage);
 
-    // 1.15 saniye gösterişli orta ekran animasyonu -> sonra koltuk yanına 10 sn sabitle
-    setTimeout(() => {
-      stage.classList.add('fade-out');
+    // 70+ tam ekran uçuşan parçacık & neon konfeti patlaması
+    const pLayer = stage.querySelector('.tt-particle-layer');
+    if (pLayer) {
+      const totalParticles = window.innerWidth < 768 ? 48 : 76;
+      const confettiColors = ['#fde047', '#f43f5e', '#38bdf8', '#a855f7', '#34d399', '#fb923c', '#ffffff'];
+      for (let i = 0; i < totalParticles; i++) {
+        const el = document.createElement('span');
+        const isBurst = i < Math.floor(totalParticles * 0.55);
+        if (isBurst) {
+          el.className = 'tt-p-burst';
+          el.textContent = particles[i % particles.length];
+          const angle = (Math.PI * 2 * i) / Math.floor(totalParticles * 0.55) + (Math.random() - 0.5) * 0.4;
+          const dist = 140 + Math.random() * Math.min(window.innerWidth, window.innerHeight) * 0.55;
+          el.style.setProperty('--tx', `${Math.cos(angle) * dist}px`);
+          el.style.setProperty('--ty', `${Math.sin(angle) * dist}px`);
+          el.style.setProperty('--rot', `${(Math.random() - 0.5) * 540}deg`);
+          el.style.fontSize = `${22 + Math.floor(Math.random() * 28)}px`;
+          el.style.animationDelay = `${(Math.random() * 0.28).toFixed(2)}s`;
+          el.style.animationDuration = `${(1.6 + Math.random() * 1.3).toFixed(2)}s`;
+        } else {
+          el.className = 'tt-p-rain';
+          if (i % 3 === 0) {
+            el.classList.add('tt-p-confetti');
+            el.style.background = confettiColors[i % confettiColors.length];
+          } else {
+            el.textContent = particles[i % particles.length];
+            el.style.fontSize = `${18 + Math.floor(Math.random() * 26)}px`;
+          }
+          el.style.left = `${Math.random() * 100}%`;
+          el.style.setProperty('--drift', `${(Math.random() - 0.5) * 160}px`);
+          el.style.animationDelay = `${(Math.random() * 0.9).toFixed(2)}s`;
+          el.style.animationDuration = `${(1.9 + Math.random() * 1.5).toFixed(2)}s`;
+        }
+        pLayer.appendChild(el);
+      }
+    }
+
+    // 3.3 saniye tam ekran TikTok şöleni -> sonra koltuk yanına sabitle
+    clearTimeout(this._giftShowcaseTimer);
+    this._giftShowcaseTimer = setTimeout(() => {
+      stage.classList.add('tt-fade-out');
       const targets = targetSeat === -1 ? [1, 2, 3] : [targetSeat];
       targets.forEach(s => this.showSeatTeaCup(s, giftIcon, giftName, sender));
       setTimeout(() => {
         if (stage.parentElement) stage.remove();
-      }, 260);
-    }, 1150);
+      }, 450);
+    }, 3300);
   }
 
   showSeatTeaCup(seatIdx, giftIcon = '☕', giftName = 'Tavşan Kanı Çay', sender = '') {
@@ -8818,8 +8939,8 @@ class AppController {
       } catch (e) {}
     });
 
-    // Canlı TV Penceresi Kontrolleri & Üst Bar "📺 TV" Butonu (Ses'in yanında)
-    document.getElementById('btn-top-tv')?.addEventListener('click', async () => {
+    // Canlı TV Penceresi Kontrolleri: Masa Üst Bar "📺 TV" & Lobi Hızlı Bar "📺 Canlı TV"
+    const toggleLiveTvWidget = async () => {
       sound.playClick();
       const w = document.getElementById('tv-broadcast-widget');
       if (w && w.style.display !== 'none') {
@@ -8830,21 +8951,23 @@ class AppController {
       try {
         const res = await fetch('/api/tv/status');
         const data = await res.json();
-        if (data.success && data.tv && data.tv.enabled && data.tv.url) {
-          this.applyTvBroadcast(data.tv);
+        if (data.success && data.tv && (data.tv.active || data.tv.enabled) && data.tv.url) {
+          this.applyTvBroadcast({ ...data.tv, active: true });
           const b = document.getElementById('tv-widget-body');
           if (b) b.style.display = 'block';
           return;
         }
       } catch (e) {}
-      if (this.activeTvState && this.activeTvState.enabled && this.activeTvState.url) {
-        this.applyTvBroadcast(this.activeTvState);
+      if (this.activeTvState && (this.activeTvState.active || this.activeTvState.enabled) && this.activeTvState.url) {
+        this.applyTvBroadcast({ ...this.activeTvState, active: true });
         const b = document.getElementById('tv-widget-body');
         if (b) b.style.display = 'block';
       } else {
         this.showToast('📺 Şu an aktif canlı TV yayını yok. Yönetici yayın başlattığında buradan izleyebilirsiniz.');
       }
-    });
+    };
+    document.getElementById('btn-top-tv')?.addEventListener('click', toggleLiveTvWidget);
+    document.getElementById('btn-lobby-tv')?.addEventListener('click', toggleLiveTvWidget);
 
     document.getElementById('btn-tv-close')?.addEventListener('click', () => {
       this.destroyTvPlayer();
@@ -10089,6 +10212,9 @@ class AppController {
     const bump = () => {
       this._lastActivityAt = Date.now();
       this._idleWarningShown = false;
+      this.afkStartedAt = null;
+      this.afkTimeoutCount = 0;
+    this.afkStartedAt = null;
     };
     ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => {
       document.addEventListener(ev, bump, { passive: true });
