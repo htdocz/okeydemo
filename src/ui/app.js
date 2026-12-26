@@ -7236,12 +7236,15 @@ class AppController {
 
   playGiftShowcaseAndDock({ sender = 'Oyuncu', targetSeat = -1, targetName = 'tüm masaya', giftIcon = '☕', giftName = 'Tavşan Kanı Çay' }) {
     const oldStage = document.getElementById('gift-showcase-stage');
-    if (oldStage) oldStage.remove();
+    if (oldStage) {
+      if (oldStage._rafId) cancelAnimationFrame(oldStage._rafId);
+      oldStage.remove();
+    }
 
     // Hızlı peş peşe gönderimlerde TikTok COMBO sayacı (x2, x3...)
     const now = Date.now();
     const comboKey = `${sender}|${giftName}`;
-    if (this._lastGiftComboKey === comboKey && (now - (this._lastGiftComboAt || 0)) < 6000) {
+    if (this._lastGiftComboKey === comboKey && (now - (this._lastGiftComboAt || 0)) < 6500) {
       this._giftComboCount = (this._giftComboCount || 1) + 1;
     } else {
       this._lastGiftComboKey = comboKey;
@@ -7250,33 +7253,233 @@ class AppController {
     this._lastGiftComboAt = now;
     const comboCount = this._giftComboCount;
 
-    // Hediye türüne göre özel neon renk paleti & tam ekran parçacık fırtınası
     const lower = `${giftName} ${giftIcon}`.toLowerCase();
-    let themeCls = 'tt-theme-vip';
-    let particles = [giftIcon, '✨', '🔥', '💎', '👑', '🎉', '⚡', '🌟'];
-    let tagline = targetSeat === -1 ? '🔥 TÜM MASAYA DEV HEDİYE! 🔥' : '⚡ ÖZEL HEDİYE ŞÖLENİ! ⚡';
-    if (lower.includes('çay') || lower.includes('cay') || giftIcon === '☕') {
-      themeCls = 'tt-theme-tea';
-      particles = ['☕', '🫖', '✨', '💨', '🌟', '💛', '🔥', '🍪'];
-      tagline = targetSeat === -1 ? '☕ TAVŞAN KANI ÇAY ŞÖLENİ! ☕' : '☕ SICACIK ÇAY İKRAMI! ☕';
-    } else if (lower.includes('gül') || lower.includes('gul') || lower.includes('çiçek') || giftIcon === '🌹' || giftIcon === '💐') {
-      themeCls = 'tt-theme-rose';
-      particles = ['🌹', '🌺', '💖', '❤️', '✨', '🌸', '💘', '💐'];
-      tagline = '🌹 GÜL YAĞMURU BAŞLADI! 🌹';
-    } else if (lower.includes('nazar') || giftIcon === '🧿') {
-      themeCls = 'tt-theme-nazar';
-      particles = ['🧿', '💙', '⚡', '✨', '💎', '🌀', '🌟', '🛡️'];
-      tagline = '🧿 NAZAR DEĞMESİN ENERJİSİ! 🧿';
-    } else if (lower.includes('çorba') || lower.includes('corba') || lower.includes('kahve') || lower.includes('baklava') || lower.includes('yemek') || giftIcon === '🍲') {
-      themeCls = 'tt-theme-feast';
-      particles = [giftIcon, '🔥', '✨', '😋', '🌟', '💫', '🎉', '🍽️'];
-      tagline = '🔥 MASADA ZİYAFET VAR! 🔥';
-    }
+    let kind = 'crown';
+    if (lower.includes('havai') || lower.includes('fişek') || lower.includes('fisek') || giftIcon === '🎆') kind = 'firework';
+    else if (lower.includes('kahve') || giftIcon === '🍵') kind = 'coffee';
+    else if (lower.includes('çay') || lower.includes('cay') || giftIcon === '☕') kind = 'tea';
+    else if (lower.includes('buket') || giftIcon === '💐') kind = 'bouquet';
+    else if (lower.includes('gül') || lower.includes('gul') || giftIcon === '🌹') kind = 'rose';
+    else if (lower.includes('nazar') || giftIcon === '🧿') kind = 'nazar';
+    else if (lower.includes('taç') || lower.includes('tac') || giftIcon === '👑') kind = 'crown';
 
     const safeSender = this.escapeHtml(sender);
     const safeTarget = this.escapeHtml(targetName);
     const safeGiftName = this.escapeHtml(giftName);
     const safeIcon = this.escapeHtml(giftIcon);
+
+    const cfgMap = {
+      tea: {
+        theme: 'tt-theme-tea',
+        tagline: targetSeat === -1 ? '☕ TAVŞAN KANI ÇAY SERVİSİ! ☕' : '☕ SICACIK İNCE BELLİ ÇAY! ☕',
+        particles: ['☕', '✨', '💨', '💛', '🌟', '🍪'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-tea">
+            <svg viewBox="0 0 260 230" class="tt-svg-scene" aria-hidden="true">
+              <defs>
+                <linearGradient id="teaLiquidGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f59e0b"/>
+                  <stop offset="45%" stop-color="#b91c1c"/>
+                  <stop offset="100%" stop-color="#6b0f0f"/>
+                </linearGradient>
+                <linearGradient id="copperGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fde68a"/>
+                  <stop offset="50%" stop-color="#d97706"/>
+                  <stop offset="100%" stop-color="#78350f"/>
+                </linearGradient>
+                <clipPath id="teaGlassClip">
+                  <path d="M98,108 C94,132 103,144 103,160 C103,178 96,192 104,200 L156,200 C164,192 157,178 157,160 C157,144 166,132 162,108 Z"/>
+                </clipPath>
+              </defs>
+              <!-- Çaydanlık (eğilip çay doldurur) -->
+              <g class="tt-teapot-group">
+                <ellipse cx="195" cy="56" rx="34" ry="26" fill="url(#copperGrad)" stroke="#fef3c7" stroke-width="2"/>
+                <path d="M166,52 Q142,46 132,68" fill="none" stroke="url(#copperGrad)" stroke-width="8" stroke-linecap="round"/>
+                <path d="M227,44 Q246,56 226,70" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linecap="round"/>
+                <ellipse cx="195" cy="31" rx="18" ry="6" fill="#fbbf24" stroke="#fef3c7" stroke-width="1.5"/>
+                <circle cx="195" cy="24" r="5" fill="#fef08a"/>
+              </g>
+              <!-- Dökülen Tavşan Kanı Çay Akışı -->
+              <path class="tt-pour-stream" d="M132,68 Q128,118 130,196" fill="none" stroke="url(#teaLiquidGrad)" stroke-width="6.5" stroke-linecap="round"/>
+              <!-- Çay Tabağı -->
+              <ellipse cx="130" cy="204" rx="52" ry="11" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+              <ellipse cx="130" cy="202" rx="36" ry="6" fill="#cbd5e1"/>
+              <!-- İnce Belli Çay Bardağı Dolumu -->
+              <g clip-path="url(#teaGlassClip)">
+                <rect class="tt-tea-fill" x="88" y="108" width="84" height="96" fill="url(#teaLiquidGrad)"/>
+                <ellipse class="tt-tea-surface" cx="130" cy="116" rx="32" ry="5" fill="#fbbf24" opacity="0.65"/>
+              </g>
+              <!-- Cam Bardak Çerçevesi ve Parlaması -->
+              <path d="M98,108 C94,132 103,144 103,160 C103,178 96,192 104,200 L156,200 C164,192 157,178 157,160 C157,144 166,132 162,108 Z" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.88)" stroke-width="3"/>
+              <path d="M107,118 C105,134 111,148 110,184" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="3" stroke-linecap="round"/>
+              <!-- Yükselen Buharlar -->
+              <path class="tt-steam s1" d="M114,98 Q106,80 116,64" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="3.5" stroke-linecap="round"/>
+              <path class="tt-steam s2" d="M130,96 Q139,76 128,58" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="3.5" stroke-linecap="round"/>
+              <path class="tt-steam s3" d="M146,98 Q154,80 144,64" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </div>`
+      },
+      coffee: {
+        theme: 'tt-theme-coffee',
+        tagline: '🍵 BOL KÖPÜKLÜ TÜRK KAHVESİ! 🍵',
+        particles: ['☕', '🍵', '✨', '💨', '🌟', '🍫'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-coffee">
+            <svg viewBox="0 0 260 230" class="tt-svg-scene" aria-hidden="true">
+              <defs>
+                <linearGradient id="coffeeGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#d6a97a"/>
+                  <stop offset="22%" stop-color="#5c2d16"/>
+                  <stop offset="100%" stop-color="#291208"/>
+                </linearGradient>
+                <linearGradient id="cezveGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fde68a"/>
+                  <stop offset="55%" stop-color="#b45309"/>
+                  <stop offset="100%" stop-color="#451a03"/>
+                </linearGradient>
+                <clipPath id="coffeeCupClip">
+                  <path d="M90,126 L170,126 C168,176 154,196 130,196 C106,196 92,176 90,126 Z"/>
+                </clipPath>
+              </defs>
+              <!-- Bakır Cezve -->
+              <g class="tt-teapot-group">
+                <path d="M168,38 L216,38 L224,78 L160,78 Z" fill="url(#cezveGrad)" stroke="#fef3c7" stroke-width="2"/>
+                <line x1="216" y1="48" x2="252" y2="28" stroke="#78350f" stroke-width="7" stroke-linecap="round"/>
+              </g>
+              <!-- Dökülen Kahve -->
+              <path class="tt-pour-stream" d="M160,64 Q134,104 130,185" fill="none" stroke="#451a03" stroke-width="7" stroke-linecap="round"/>
+              <!-- Fincan Tabağı -->
+              <ellipse cx="130" cy="200" rx="56" ry="12" fill="#f8fafc" stroke="#d4af37" stroke-width="2.5"/>
+              <!-- Fincan İçi Kahve & Bol Köpük Dolumu -->
+              <g clip-path="url(#coffeeCupClip)">
+                <rect class="tt-tea-fill" x="86" y="126" width="88" height="74" fill="url(#coffeeGrad)"/>
+                <ellipse class="tt-coffee-foam" cx="130" cy="134" rx="38" ry="8" fill="#e7c697"/>
+              </g>
+              <!-- Fincan Gövdesi ve Kulpu -->
+              <path d="M90,126 L170,126 C168,176 154,196 130,196 C106,196 92,176 90,126 Z" fill="rgba(255,255,255,0.1)" stroke="#fde68a" stroke-width="3.5"/>
+              <path d="M168,136 C192,136 192,172 162,174" fill="none" stroke="#fde68a" stroke-width="5" stroke-linecap="round"/>
+              <!-- Mis Gibi Buhar -->
+              <path class="tt-steam s1" d="M112,116 Q104,96 116,78" fill="none" stroke="rgba(255,248,220,0.8)" stroke-width="3.5" stroke-linecap="round"/>
+              <path class="tt-steam s2" d="M132,114 Q142,92 130,72" fill="none" stroke="rgba(255,248,220,0.85)" stroke-width="3.5" stroke-linecap="round"/>
+              <path class="tt-steam s3" d="M150,116 Q158,96 146,78" fill="none" stroke="rgba(255,248,220,0.75)" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </div>`
+      },
+      rose: {
+        theme: 'tt-theme-rose',
+        tagline: '🌹 AÇAN KIRMIZI GÜLLER ŞÖLENİ! 🌹',
+        particles: ['🌹', '🌺', '💖', '❤️', '🌸', '✨', '💘'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-rose">
+            <svg viewBox="0 0 240 240" class="tt-svg-scene" aria-hidden="true">
+              <defs>
+                <radialGradient id="roseOuter" cx="50%" cy="40%" r="60%">
+                  <stop offset="0%" stop-color="#fb7185"/>
+                  <stop offset="65%" stop-color="#e11d48"/>
+                  <stop offset="100%" stop-color="#881337"/>
+                </radialGradient>
+                <radialGradient id="roseInner" cx="50%" cy="45%" r="60%">
+                  <stop offset="0%" stop-color="#fda4af"/>
+                  <stop offset="55%" stop-color="#f43f5e"/>
+                  <stop offset="100%" stop-color="#9f1239"/>
+                </radialGradient>
+              </defs>
+              <!-- Yeşil Yapraklar -->
+              <g class="tt-rose-leaves">
+                <ellipse cx="72" cy="148" rx="34" ry="14" transform="rotate(-32 72 148)" fill="#15803d" stroke="#4ade80" stroke-width="1.5"/>
+                <ellipse cx="168" cy="148" rx="34" ry="14" transform="rotate(32 168 148)" fill="#15803d" stroke="#4ade80" stroke-width="1.5"/>
+                <ellipse cx="120" cy="176" rx="16" ry="30" fill="#166534" stroke="#4ade80" stroke-width="1.5"/>
+              </g>
+              <!-- Dış Taç Yapraklar (Açılır) -->
+              <g class="tt-rose-layer-1">
+                <ellipse cx="120" cy="68" rx="34" ry="44" fill="url(#roseOuter)" stroke="#fecdd3" stroke-width="1.2"/>
+                <ellipse cx="120" cy="68" rx="34" ry="44" transform="rotate(72 120 120)" fill="url(#roseOuter)" stroke="#fecdd3" stroke-width="1.2"/>
+                <ellipse cx="120" cy="68" rx="34" ry="44" transform="rotate(144 120 120)" fill="url(#roseOuter)" stroke="#fecdd3" stroke-width="1.2"/>
+                <ellipse cx="120" cy="68" rx="34" ry="44" transform="rotate(216 120 120)" fill="url(#roseOuter)" stroke="#fecdd3" stroke-width="1.2"/>
+                <ellipse cx="120" cy="68" rx="34" ry="44" transform="rotate(288 120 120)" fill="url(#roseOuter)" stroke="#fecdd3" stroke-width="1.2"/>
+              </g>
+              <!-- Orta Taç Yapraklar -->
+              <g class="tt-rose-layer-2">
+                <ellipse cx="120" cy="84" rx="26" ry="34" transform="rotate(36 120 120)" fill="url(#roseInner)" stroke="#ffe4e6" stroke-width="1.2"/>
+                <ellipse cx="120" cy="84" rx="26" ry="34" transform="rotate(108 120 120)" fill="url(#roseInner)" stroke="#ffe4e6" stroke-width="1.2"/>
+                <ellipse cx="120" cy="84" rx="26" ry="34" transform="rotate(180 120 120)" fill="url(#roseInner)" stroke="#ffe4e6" stroke-width="1.2"/>
+                <ellipse cx="120" cy="84" rx="26" ry="34" transform="rotate(252 120 120)" fill="url(#roseInner)" stroke="#ffe4e6" stroke-width="1.2"/>
+                <ellipse cx="120" cy="84" rx="26" ry="34" transform="rotate(324 120 120)" fill="url(#roseInner)" stroke="#ffe4e6" stroke-width="1.2"/>
+              </g>
+              <!-- İç Gonca Spiral -->
+              <g class="tt-rose-core">
+                <circle cx="120" cy="120" r="24" fill="#be123c" stroke="#fda4af" stroke-width="2"/>
+                <path d="M120,120 C124,114 132,118 128,126 C122,135 108,131 110,118 C112,106 132,104 136,118" fill="none" stroke="#ffe4e6" stroke-width="3" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>`
+      },
+      bouquet: {
+        theme: 'tt-theme-bouquet',
+        tagline: '💐 ÇİÇEK BUKETİ BAHAR ŞÖLENİ! 💐',
+        particles: ['💐', '🌷', '🌸', '🌺', '🌻', '🦋', '✨', '💖'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-bouquet">
+            <span class="tt-bq-fl f1">🌹</span>
+            <span class="tt-bq-fl f2">🌷</span>
+            <span class="tt-bq-fl f3">🌻</span>
+            <span class="tt-bq-fl f4">🌺</span>
+            <span class="tt-bq-fl f5">🌸</span>
+            <span class="tt-bq-main">💐</span>
+          </div>`
+      },
+      firework: {
+        theme: 'tt-theme-firework',
+        tagline: '🎆 HAVAİ FİŞEK GÖSTERİSİ! 🎆',
+        particles: [],
+        duration: 4000,
+        useFireworksCanvas: true,
+        heroHtml: `
+          <div class="tt-scene-firework-badge">
+            <div class="tt-fw-center-emoji">🎆</div>
+          </div>`
+      },
+      nazar: {
+        theme: 'tt-theme-nazar',
+        tagline: '🧿 NAZAR BONCUĞU ENERJİ KALKANI! 🧿',
+        particles: ['🧿', '💙', '⚡', '✨', '💎', '🌟'],
+        duration: 3500,
+        heroHtml: `
+          <div class="tt-scene-nazar">
+            <div class="tt-nazar-ring r1"></div>
+            <div class="tt-nazar-ring r2"></div>
+            <div class="tt-nazar-eye">
+              <div class="tt-nazar-white">
+                <div class="tt-nazar-cyan">
+                  <div class="tt-nazar-pupil"></div>
+                </div>
+              </div>
+            </div>
+          </div>`
+      },
+      crown: {
+        theme: 'tt-theme-vip',
+        tagline: targetSeat === -1 ? '👑 KRALLARA LAYIK DEV HEDİYE! 👑' : '👑 ALTIN TAÇ TAKILDI! 👑',
+        particles: ['👑', '💎', '🪙', '✨', '🌟', '🔥', '⚡'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-crown">
+            <div class="tt-crown-halo"></div>
+            <div class="tt-crown-orbit">
+              <span class="tt-orbit-dot d1">✨</span>
+              <span class="tt-orbit-dot d2">💎</span>
+              <span class="tt-orbit-dot d3">⭐</span>
+            </div>
+            <div class="tt-crown-icon">${safeIcon}</div>
+          </div>`
+      }
+    };
+
+    const cfg = cfgMap[kind] || cfgMap.crown;
 
     // Coşkulu ses + hafif ekran sarsıntısı
     try { sound.playFanfare?.(); } catch (e) {}
@@ -7285,30 +7488,21 @@ class AppController {
       tableView.classList.remove('tt-gift-shake');
       void tableView.offsetWidth;
       tableView.classList.add('tt-gift-shake');
-      setTimeout(() => tableView.classList.remove('tt-gift-shake'), 650);
+      setTimeout(() => tableView.classList.remove('tt-gift-shake'), 600);
     }
 
     const stage = document.createElement('div');
     stage.id = 'gift-showcase-stage';
-    stage.className = `tt-gift-stage ${themeCls}`;
+    stage.className = `tt-gift-stage ${cfg.theme} tt-kind-${kind}`;
     stage.innerHTML = `
       <div class="tt-gift-aurora"></div>
-      <div class="tt-gift-rays"></div>
-      <div class="tt-gift-rays tt-gift-rays-rev"></div>
+      ${cfg.useFireworksCanvas ? '<canvas class="tt-fw-canvas"></canvas>' : '<div class="tt-gift-rays"></div>'}
       <div class="tt-shockwave tt-sw-1"></div>
       <div class="tt-shockwave tt-sw-2"></div>
-      <div class="tt-shockwave tt-sw-3"></div>
       <div class="tt-particle-layer"></div>
       <div class="tt-gift-hero">
-        <div class="tt-tagline">${tagline}</div>
-        <div class="tt-hero-orb">
-          <div class="tt-orbit-ring">
-            <span class="tt-orbit-dot d1">✨</span>
-            <span class="tt-orbit-dot d2">⭐</span>
-            <span class="tt-orbit-dot d3">💫</span>
-          </div>
-          <div class="tt-hero-icon">${safeIcon}</div>
-        </div>
+        <div class="tt-tagline">${cfg.tagline}</div>
+        <div class="tt-hero-stage">${cfg.heroHtml}</div>
         <div class="tt-gift-ribbon">
           <div class="tt-ribbon-shine"></div>
           <div class="tt-ribbon-main">
@@ -7322,53 +7516,173 @@ class AppController {
     `;
     document.body.appendChild(stage);
 
-    // 70+ tam ekran uçuşan parçacık & neon konfeti patlaması
+    // 1) HAVAİ FİŞEK ÖZEL GERÇEK FİZİKLİ CANVAS MOTORU (Roketler fırlayıp gökyüzünde patlar!)
+    if (cfg.useFireworksCanvas) {
+      const canvas = stage.querySelector('.tt-fw-canvas');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.scale(dpr, dpr);
+
+        const palettes = [
+          ['#fde047', '#f59e0b', '#ffffff'],
+          ['#f43f5e', '#fb7185', '#fde047'],
+          ['#38bdf8', '#22d3ee', '#ffffff'],
+          ['#c084fc', '#f472b6', '#fde047'],
+          ['#34d399', '#a3e635', '#ffffff']
+        ];
+        const rockets = [];
+        const sparks = [];
+        const launchRocket = (delayMs, xFrac, targetYFrac) => {
+          setTimeout(() => {
+            if (!stage.parentElement) return;
+            const pal = palettes[Math.floor(Math.random() * palettes.length)];
+            rockets.push({
+              x: w * xFrac,
+              y: h + 10,
+              vx: (Math.random() - 0.5) * 2.2,
+              vy: -(h * (1 - targetYFrac)) / 24,
+              targetY: h * targetYFrac,
+              pal,
+              trail: []
+            });
+          }, delayMs);
+        };
+        // 10 ardışık havai fişek roketi!
+        launchRocket(0, 0.22, 0.28);
+        launchRocket(160, 0.78, 0.26);
+        launchRocket(320, 0.50, 0.20);
+        launchRocket(620, 0.32, 0.34);
+        launchRocket(780, 0.68, 0.32);
+        launchRocket(1050, 0.16, 0.36);
+        launchRocket(1220, 0.84, 0.34);
+        launchRocket(1500, 0.44, 0.24);
+        launchRocket(1720, 0.58, 0.22);
+        launchRocket(2050, 0.50, 0.30);
+
+        const explode = (rx, ry, pal) => {
+          const count = window.innerWidth < 768 ? 55 : 85;
+          for (let i = 0; i < count; i++) {
+            const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+            const spd = 2.2 + Math.random() * 7.8;
+            sparks.push({
+              x: rx,
+              y: ry,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              alpha: 1,
+              decay: 0.013 + Math.random() * 0.015,
+              color: pal[i % pal.length],
+              size: 2.2 + Math.random() * 2.8,
+              twinkle: Math.random() > 0.5
+            });
+          }
+        };
+
+        const tick = () => {
+          if (!stage.parentElement) return;
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.20)';
+          ctx.fillRect(0, 0, w, h);
+          ctx.globalCompositeOperation = 'lighter';
+
+          for (let i = rockets.length - 1; i >= 0; i--) {
+            const r = rockets[i];
+            r.trail.push({ x: r.x, y: r.y });
+            if (r.trail.length > 8) r.trail.shift();
+            r.x += r.vx;
+            r.y += r.vy;
+            r.vy *= 0.985;
+            for (let t = 0; t < r.trail.length; t++) {
+              ctx.beginPath();
+              ctx.arc(r.trail[t].x, r.trail[t].y, (t / r.trail.length) * 3.5, 0, Math.PI * 2);
+              ctx.fillStyle = r.pal[0];
+              ctx.globalAlpha = (t / r.trail.length) * 0.85;
+              ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+            if (r.y <= r.targetY || r.vy > -1.5) {
+              explode(r.x, r.y, r.pal);
+              rockets.splice(i, 1);
+            }
+          }
+
+          for (let i = sparks.length - 1; i >= 0; i--) {
+            const s = sparks[i];
+            s.x += s.vx;
+            s.y += s.vy;
+            s.vx *= 0.975;
+            s.vy = s.vy * 0.975 + 0.11; // yerçekimi
+            s.alpha -= s.decay;
+            if (s.alpha <= 0.02) {
+              sparks.splice(i, 1);
+              continue;
+            }
+            ctx.globalAlpha = s.twinkle ? Math.max(0.1, s.alpha * (0.65 + Math.random() * 0.35)) : s.alpha;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+            ctx.fillStyle = s.color;
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          stage._rafId = requestAnimationFrame(tick);
+        };
+        stage._rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    // 2) Diğer hediyeler için türe özel parçacık yağmuru / fırtınası
     const pLayer = stage.querySelector('.tt-particle-layer');
-    if (pLayer) {
-      const totalParticles = window.innerWidth < 768 ? 48 : 76;
-      const confettiColors = ['#fde047', '#f43f5e', '#38bdf8', '#a855f7', '#34d399', '#fb923c', '#ffffff'];
+    if (pLayer && cfg.particles.length > 0) {
+      const totalParticles = window.innerWidth < 768 ? 42 : 68;
+      const confettiColors = ['#fde047', '#f43f5e', '#38bdf8', '#a855f7', '#34d399', '#fb923c'];
       for (let i = 0; i < totalParticles; i++) {
         const el = document.createElement('span');
-        const isBurst = i < Math.floor(totalParticles * 0.55);
+        const isBurst = i < Math.floor(totalParticles * 0.45);
         if (isBurst) {
           el.className = 'tt-p-burst';
-          el.textContent = particles[i % particles.length];
-          const angle = (Math.PI * 2 * i) / Math.floor(totalParticles * 0.55) + (Math.random() - 0.5) * 0.4;
-          const dist = 140 + Math.random() * Math.min(window.innerWidth, window.innerHeight) * 0.55;
+          el.textContent = cfg.particles[i % cfg.particles.length];
+          const angle = (Math.PI * 2 * i) / Math.floor(totalParticles * 0.45) + (Math.random() - 0.5) * 0.35;
+          const dist = 150 + Math.random() * Math.min(window.innerWidth, window.innerHeight) * 0.52;
           el.style.setProperty('--tx', `${Math.cos(angle) * dist}px`);
           el.style.setProperty('--ty', `${Math.sin(angle) * dist}px`);
-          el.style.setProperty('--rot', `${(Math.random() - 0.5) * 540}deg`);
-          el.style.fontSize = `${22 + Math.floor(Math.random() * 28)}px`;
-          el.style.animationDelay = `${(Math.random() * 0.28).toFixed(2)}s`;
-          el.style.animationDuration = `${(1.6 + Math.random() * 1.3).toFixed(2)}s`;
+          el.style.setProperty('--rot', `${(Math.random() - 0.5) * 420}deg`);
+          el.style.fontSize = `${20 + Math.floor(Math.random() * 26)}px`;
+          el.style.animationDelay = `${(Math.random() * 0.35).toFixed(2)}s`;
+          el.style.animationDuration = `${(1.8 + Math.random() * 1.2).toFixed(2)}s`;
         } else {
           el.className = 'tt-p-rain';
-          if (i % 3 === 0) {
+          if (kind === 'crown' && i % 4 === 0) {
             el.classList.add('tt-p-confetti');
             el.style.background = confettiColors[i % confettiColors.length];
           } else {
-            el.textContent = particles[i % particles.length];
-            el.style.fontSize = `${18 + Math.floor(Math.random() * 26)}px`;
+            el.textContent = cfg.particles[i % cfg.particles.length];
+            el.style.fontSize = `${18 + Math.floor(Math.random() * 24)}px`;
           }
           el.style.left = `${Math.random() * 100}%`;
-          el.style.setProperty('--drift', `${(Math.random() - 0.5) * 160}px`);
-          el.style.animationDelay = `${(Math.random() * 0.9).toFixed(2)}s`;
-          el.style.animationDuration = `${(1.9 + Math.random() * 1.5).toFixed(2)}s`;
+          el.style.setProperty('--drift', `${(Math.random() - 0.5) * 140}px`);
+          el.style.animationDelay = `${(Math.random() * 1.0).toFixed(2)}s`;
+          el.style.animationDuration = `${(2.0 + Math.random() * 1.4).toFixed(2)}s`;
         }
         pLayer.appendChild(el);
       }
     }
 
-    // 3.3 saniye tam ekran TikTok şöleni -> sonra koltuk yanına sabitle
+    // Şölen sonrası koltuk yanına sabitle
     clearTimeout(this._giftShowcaseTimer);
     this._giftShowcaseTimer = setTimeout(() => {
       stage.classList.add('tt-fade-out');
       const targets = targetSeat === -1 ? [1, 2, 3] : [targetSeat];
       targets.forEach(s => this.showSeatTeaCup(s, giftIcon, giftName, sender));
       setTimeout(() => {
+        if (stage._rafId) cancelAnimationFrame(stage._rafId);
         if (stage.parentElement) stage.remove();
       }, 450);
-    }, 3300);
+    }, cfg.duration || 3500);
   }
 
   showSeatTeaCup(seatIdx, giftIcon = '☕', giftName = 'Tavşan Kanı Çay', sender = '') {
