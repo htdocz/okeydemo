@@ -68,13 +68,14 @@ class AuthManager {
     return crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
   }
 
-  // Kullanıcı Kaydı (Register — Kullanıcı Adı + Şifre + E-posta + Sözleşme Onayı)
-  register({ username, password, email = '', avatar = 'ali.webp', acceptedTerms = true }) {
+  // Kullanıcı Kaydı (Register — Kullanıcı Adı + Şifre + E-posta + Sözleşme Onayı + Referans Kodu)
+  register({ username, password, email = '', avatar = 'ali.webp', acceptedTerms = true, referralCode = '' }) {
     if (acceptedTerms === false) {
       return { success: false, reason: 'Kayıt olmak için Üyelik Sözleşmesi, Gizlilik Politikası ve KVKK metnini okuyup onaylamanız gerekmektedir.' };
     }
     const cleanUsername = this.sanitizeInput(username);
     const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawRef = String(referralCode || '').trim();
     if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 20) {
       return { success: false, reason: 'Kullanıcı adı 3 ile 20 karakter arasında olmalıdır.' };
     }
@@ -91,6 +92,30 @@ class AuthManager {
     const existing = dbManager.getUserByUsername(cleanUsername);
     if (existing) {
       return { success: false, reason: 'Bu kullanıcı adı zaten alınmış!' };
+    }
+
+    // Referans kodu ön doğrulaması (hesap açmadan önce doğrula ki hatalı kodla boş hesap oluşmasın)
+    let matchedAdminRef = null;
+    let matchedInviter = null;
+    if (rawRef) {
+      const adminRef = dbManager.getReferralCodeByCode(rawRef);
+      if (adminRef) {
+        if (!adminRef.active) {
+          return { success: false, reason: 'Bu referans kodu şu an pasif durumda!' };
+        }
+        const maxUses = Number(adminRef.max_uses || 0);
+        if (maxUses > 0 && Number(adminRef.used_count || 0) >= maxUses) {
+          return { success: false, reason: 'Bu referans kodunun kullanım limiti dolmuş!' };
+        }
+        matchedAdminRef = adminRef;
+      } else {
+        const inv = dbManager.getUserByUsername(rawRef);
+        if (inv && inv.username.toLowerCase() !== cleanUsername.toLowerCase()) {
+          matchedInviter = inv;
+        } else {
+          return { success: false, reason: 'Geçersiz veya süresi dolmuş referans kodu!' };
+        }
+      }
     }
 
     const salt = crypto.randomBytes(16).toString('hex');
@@ -114,10 +139,36 @@ class AuthManager {
       try { dbManager.updateUserEmail(userId, cleanEmail); } catch (e) {}
     }
 
+    let referralBonus = null;
+    if (matchedAdminRef) {
+      const refRes = dbManager.applyReferralCodeToUser(matchedAdminRef.code, userId);
+      if (refRes.success) {
+        referralBonus = {
+          code: refRes.code,
+          label: refRes.label || 'Referans Kodu',
+          chips: refRes.chips,
+          diamonds: refRes.diamonds
+        };
+      }
+    } else if (matchedInviter) {
+      try {
+        dbManager.setUserReferredBy(userId, matchedInviter.username);
+        dbManager.updateUserChips(matchedInviter.id, 25000);
+        dbManager.updateUserChips(userId, 25000);
+        dbManager.addFriend(userId, matchedInviter.id);
+        referralBonus = {
+          code: matchedInviter.username,
+          label: 'Arkadaş Daveti',
+          chips: 25000,
+          diamonds: 0
+        };
+      } catch (e) {}
+    }
+
     const user = dbManager.getUserById(userId);
     const token = this.createSession(user);
 
-    return { success: true, token, user };
+    return { success: true, token, user, referralBonus };
   }
 
   // Kullanıcı Girişi (Login)

@@ -1271,24 +1271,81 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, message: 'E-posta adresiniz kaydedildi!', user: updated });
   }
 
-  // Arkadaş Davet Linki (Referral) Bonusu
+  // Arkadaş Davet Linki & Admin Referans Kodu Doğrulama (Herkese Açık)
+  if (pathname === '/api/referrals/validate' && req.method === 'GET') {
+    const rawCode = (parsedUrl.searchParams.get('code') || '').trim();
+    if (!rawCode) return sendJson(res, 200, { success: true, valid: false, reason: 'Kod boş.' });
+    const adminRef = dbManager.getReferralCodeByCode(rawCode);
+    if (adminRef) {
+      const maxUses = Number(adminRef.max_uses || 0);
+      const used = Number(adminRef.used_count || 0);
+      if (!adminRef.active) {
+        return sendJson(res, 200, { success: true, valid: false, reason: 'Bu referans kodu şu an pasif.' });
+      }
+      if (maxUses > 0 && used >= maxUses) {
+        return sendJson(res, 200, { success: true, valid: false, reason: 'Bu referans kodunun kullanım limiti dolmuş.' });
+      }
+      return sendJson(res, 200, {
+        success: true,
+        valid: true,
+        kind: 'admin',
+        code: adminRef.code,
+        label: adminRef.label || '',
+        reward_chips: Number(adminRef.reward_chips || 0),
+        reward_diamonds: Number(adminRef.reward_diamonds || 0)
+      });
+    }
+    const inviter = dbManager.getUserByUsername(rawCode);
+    if (inviter) {
+      return sendJson(res, 200, {
+        success: true,
+        valid: true,
+        kind: 'user',
+        code: inviter.username,
+        label: 'Arkadaş Daveti',
+        reward_chips: 25000,
+        reward_diamonds: 0
+      });
+    }
+    return sendJson(res, 200, { success: true, valid: false, reason: 'Geçersiz veya süresi dolmuş referans kodu.' });
+  }
+
+  // Arkadaş Davet Linki (Referral) & Admin Referans Kodu Kullanma
   if (pathname === '/api/user/claim-referral' && req.method === 'POST') {
     const user = authManager.authenticateRequest(req);
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    if (user.referred_by) {
+      return sendJson(res, 400, { success: false, reason: 'Zaten bir referans / davet kodu kullandınız.' });
+    }
     const body = await parseJsonBody(req);
-    const refUser = (body.ref || '').trim();
-    if (!refUser || refUser.toLowerCase() === user.username.toLowerCase()) {
+    const refCode = (body.ref || body.code || '').trim();
+    if (!refCode || refCode.toLowerCase() === user.username.toLowerCase()) {
       return sendJson(res, 400, { success: false, reason: 'Geçersiz davet kodu.' });
     }
-    const inviter = dbManager.getUserByUsername(refUser);
-    if (inviter) {
-      dbManager.updateUserChips(inviter.id, 25000);
-      dbManager.addFriend(user.id, inviter.id);
+    const adminRef = dbManager.getReferralCodeByCode(refCode);
+    if (adminRef) {
+      const refRes = dbManager.applyReferralCodeToUser(adminRef.code, user.id);
+      if (!refRes.success) return sendJson(res, 400, { success: false, reason: refRes.reason });
+      const parts = [];
+      if (refRes.chips > 0) parts.push(`+${refRes.chips.toLocaleString('tr-TR')} Çip`);
+      if (refRes.diamonds > 0) parts.push(`+${refRes.diamonds.toLocaleString('tr-TR')} Elmas`);
+      return sendJson(res, 200, {
+        success: true,
+        message: `🎟️ ${refRes.code} referans kodu uygulandı! ${parts.join(' & ')} hediye edildi!`,
+        user: refRes.user
+      });
     }
+    const inviter = dbManager.getUserByUsername(refCode);
+    if (!inviter) {
+      return sendJson(res, 400, { success: false, reason: 'Geçersiz veya süresi dolmuş davet kodu.' });
+    }
+    dbManager.setUserReferredBy(user.id, inviter.username);
+    dbManager.updateUserChips(inviter.id, 25000);
+    dbManager.addFriend(user.id, inviter.id);
     const updated = dbManager.updateUserChips(user.id, 25000);
     return sendJson(res, 200, {
       success: true,
-      message: `🔗 ${refUser} davetiyle katıldın! İkinize de +25.000 Çip hediye edildi!`,
+      message: `🔗 ${inviter.username} davetiyle katıldın! İkinize de +25.000 Çip hediye edildi!`,
       user: updated
     });
   }
@@ -1940,6 +1997,33 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       dbManager.deleteQuestConfig(body.quest_key || body.questKey);
       return sendJson(res, 200, { success: true });
+    }
+
+    // Admin: Referans Kodları Yönetimi (Oluştur / Düzenle / Aktif-Pasif / Sil)
+    if (pathname === '/api/admin/referrals' && req.method === 'GET') {
+      return sendJson(res, 200, { success: true, referrals: dbManager.getReferralCodes() });
+    }
+    if (pathname === '/api/admin/referrals/save' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const saved = dbManager.createOrUpdateReferralCode({
+        ...body,
+        created_by: user.id
+      });
+      return sendJson(res, saved.success ? 200 : 400, {
+        ...saved,
+        referrals: dbManager.getReferralCodes()
+      });
+    }
+    if (pathname === '/api/admin/referrals/toggle' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const item = dbManager.toggleReferralCode(body.id, body.active);
+      if (!item) return sendJson(res, 404, { success: false, reason: 'Referans kodu bulunamadı.' });
+      return sendJson(res, 200, { success: true, item, referrals: dbManager.getReferralCodes() });
+    }
+    if (pathname === '/api/admin/referrals/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      dbManager.deleteReferralCode(body.id);
+      return sendJson(res, 200, { success: true, referrals: dbManager.getReferralCodes() });
     }
 
     // Admin: Özel Günler İçin Toplu & Bireysel Hediye Gönderme

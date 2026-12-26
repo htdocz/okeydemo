@@ -1412,6 +1412,41 @@
             <div id="admin-quests-list" style="display:flex; flex-direction:column; gap:8px;"></div>
           </div>
         </div>
+
+        <!-- 4. REFERANS KODLARI YÖNETİMİ -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3>🎟️ Referans Kodları Yönetimi (Kayıt Bonusu & Kampanya Linki)</h3>
+            <button type="button" class="btn btn-sm" onclick="generateRandomReferralCode()">🎲 Rastgele Kod Üret</button>
+          </div>
+          <div style="padding:16px;">
+            <div style="display:grid; grid-template-columns: 160px 1fr 110px 90px 110px auto; gap:8px; margin-bottom:14px; align-items:end;">
+              <div><label style="font-size:10px;color:#94a3b8;">Referans Kodu</label><input type="text" id="ar-code" class="form-control" placeholder="HANCI50K" style="text-transform:uppercase;"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Açıklama / Kampanya Adı</label><input type="text" id="ar-label" class="form-control" placeholder="Hoş Geldin / Yayıncı Kodu"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Bonus Çip</label><input type="number" id="ar-chips" class="form-control" value="50000" min="0" step="5000"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Elmas</label><input type="number" id="ar-diamonds" class="form-control" value="25" min="0"></div>
+              <div><label style="font-size:10px;color:#94a3b8;">Limit (0=Sınırsız)</label><input type="number" id="ar-max-uses" class="form-control" value="0" min="0"></div>
+              <button type="button" class="btn btn-success" onclick="saveAdminReferral()">💾 Kod Oluştur</button>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table" style="width:100%;">
+                <thead>
+                  <tr>
+                    <th>Kod</th>
+                    <th>Açıklama</th>
+                    <th>Bonus</th>
+                    <th>Kullanım</th>
+                    <th>Durum</th>
+                    <th style="text-align:right;">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-referrals-tbody">
+                  <tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:14px;">Yükleniyor...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- PANE: KAPSAMLI ADMİN PANELİ KULLANIM KILAVUZU (NE NEREDE, NE YAPARSAN NE OLUR?) -->
@@ -1759,7 +1794,7 @@
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
       if (name === 'tv') loadAdminTv();
-      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); }
+      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); loadAdminReferrals(); }
       if (name === 'shop') loadAdminShopItems();
       if (name === 'tickets') loadAdminTickets();
       if (name === 'chat') { fetchChatLogs(); loadLobbyChatMod(); }
@@ -2957,6 +2992,124 @@
       if (res.ok) {
         showToast('🗑️ Görev silindi.');
         loadAdminQuests();
+      }
+    }
+
+    function generateRandomReferralCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let out = 'HANCI';
+      for (let i = 0; i < 5; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      const el = document.getElementById('ar-code');
+      if (el) el.value = out;
+    }
+
+    async function loadAdminReferrals() {
+      const tbody = document.getElementById('admin-referrals-tbody');
+      if (!tbody) return;
+      try {
+        const res = await adminFetch('/api/admin/referrals');
+        const data = await res.json();
+        const list = (data && Array.isArray(data.referrals)) ? data.referrals : [];
+        if (list.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:14px;">Henüz referans kodu oluşturulmadı. Yukarıdan yeni kod ekleyebilirsiniz.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map(r => {
+          const max = Number(r.max_uses || 0);
+          const used = Number(r.used_count || 0);
+          const full = max > 0 && used >= max;
+          const badge = !r.active
+            ? '<span style="background:rgba(239,68,68,0.18);color:#fca5a5;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Pasif</span>'
+            : full
+              ? '<span style="background:rgba(245,158,11,0.18);color:#fde68a;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Doldu</span>'
+              : '<span style="background:rgba(34,197,94,0.18);color:#86efac;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Aktif</span>';
+          const safeCode = escapeHtml(r.code || '');
+          const safeLabel = escapeHtml(r.label || '-');
+          return `
+            <tr>
+              <td><strong style="color:#fde047;letter-spacing:0.5px;">${safeCode}</strong></td>
+              <td>${safeLabel}</td>
+              <td>🪙 ${Number(r.reward_chips || 0).toLocaleString('tr-TR')} • 💎 ${Number(r.reward_diamonds || 0).toLocaleString('tr-TR')}</td>
+              <td><strong>${used}</strong> / ${max > 0 ? max : '∞'}</td>
+              <td>${badge}</td>
+              <td style="text-align:right;white-space:nowrap;">
+                <button type="button" class="btn btn-sm" onclick="copyReferralLink('${safeCode}')" title="Davet linkini kopyala">🔗 Link</button>
+                <button type="button" class="btn btn-sm" onclick="toggleAdminReferral(${Number(r.id)}, ${r.active ? 'false' : 'true'})">${r.active ? '⏸️ Pasif' : '▶️ Aktif'}</button>
+                <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminReferral(${Number(r.id)})">🗑️</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#fca5a5;padding:14px;">Referans kodları yüklenemedi.</td></tr>';
+      }
+    }
+
+    async function saveAdminReferral() {
+      const codeEl = document.getElementById('ar-code');
+      const labelEl = document.getElementById('ar-label');
+      const chipsEl = document.getElementById('ar-chips');
+      const diamEl = document.getElementById('ar-diamonds');
+      const maxEl = document.getElementById('ar-max-uses');
+      const payload = {
+        code: (codeEl?.value || '').trim().toUpperCase(),
+        label: (labelEl?.value || '').trim(),
+        reward_chips: parseInt(chipsEl?.value || '0', 10) || 0,
+        reward_diamonds: parseInt(diamEl?.value || '0', 10) || 0,
+        max_uses: parseInt(maxEl?.value || '0', 10) || 0,
+        active: 1
+      };
+      if (!payload.code || payload.code.length < 3) {
+        return showToast('Lütfen en az 3 karakterli bir referans kodu girin (veya Rastgele Kod Üret\'e basın)!', 'error');
+      }
+      const res = await adminFetch('/api/admin/referrals/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const d = await res.json();
+      if (res.ok && d.success) {
+        showToast(`✅ ${payload.code} referans kodu ${d.updated ? 'güncellendi' : 'oluşturuldu'}!`);
+        if (codeEl) codeEl.value = '';
+        if (labelEl) labelEl.value = '';
+        loadAdminReferrals();
+      } else {
+        showToast(d.reason || 'Referans kodu kaydedilemedi.', 'error');
+      }
+    }
+
+    async function copyReferralLink(code) {
+      const url = `${window.location.origin}/?ref=${encodeURIComponent(code)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast(`🔗 Link kopyalandı: ${url}`);
+      } catch (e) {
+        window.prompt('Referans linkini kopyalayın:', url);
+      }
+    }
+
+    async function toggleAdminReferral(id, active) {
+      const res = await adminFetch('/api/admin/referrals/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, active })
+      });
+      if (res.ok) {
+        showToast(active ? '▶️ Referans kodu aktifleştirildi.' : '⏸️ Referans kodu pasife alındı.');
+        loadAdminReferrals();
+      }
+    }
+
+    async function deleteAdminReferral(id) {
+      if (!confirm('Bu referans kodunu silmek istediğinize emin misiniz?')) return;
+      const res = await adminFetch('/api/admin/referrals/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      if (res.ok) {
+        showToast('🗑️ Referans kodu silindi.');
+        loadAdminReferrals();
       }
     }
 

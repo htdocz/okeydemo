@@ -734,20 +734,36 @@ class AppController {
         return;
       }
 
+      const refInput = document.getElementById('gate-reg-referral');
+      const referralCode = refInput ? refInput.value.trim() : '';
+
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: u, email: em, password: p, avatar: av, recaptchaToken, acceptedTerms: true })
+          body: JSON.stringify({ username: u, email: em, password: p, avatar: av, recaptchaToken, acceptedTerms: true, referralCode })
         });
         const data = await res.json();
         if (res.ok && data.success) {
+          if (referralCode) {
+            try {
+              localStorage.setItem('claimed_ref_' + referralCode, '1');
+              localStorage.setItem('claimed_ref_' + referralCode.toUpperCase(), '1');
+            } catch (e) {}
+          }
           this.authToken = data.token;
           localStorage.setItem('token', data.token);
           localStorage.setItem('okey_auth_token', data.token);
           this.setUser(data.user);
           const bonusTxt = Number(data.user?.chips || 0).toLocaleString('tr-TR');
-          this.showToast(`Kayıt Başarılı! ${bonusTxt} Hoş Geldin Çipi Eklendi.`);
+          if (data.referralBonus) {
+            const rbParts = [];
+            if (data.referralBonus.chips > 0) rbParts.push(`+${Number(data.referralBonus.chips).toLocaleString('tr-TR')} Çip`);
+            if (data.referralBonus.diamonds > 0) rbParts.push(`+${Number(data.referralBonus.diamonds).toLocaleString('tr-TR')} Elmas`);
+            this.showToast(`Kayıt Başarılı! ${data.referralBonus.code} bonusu (${rbParts.join(' & ')}) dahil toplam ${bonusTxt} Çip hesabınızda!`);
+          } else {
+            this.showToast(`Kayıt Başarılı! ${bonusTxt} Hoş Geldin Çipi Eklendi.`);
+          }
           sound.playMeld();
           this.loadLobbyData();
         } else {
@@ -3220,6 +3236,7 @@ class AppController {
       } else if (eventName === 'side_tile_returned') {
         sound.playClick();
         if (meta.actorSeat === this.serverSeatIndex) {
+          this.selectedTileIds.clear();
           this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
         }
       } else if (eventName === 'indicator_claimed') {
@@ -3570,6 +3587,15 @@ class AppController {
           }
         }
       });
+    });
+
+    this.game.on('sideTileReturned', data => {
+      this.selectedTileIds.clear();
+      this.renderAll();
+      sound.playClick();
+      if (data.playerIndex === 0 && !data.cleaned) {
+        this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
+      }
     });
 
     this.game.on('meldOpened', data => {
@@ -4244,9 +4270,21 @@ class AppController {
     });
 
     document.getElementById('discard-tray-3')?.addEventListener('click', () => {
-      if (this.game && this.game.activePlayer === 0 && !this.game.hasDrawn) {
+      if (!this.game || this.game.activePlayer !== 0) return;
+      const isDuz = this.game.rules?.gameType === 'duz' || this.currentRoom?.rules?.gameType === 'duz';
+      if (!this.game.hasDrawn) {
         const res = this.game.drawFromDiscard(0);
-        if (!res.success) this.showToast(res.reason, true);
+        if (res && !res.success) this.showToast(res.reason, true);
+      } else if (!isDuz && this.game.takenDiscardTile) {
+        const res = this.game.returnTakenDiscard(0);
+        if (res && res.success) {
+          if (!res.pending) {
+            this.selectedTileIds.clear();
+            this.renderAll();
+          }
+        } else if (res && res.reason) {
+          this.showToast(res.reason, true);
+        }
       }
     });
 
@@ -4313,8 +4351,6 @@ class AppController {
         if (!res.pending) {
           this.selectedTileIds.clear();
           this.renderAll();
-          sound.playClick();
-          this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
         }
       } else {
         this.showToast(res?.reason || 'Geri verilecek taş yok.', true);
@@ -4864,6 +4900,34 @@ class AppController {
         this.syncHandsFromSlots();
         this.renderRack();
         sound.playClick();
+      }
+      return;
+    }
+
+    // 1.5 Sol Taş Tepsisi (101 Okey: Yandan alınan taşı sürükleyip geri bırakma!)
+    const discardSlot3 = targetEl.closest('#discard-slot-3, #discard-tray-3');
+    if (discardSlot3) {
+      const isDuz = this.game.rules?.gameType === 'duz' || this.currentRoom?.rules?.gameType === 'duz';
+      if (this.game.activePlayer !== 0) {
+        this.showToast('Sıra sizde değil!', true);
+        return;
+      }
+      if (!isDuz && this.game.takenDiscardTile) {
+        if (tile.id !== this.game.takenDiscardTile.id) {
+          this.showToast('Sadece soldan aldığınız taşı geri bırakabilirsiniz! ("Yandan Geri Ver" butonunu da kullanabilirsiniz.)', true);
+          return;
+        }
+        const res = this.game.returnTakenDiscard(0);
+        if (res && res.success) {
+          if (!res.pending) {
+            this.rackSlots[sourceSlotIndex] = null;
+            this.selectedTileIds.clear();
+            this.syncHandsFromSlots();
+            this.renderAll();
+          }
+        } else if (res && res.reason) {
+          this.showToast(res.reason, true);
+        }
       }
       return;
     }
@@ -5639,17 +5703,28 @@ class AppController {
       btnRevert.disabled = !(isMyTurn && (hasOpened || this.selectedTileIds.size > 0));
     }
 
-    // 6. Deste ve Tepsi Taş Çekme / Atma Parlamaları
+    // 6. Deste ve Tepsi Taş Çekme / Atma / Geri Bırakma Parlamaları
     const drawPile = document.getElementById('draw-pile');
     const trayLeft = document.getElementById('discard-tray-3');
     const trayRight = document.getElementById('discard-tray-0');
     if (drawPile) {
       if (isMyTurn && !hasDrawn) {
         drawPile.classList.add('can-draw');
-        if (trayLeft) trayLeft.classList.add('can-draw');
+        if (trayLeft) {
+          trayLeft.classList.add('can-draw');
+          trayLeft.title = 'Soldan taş çekmek için tıklayın veya sürükleyin';
+        }
       } else {
         drawPile.classList.remove('can-draw');
-        if (trayLeft) trayLeft.classList.remove('can-draw');
+        if (trayLeft) {
+          if (!isDuz && isMyTurn && !!this.game.takenDiscardTile) {
+            trayLeft.classList.add('can-draw');
+            trayLeft.title = 'Yandan aldığınız taşı geri bırakmak için tıklayın veya taşı buraya sürükleyin';
+          } else {
+            trayLeft.classList.remove('can-draw');
+            trayLeft.title = 'Sol oyuncunun attığı taş';
+          }
+        }
       }
     }
     if (trayRight) {
@@ -8222,25 +8297,65 @@ class AppController {
     };
     document.getElementById('btn-copy-invite-link')?.addEventListener('click', copyInviteLink);
 
-    // URL'de ?ref=... varsa giriş yaptıktan sonra davet bonusunu uygula
+    // Referans Kodu Canlı Doğrulama + URL ?ref=... Otomatik Doldurma
+    const gateRefInput = document.getElementById('gate-reg-referral');
+    const gateRefStatus = document.getElementById('gate-reg-referral-status');
+    let refCheckTimer = null;
+    const validateRefCodeLive = async (rawCode) => {
+      if (!gateRefStatus) return;
+      const code = String(rawCode || '').trim();
+      if (!code) {
+        gateRefStatus.style.display = 'none';
+        gateRefStatus.textContent = '';
+        return;
+      }
+      try {
+        const res = await fetch(`/api/referrals/validate?code=${encodeURIComponent(code)}`);
+        const d = await res.json();
+        gateRefStatus.style.display = 'block';
+        if (d && d.valid) {
+          const parts = [];
+          if (Number(d.reward_chips || 0) > 0) parts.push(`+${Number(d.reward_chips).toLocaleString('tr-TR')} Çip`);
+          if (Number(d.reward_diamonds || 0) > 0) parts.push(`+${Number(d.reward_diamonds).toLocaleString('tr-TR')} Elmas`);
+          gateRefStatus.style.color = '#86efac';
+          gateRefStatus.textContent = `✅ Geçerli kod (${d.code}): ${parts.join(' & ') || 'Bonus hazır!'}`;
+        } else {
+          gateRefStatus.style.color = '#fca5a5';
+          gateRefStatus.textContent = `❌ ${d?.reason || 'Geçersiz referans kodu.'}`;
+        }
+      } catch (e) {}
+    };
+    gateRefInput?.addEventListener('input', () => {
+      clearTimeout(refCheckTimer);
+      refCheckTimer = setTimeout(() => validateRefCodeLive(gateRefInput.value), 350);
+    });
+    gateRefInput?.addEventListener('blur', () => validateRefCodeLive(gateRefInput.value));
+
     const refParam = new URLSearchParams(window.location.search).get('ref');
-    if (refParam && !localStorage.getItem('claimed_ref_' + refParam)) {
-      setTimeout(async () => {
-        if (!this.authToken) return;
-        try {
-          const r = await fetch('/api/user/claim-referral', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
-            body: JSON.stringify({ ref: refParam })
-          });
-          const d = await r.json();
-          if (d.success && d.user) {
-            localStorage.setItem('claimed_ref_' + refParam, '1');
-            this.setUser(d.user);
-            this.showToast(d.message);
-          }
-        } catch (e) {}
-      }, 2500);
+    if (refParam) {
+      if (gateRefInput && !gateRefInput.value) {
+        gateRefInput.value = refParam.trim().toUpperCase();
+        validateRefCodeLive(refParam);
+      }
+      if (!localStorage.getItem('claimed_ref_' + refParam) && !localStorage.getItem('claimed_ref_' + refParam.toUpperCase())) {
+        setTimeout(async () => {
+          if (!this.authToken || this.currentUser?.referred_by) return;
+          try {
+            const r = await fetch('/api/user/claim-referral', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+              body: JSON.stringify({ ref: refParam })
+            });
+            const d = await r.json();
+            if (d.success && d.user) {
+              localStorage.setItem('claimed_ref_' + refParam, '1');
+              localStorage.setItem('claimed_ref_' + refParam.toUpperCase(), '1');
+              this.setUser(d.user);
+              this.showToast(d.message);
+            }
+          } catch (e) {}
+        }, 2500);
+      }
     }
 
     // 7. Profil E-posta Kaydetme

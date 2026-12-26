@@ -313,16 +313,37 @@ export class GameSession {
   // --- Yandan Alınan Taşı Geri Verme (101 Okey: Açamıyorsa Cezasız Geri Verip Desteden Çeker) ---
   returnTakenDiscard(playerIndex) {
     if (playerIndex !== this.activePlayer) return { success: false, reason: 'Sıra sizde değil.' };
+    if (this.rules?.gameType === 'duz') {
+      this.takenDiscardTile = null;
+      return { success: false, reason: 'Düz Okeyde yandan alınan taş serbesttir; doğrudan sağa taş atabilirsiniz.' };
+    }
     if (!this.takenDiscardTile) return { success: false, reason: 'Geri verilecek yandan alınmış taş yok.' };
 
     const leftPlayerIndex = (playerIndex + 3) % 4;
-    const handIdx = this.hands[playerIndex].findIndex(t => t.id === this.takenDiscardTile.id);
+    if (!Array.isArray(this.discardPiles[leftPlayerIndex])) {
+      this.discardPiles[leftPlayerIndex] = [];
+    }
+    const takenId = this.takenDiscardTile.id;
+    const hand = Array.isArray(this.hands[playerIndex]) ? this.hands[playerIndex] : [];
+    const handIdx = hand.findIndex(t => t && t.id === takenId);
     if (handIdx === -1) {
+      // Desync koruması: taş zaten kullanılmışsa takılı kalan kilidi temizle
       this.takenDiscardTile = null;
-      return { success: false, reason: 'Taş zaten kullanılmış.' };
+      if (hand.length < 22 && !this.hasOpenedSeries[playerIndex] && !this.hasOpenedDouble[playerIndex]) {
+        this.hasDrawn = false;
+        this.turnPhase = 'draw';
+      }
+      this.emit('sideTileReturned', {
+        playerIndex,
+        playerName: this.players[playerIndex]?.name || 'Oyuncu',
+        tile: null,
+        leftPlayerIndex,
+        cleaned: true
+      });
+      return { success: false, reason: 'Yandan alınan taş zaten kullanılmış veya geri verilmiş; durum temizlendi.' };
     }
 
-    const tile = this.hands[playerIndex].splice(handIdx, 1)[0];
+    const tile = hand.splice(handIdx, 1)[0];
     this.discardPiles[leftPlayerIndex].push(tile);
     this.takenDiscardTile = null;
     this.hasDrawn = false;
@@ -330,7 +351,7 @@ export class GameSession {
 
     this.emit('sideTileReturned', {
       playerIndex,
-      playerName: this.players[playerIndex].name,
+      playerName: this.players[playerIndex]?.name || 'Oyuncu',
       tile,
       leftPlayerIndex
     });

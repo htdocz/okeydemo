@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=3.1.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=3.2.0">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -141,6 +141,11 @@
                 <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="yasmin.webp"><img src="./public/gfx/yasmin.webp" alt="Yasmin"></label>
                 <label class="avatar-choice"><input type="radio" name="gate-reg-avatar" value="adam.webp"><img src="./public/gfx/adam.webp" alt="Adam"></label>
               </div>
+            </div>
+            <div class="form-group">
+              <label>Referans Kodu (Varsa)</label>
+              <input type="text" id="gate-reg-referral" class="form-control" placeholder="Örn: HANCI50K (İsteğe bağlı)" style="text-transform:uppercase;" autocomplete="off">
+              <div id="gate-reg-referral-status" style="font-size:11.5px; margin-top:4px; display:none;"></div>
             </div>
             <div id="gate-recaptcha-register" style="margin: 8px 0; display: flex; justify-content: center;"></div>
             <label class="reg-terms-box" for="gate-reg-accept-terms">
@@ -1771,6 +1776,6 @@
     <button type="button" id="btn-dm-notif-close" class="dm-notif-close" title="Kapat">✕</button>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=3.1.0"></script>
+  <script type="module" src="./src/ui/app.js?v=3.2.0"></script>
 </body>
 </html>

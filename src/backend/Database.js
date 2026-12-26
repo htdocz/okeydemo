@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 101 Okey Pro - SQLite Database Manager (Node 26 Native & PHP 8.4 Compatible)
  * Saf native node:sqlite kullanarak sıfır npm bağımlılığı ile çalışır.
  * SQL Injection saldırılarına karşı %100 Prepared Statements ile korunmuştur.
@@ -349,6 +349,18 @@ class DatabaseManager {
         is_read INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS referral_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        label TEXT DEFAULT '',
+        reward_chips INTEGER DEFAULT 0,
+        reward_diamonds INTEGER DEFAULT 0,
+        max_uses INTEGER DEFAULT 0,
+        used_count INTEGER DEFAULT 0,
+        active INTEGER DEFAULT 1,
+        created_by INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
@@ -646,7 +658,7 @@ class DatabaseManager {
 
   // --- KULLANICI İŞLEMLERİ (PREPARED STATEMENTS İLE %100 GÜVENLİ) ---
   getUserById(id) {
-    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, equipped_rack, xp_boost_until, created_at FROM users WHERE id = ?');
+    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, referred_by, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, equipped_rack, xp_boost_until, created_at FROM users WHERE id = ?');
     const user = stmt.get(id);
     if (user) {
       if (!user.player_code) {
@@ -1597,6 +1609,163 @@ class DatabaseManager {
     } catch (e) {
       return false;
     }
+  }
+
+  // --- ADMİN KONTROLLÜ REFERANS KODU SİSTEMİ ---
+  ensureReferralTable() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS referral_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        label TEXT DEFAULT '',
+        reward_chips INTEGER DEFAULT 0,
+        reward_diamonds INTEGER DEFAULT 0,
+        max_uses INTEGER DEFAULT 0,
+        used_count INTEGER DEFAULT 0,
+        active INTEGER DEFAULT 1,
+        created_by INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+  }
+
+  normalizeReferralCode(code) {
+    return String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  }
+
+  getReferralCodes() {
+    this.ensureReferralTable();
+    try {
+      return this.db.prepare('SELECT * FROM referral_codes ORDER BY id DESC').all();
+    } catch (e) {
+      return [];
+    }
+  }
+
+  getReferralCodeByCode(code) {
+    this.ensureReferralTable();
+    const clean = this.normalizeReferralCode(code);
+    if (!clean) return null;
+    try {
+      return this.db.prepare('SELECT * FROM referral_codes WHERE UPPER(code) = ? LIMIT 1').get(clean) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  createOrUpdateReferralCode({ id = null, code, label = '', reward_chips = 0, reward_diamonds = 0, max_uses = 0, active = 1, created_by = null }) {
+    this.ensureReferralTable();
+    const cleanCode = this.normalizeReferralCode(code);
+    if (!cleanCode || cleanCode.length < 3 || cleanCode.length > 24) {
+      return { success: false, reason: 'Referans kodu 3-24 karakter olmalı ve sadece harf, rakam, - veya _ içermelidir.' };
+    }
+    const cleanLabel = String(label || '').trim().slice(0, 80);
+    const chips = Math.max(0, Math.min(100000000, parseInt(reward_chips, 10) || 0));
+    const diamonds = Math.max(0, Math.min(1000000, parseInt(reward_diamonds, 10) || 0));
+    const maxUses = Math.max(0, Math.min(1000000, parseInt(max_uses, 10) || 0));
+    const isActive = active === false || active === 0 || active === '0' || active === 'false' ? 0 : 1;
+
+    try {
+      if (id) {
+        this.db.prepare(`
+          UPDATE referral_codes
+          SET code = ?, label = ?, reward_chips = ?, reward_diamonds = ?, max_uses = ?, active = ?
+          WHERE id = ?
+        `).run(cleanCode, cleanLabel, chips, diamonds, maxUses, isActive, Number(id));
+        const row = this.db.prepare('SELECT * FROM referral_codes WHERE id = ?').get(Number(id));
+        return { success: true, item: row };
+      }
+      const existing = this.getReferralCodeByCode(cleanCode);
+      if (existing) {
+        this.db.prepare(`
+          UPDATE referral_codes
+          SET label = ?, reward_chips = ?, reward_diamonds = ?, max_uses = ?, active = ?
+          WHERE id = ?
+        `).run(cleanLabel, chips, diamonds, maxUses, isActive, existing.id);
+        const row = this.db.prepare('SELECT * FROM referral_codes WHERE id = ?').get(existing.id);
+        return { success: true, item: row, updated: true };
+      }
+      const res = this.db.prepare(`
+        INSERT INTO referral_codes (code, label, reward_chips, reward_diamonds, max_uses, used_count, active, created_by)
+        VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+      `).run(cleanCode, cleanLabel, chips, diamonds, maxUses, isActive, created_by || null);
+      const row = this.db.prepare('SELECT * FROM referral_codes WHERE id = ?').get(Number(res.lastInsertRowid));
+      return { success: true, item: row };
+    } catch (e) {
+      return { success: false, reason: 'Referans kodu kaydedilemedi: ' + (e.message || 'Bilinmeyen hata') };
+    }
+  }
+
+  toggleReferralCode(id, active) {
+    this.ensureReferralTable();
+    const isActive = active === false || active === 0 || active === '0' || active === 'false' ? 0 : 1;
+    try {
+      this.db.prepare('UPDATE referral_codes SET active = ? WHERE id = ?').run(isActive, Number(id));
+      return this.db.prepare('SELECT * FROM referral_codes WHERE id = ?').get(Number(id)) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  deleteReferralCode(id) {
+    this.ensureReferralTable();
+    try {
+      this.db.prepare('DELETE FROM referral_codes WHERE id = ?').run(Number(id));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  setUserReferredBy(userId, refValue) {
+    try {
+      this.db.prepare('UPDATE users SET referred_by = ? WHERE id = ?').run(String(refValue || '').slice(0, 64), Number(userId));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  applyReferralCodeToUser(code, userId) {
+    this.ensureReferralTable();
+    const cleanCode = this.normalizeReferralCode(code);
+    if (!cleanCode) return { success: false, reason: 'Geçersiz referans kodu.' };
+    const row = this.getReferralCodeByCode(cleanCode);
+    if (!row) return { success: false, reason: 'Referans kodu bulunamadı.' };
+    if (!row.active) return { success: false, reason: 'Bu referans kodu şu an pasif durumda.' };
+    const maxUses = Number(row.max_uses || 0);
+    const usedCount = Number(row.used_count || 0);
+    if (maxUses > 0 && usedCount >= maxUses) {
+      return { success: false, reason: 'Bu referans kodunun kullanım limiti dolmuş.' };
+    }
+
+    const userRow = this.db.prepare('SELECT id, referred_by FROM users WHERE id = ?').get(Number(userId));
+    if (!userRow) return { success: false, reason: 'Kullanıcı bulunamadı.' };
+    if (userRow.referred_by) return { success: false, reason: 'Bu hesap zaten bir referans kodu kullanmış.' };
+
+    // Atomik sayaç artışı
+    const upd = maxUses > 0
+      ? this.db.prepare('UPDATE referral_codes SET used_count = used_count + 1 WHERE id = ? AND active = 1 AND used_count < max_uses').run(row.id)
+      : this.db.prepare('UPDATE referral_codes SET used_count = used_count + 1 WHERE id = ? AND active = 1').run(row.id);
+
+    if (!upd || upd.changes === 0) {
+      return { success: false, reason: 'Bu referans kodunun kullanım limiti dolmuş veya pasif.' };
+    }
+
+    const chips = Math.max(0, Number(row.reward_chips || 0));
+    const diamonds = Math.max(0, Number(row.reward_diamonds || 0));
+    this.db.prepare('UPDATE users SET referred_by = ? WHERE id = ?').run(row.code, Number(userId));
+    if (chips > 0) this.updateUserChips(userId, chips);
+    if (diamonds > 0) this.updateUserDiamonds(userId, diamonds);
+    const updatedUser = this.getUserById(userId);
+    return {
+      success: true,
+      code: row.code,
+      label: row.label || '',
+      chips,
+      diamonds,
+      user: updatedUser
+    };
   }
 }
 

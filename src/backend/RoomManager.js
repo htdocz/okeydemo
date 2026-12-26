@@ -614,10 +614,11 @@ class RoomManager {
 
   // HTTP Yedek (Plesk/Cloudflare WS kesintilerinde %100 kesintisiz oyun ve bot hamleleri!)
   handlePlayerGameActionByUserId(userId, roomId, data = {}) {
+    const matchesUser = (s) => s && !s.isBot && (Number(s.dbId) === Number(userId) || s.id === `u_${userId}`);
     let room = roomId ? this.rooms.get(roomId) : null;
     if (!room && userId) {
       for (const r of this.rooms.values()) {
-        if (r.seats.some(s => s && !s.isBot && Number(s.dbId) === Number(userId))) {
+        if (r.seats.some(matchesUser)) {
           room = r;
           break;
         }
@@ -627,7 +628,7 @@ class RoomManager {
       return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
     }
 
-    const seat = room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(userId));
+    const seat = room.seats.findIndex(matchesUser);
     const move = data.move || data.moveType;
 
     // İzleyici olarak senkronizasyon desteği (WS kopsa bile canlı izlemeye devam et!)
@@ -644,7 +645,7 @@ class RoomManager {
     }
 
     if (seat < 0) {
-      return { success: false, reason: 'İzleyiciler hamle yapamaz.' };
+      return { success: false, reason: 'Bu masada oturan aktif koltuğunuz bulunamadı.' };
     }
 
     const res = this.executeGameMoveForSeat(room, seat, data);
