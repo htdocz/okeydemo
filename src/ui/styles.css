@@ -6577,6 +6577,148 @@ body.seasonal-kurban .auth-card-main {
   }
 }
 
+/* ==================== ÖZEL MESAJ (DM) CANLI BİLDİRİM ÇUBUĞU ==================== */
+.dm-notif-bar {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  width: min(360px, calc(100vw - 28px));
+  background: linear-gradient(135deg, rgba(10, 26, 44, 0.98) 0%, rgba(7, 18, 32, 0.98) 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72), 0 0 18px rgba(56, 189, 248, 0.2);
+  z-index: 9940;
+  color: #f8fafc;
+  animation: dm-slide-in 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes dm-slide-in {
+  from { opacity: 0; transform: translateY(-14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.dm-notif-bar img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #38bdf8;
+  flex-shrink: 0;
+}
+.dm-notif-content {
+  min-width: 0;
+  flex: 1;
+}
+.dm-notif-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #7dd3fc;
+}
+.dm-notif-badge {
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.dm-notif-text {
+  font-size: 12px;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.dm-notif-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+/* ==================== DEKORLU ISTAKA TEMALARI (MAĞAZA & OYUN İÇİ) ==================== */
+.rack.rack-theme-rack_walnut_gold,
+.rack-preview-swatch.rack-theme-rack_walnut_gold {
+  background:
+    repeating-linear-gradient(90deg, rgba(255,215,120,0.04) 0 18px, rgba(0,0,0,0.06) 18px 36px),
+    linear-gradient(180deg, #6e421f 0%, #4b2b12 24%, #3a1f0b 52%, #2c1607 82%, #1d0e04 100%) !important;
+  border: 2px solid #d4af37 !important;
+  box-shadow: 0 8px 26px rgba(0,0,0,0.75), inset 0 2px 0 rgba(253,230,138,0.45), inset 0 -2px 0 rgba(212,175,55,0.4) !important;
+}
+.rack.rack-theme-rack_mahogany_vip,
+.rack-preview-swatch.rack-theme-rack_mahogany_vip {
+  background:
+    repeating-linear-gradient(110deg, rgba(255,255,255,0.04) 0 10px, transparent 10px 24px),
+    linear-gradient(180deg, #8b2635 0%, #5e1722 28%, #430f18 55%, #2b0910 100%) !important;
+  border: 2px solid #e2e8f0 !important;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.78), inset 0 2px 0 rgba(255,255,255,0.55), inset 0 0 18px rgba(244,114,182,0.16) !important;
+}
+.rack.rack-theme-rack_emerald_inlay,
+.rack-preview-swatch.rack-theme-rack_emerald_inlay {
+  background:
+    linear-gradient(125deg, rgba(250,204,21,0.12) 0%, transparent 32%, rgba(52,211,153,0.14) 55%, transparent 82%),
+    linear-gradient(180deg, #115e59 0%, #065f46 28%, #064e3b 62%, #022c22 100%) !important;
+  border: 2px solid #fbbf24 !important;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.78), inset 0 2px 0 rgba(253,230,138,0.55), 0 0 16px rgba(16,185,129,0.22) !important;
+}
+.rack.rack-theme-rack_royal_marble,
+.rack-preview-swatch.rack-theme-rack_royal_marble {
+  background:
+    linear-gradient(118deg, transparent 14%, rgba(212,175,55,0.24) 15.5%, transparent 17%, transparent 56%, rgba(148,163,184,0.22) 58%, transparent 60%),
+    linear-gradient(180deg, #f8fafc 0%, #e2e8f0 34%, #cbd5e1 72%, #94a3b8 100%) !important;
+  border: 2.5px solid #d4af37 !important;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.72), inset 0 2px 0 #ffffff, 0 0 18px rgba(250,204,21,0.24) !important;
+}
+.rack.rack-theme-rack_obsidian_neon,
+.rack-preview-swatch.rack-theme-rack_obsidian_neon {
+  background:
+    linear-gradient(90deg, rgba(34,211,238,0.08), transparent 22%, transparent 78%, rgba(250,204,21,0.08)),
+    linear-gradient(180deg, #1e293b 0%, #0f172a 32%, #070d18 72%, #020617 100%) !important;
+  border: 2px solid #38bdf8 !important;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.88), inset 0 2px 0 rgba(56,189,248,0.6), 0 0 16px rgba(56,189,248,0.25) !important;
+}
+.rack.rack-theme-rack_sakura_pearl,
+.rack-preview-swatch.rack-theme-rack_sakura_pearl {
+  background:
+    radial-gradient(circle at 15% 25%, rgba(255,255,255,0.45) 0 14%, transparent 32%),
+    radial-gradient(circle at 85% 75%, rgba(249,168,212,0.28) 0 16%, transparent 36%),
+    linear-gradient(180deg, #fce7f3 0%, #f5d0e4 32%, #be6b8d 72%, #833457 100%) !important;
+  border: 2px solid #fdf2f8 !important;
+  box-shadow: 0 8px 26px rgba(0,0,0,0.68), inset 0 2px 0 rgba(255,255,255,0.72), 0 0 16px rgba(244,114,182,0.24) !important;
+}
+.rack-preview-swatch {
+  height: 58px;
+  border-radius: 10px;
+  margin: 8px auto 10px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+}
+.rack-swatch-tile {
+  width: 24px;
+  height: 34px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #fffdf7, #e7e2d5);
+  color: #111827;
+  font-weight: 900;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.45);
+}
+.rack-swatch-tile.r { color: #dc2626; }
+.rack-swatch-tile.b { color: #2563eb; }
+
 /* ==================== CANLI ANKET POPUP ==================== */
 .live-poll-popup {
   position: fixed;

@@ -444,6 +444,13 @@ class AppController {
       if (activeThemeCls) tableSurf.classList.add(activeThemeCls);
     }
 
+    // Kuşanılan Dekorlu Istaka Temasını Uygula
+    this.shopEquippedRack = user.equipped_rack || 'default';
+    this.applyEquippedRackTheme(this.shopEquippedRack);
+
+    // 5 Dakika Hareketsiz Kalınca Otomatik Çıkış Takibi
+    this.startIdleAutoLogout?.();
+
     const authBtn = document.getElementById('btn-open-auth');
     if (authBtn) authBtn.textContent = 'Hesabım';
 
@@ -1469,19 +1476,36 @@ class AppController {
           </div>
         `;
 
-        const doSendInvite = (asPartner, clickedBtn) => {
-          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom) {
-            this.ws.send(JSON.stringify({
-              action: 'send_invite',
-              targetUserId: u.id,
-              roomId: this.currentRoom.id,
-              asPartner: !!asPartner
-            }));
-            const parent = clickedBtn.parentElement;
-            if (parent) {
-              parent.innerHTML = `<span style="color: #81c784; font-size: 12px; font-weight: 700;">Gönderildi ✓</span>`;
+        const doSendInvite = async (asPartner, clickedBtn) => {
+          if (!this.currentRoom || !this.authToken) return;
+          clickedBtn.disabled = true;
+          try {
+            const res = await fetch('/api/rooms/invite', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${this.authToken}`
+              },
+              body: JSON.stringify({
+                targetUserId: u.id,
+                roomId: this.currentRoom.id,
+                asPartner: !!asPartner
+              })
+            });
+            const d = await res.json();
+            if (d.success) {
+              const parent = clickedBtn.parentElement;
+              if (parent) {
+                parent.innerHTML = `<span style="color: #81c784; font-size: 12px; font-weight: 700;">${d.deliveredLive ? 'İletildi ✓' : 'Bildirime Gönderildi ✓'}</span>`;
+              }
+              this.showToast(`${u.username} masaya ${asPartner ? 'EŞ OLARAK' : ''} davet edildi! 🤝`);
+            } else {
+              clickedBtn.disabled = false;
+              this.showToast(d.reason || 'Davet gönderilemedi.', true);
             }
-            this.showToast(`${u.username} masaya ${asPartner ? 'EŞ OLARAK' : ''} davet edildi! 🤝`);
+          } catch (e) {
+            clickedBtn.disabled = false;
+            this.showToast('Davet gönderilemedi, bağlantıyı kontrol edin.', true);
           }
         };
 
@@ -1799,6 +1823,8 @@ class AppController {
           const payload = { ...this._pendingJoinRoomPayload, token: this.authToken };
           this._pendingJoinRoomPayload = null;
           try { this.ws.send(JSON.stringify(payload)); } catch (e) {}
+        } else if (this.currentRoom?.id && this.isServerAuthoritative) {
+          this.sendServerMove('request_sync');
         }
         clearInterval(this.wsPingInterval);
         this.wsPingInterval = setInterval(() => {
@@ -1824,8 +1850,21 @@ class AppController {
       if (!this._wsVisibilityBound) {
         this._wsVisibilityBound = true;
         document.addEventListener('visibilitychange', () => {
-          if (!document.hidden && !this.sessionKicked && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
+          if (document.hidden || this.sessionKicked) return;
+          if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
             this.connectWebSocket();
+          }
+          // Arka plandan dönünce oyun durumunu & bildirimleri ANINDA eşitle!
+          if (this.currentRoom?.id && this.isServerAuthoritative) {
+            this.sendMoveViaHttp({
+              action: 'game_action',
+              roomId: this.currentRoom.id,
+              move: 'request_sync',
+              spectate: !!this.isSpectator
+            });
+          }
+          if (this.authToken && this.currentUser) {
+            this.syncNotificationsAndPolls?.(true);
           }
         });
       }
@@ -1995,7 +2034,13 @@ class AppController {
         }
       } else if (this.currentUser && Number(pm.sender_id) !== Number(this.currentUser.id)) {
         this.incNotifBadge('friends');
-        this.showToast(`💬 ${pm.sender_name || 'Arkadaşın'}: ${String(pm.message || '').slice(0, 50)}`);
+        this.showDmNotificationBar({
+          notifId: msg.notifId,
+          senderId: pm.sender_id,
+          senderName: msg.sender?.display_name || pm.sender_name || 'Arkadaşın',
+          senderAvatar: msg.sender?.avatar || pm.sender_avatar || 'ali.webp',
+          text: String(pm.message || '')
+        });
         sound.playTurnAlert();
       }
       this.loadFriendsList();
@@ -2181,6 +2226,9 @@ class AppController {
     } else if (msg.type === 'round_end') {
       const finishData = msg.result || msg;
       if (msg.winnerName) finishData.winnerName = msg.winnerName;
+      if (!msg.isDraw && msg.commission > 0) {
+        this.showToast(`🏆 Ödül: ${Number(msg.potPrize || 0).toLocaleString('tr-TR')} Çip (%${msg.rakePercent || 3} masa komisyonu: -${Number(msg.commission).toLocaleString('tr-TR')} Çip)`);
+      }
       this.showCelebrationModal(finishData, false);
     } else if (msg.type === 'next_round_started') {
       document.getElementById('modal-victory-celebration')?.classList.remove('open');
@@ -2328,11 +2376,24 @@ class AppController {
           ${tagElements}
           ${reqRankTag}
         </div>
-        <div class="room-bottom">
-          <span class="room-players ${isRoomFull ? 'room-full-badge' : ''}">● ${isRoomFull ? '4/4 (Dolu)' : `${room.playersCount || 1}/4 Oyuncu`}</span>
-          <button class="btn ${isRoomFull ? 'btn-secondary' : 'btn-success'} btn-join-room">${isRoomFull ? '👁️ İzle' : `${ICONS.play} Masaya Otur`}</button>
+        <div class="room-bottom" style="gap:6px;">
+          <span class="room-players ${isRoomFull ? 'room-full-badge' : ''}">● ${isRoomFull ? '4/4 (Dolu)' : `${room.playersCount || 1}/4 Oyuncu`}${room.isGameRunning ? ' • Oyunda' : ''}</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            ${(room.isGameRunning && !isRoomFull) ? `<button type="button" class="btn btn-secondary btn-sm btn-spectate-room" style="padding:7px 10px;">👁️ İzle</button>` : ''}
+            <button class="btn ${isRoomFull ? 'btn-secondary' : 'btn-success'} btn-join-room">${isRoomFull ? '👁️ İzle' : `${ICONS.play} Masaya Otur`}</button>
+          </div>
         </div>
       `;
+
+      card.querySelector('.btn-spectate-room')?.addEventListener('click', () => {
+        sound.playClick();
+        if (!this.currentUser) {
+          this.showToast('Masayı izlemek için lütfen giriş yapın!');
+          this.openAuthModal('login');
+          return;
+        }
+        this.joinTable(room, true);
+      });
 
       card.querySelector('.btn-join-room').addEventListener('click', () => {
         sound.playClick();
@@ -2663,6 +2724,7 @@ class AppController {
       document.body.classList.remove('duz-okey-mode');
     }
     const modeEl = document.getElementById('table-mode-tag');
+    const stakeEl = document.getElementById('table-stake-tag');
     const esliEl = document.getElementById('table-esli-tag');
     const cezaEl = document.getElementById('table-ceza-tag');
     const sep101Els = document.querySelectorAll('.info-sep-101');
@@ -2671,6 +2733,10 @@ class AppController {
     const btnLayOff = document.getElementById('btn-lay-off');
     const btnStealOkey = document.getElementById('btn-steal-okey');
     const meldsContainer = document.getElementById('table-melds-container');
+
+    if (stakeEl) {
+      stakeEl.textContent = `🪙 ${Number(room.stake || 0).toLocaleString('tr-TR')} Çip`;
+    }
 
     if (isDuz) {
       if (modeEl) modeEl.textContent = 'Düz Okey';
@@ -2683,7 +2749,7 @@ class AppController {
       if (btnStealOkey) btnStealOkey.style.display = 'none';
       if (meldsContainer) meldsContainer.style.display = 'none';
     } else {
-      if (modeEl) modeEl.textContent = room.rules?.isKatlamali ? 'Katlamalı' : 'Klasik';
+      if (modeEl) modeEl.textContent = room.rules?.isKatlamali ? 'Katlamalı' : 'Katlamasız';
       if (esliEl) {
         esliEl.style.display = '';
         esliEl.textContent = room.rules?.isEsli ? 'Eşli' : 'Tek';
@@ -2782,9 +2848,33 @@ class AppController {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify(joinPayload));
       } else {
-        // WS henüz bağlanıyorsa kuyruğa al ve bağlantıyı tetikle — asla düşmesin!
+        // WS henüz bağlanıyorsa kuyruğa al + HTTP yedek ile masaya ANINDA katıl/izle!
         this._pendingJoinRoomPayload = joinPayload;
         this.connectWebSocket();
+        if (this.authToken) {
+          fetch('/api/rooms/join', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+            body: JSON.stringify({ roomId: room.id, asSpectator: this.isSpectator, asPartner: !!asPartner })
+          }).then(r => r.json()).then(d => {
+            if (d.success) {
+              if (d.roomState?.seats) this.updateTableSeats(d.roomState.seats);
+              if (typeof d.isHost === 'boolean') {
+                this.isRoomHost = d.isHost;
+                const btnFillBots = document.getElementById('btn-host-fill-bots');
+                if (btnFillBots) {
+                  btnFillBots.style.display = (d.isHost && !d.roomState?.isGameRunning && !this.isSpectator) ? 'inline-flex' : 'none';
+                }
+              }
+              if (d.gameState) {
+                this.applyServerGameState(d.gameState, 'join_sync', d);
+                this.startHttpGameSyncFallback();
+              }
+            } else if (d.reason) {
+              this.showToast(d.reason, true);
+            }
+          }).catch(() => {});
+        }
       }
 
       if (this.isSpectator) {
@@ -2886,8 +2976,11 @@ class AppController {
         this.stopHttpGameSyncFallback();
         return;
       }
+      if (this._httpSyncInFlight) return;
+      this._httpSyncInFlight = true;
       try {
-        const res = await fetch(`/api/rooms/state?roomId=${encodeURIComponent(this.currentRoom.id)}`, {
+        const specQ = this.isSpectator ? '&spectate=1' : '';
+        const res = await fetch(`/api/rooms/state?roomId=${encodeURIComponent(this.currentRoom.id)}${specQ}`, {
           headers: { 'Authorization': `Bearer ${this.authToken}` }
         });
         if (!res.ok) return;
@@ -2895,8 +2988,10 @@ class AppController {
         if (d.success && d.gameState) {
           this.applyServerGameState(d.gameState, 'http_sync', d);
         }
-      } catch (e) {}
-    }, 1800);
+      } catch (e) {} finally {
+        this._httpSyncInFlight = false;
+      }
+    }, 700);
   }
 
   stopHttpGameSyncFallback() {
@@ -2904,11 +2999,28 @@ class AppController {
       clearInterval(this._httpSyncTimer);
       this._httpSyncTimer = null;
     }
+    this._httpSyncInFlight = false;
   }
 
   applyServerGameState(state, eventName = 'sync', meta = {}) {
     if (!state) return;
     this.isServerAuthoritative = true;
+
+    // Masa bilgi çubuğunu (Çip / Katlamalı-Katlamasız / El) her zaman sunucuyla eşitle
+    const srvStake = state.stake ?? this.currentRoom?.stake;
+    const srvRules = state.rules || this.currentRoom?.rules || {};
+    if (srvStake !== undefined) {
+      const stEl = document.getElementById('table-stake-tag');
+      if (stEl) stEl.textContent = `🪙 ${Number(srvStake || 0).toLocaleString('tr-TR')} Çip`;
+    }
+    if (srvRules && srvRules.gameType !== 'duz') {
+      const mEl = document.getElementById('table-mode-tag');
+      if (mEl) mEl.textContent = srvRules.isKatlamali ? 'Katlamalı' : 'Katlamasız';
+    }
+    if (state.round && (srvRules.totalRounds || this.currentRoom?.rules?.totalRounds)) {
+      const rEl = document.getElementById('table-round-tag');
+      if (rEl) rEl.textContent = `El ${state.round}/${srvRules.totalRounds || this.currentRoom?.rules?.totalRounds || 5}`;
+    }
 
     const mySeat = (typeof state.mySeatIndex === 'number' && state.mySeatIndex >= 0) ? state.mySeatIndex : 0;
     this.serverSeatIndex = mySeat;
@@ -7238,12 +7350,13 @@ class AppController {
     const items = this.shopCatalog.filter(it => it.type === this.shopActiveCategory);
 
     for (const item of items) {
-      const isPermanent = item.type === 'frame' || item.type === 'theme';
+      const isPermanent = item.type === 'frame' || item.type === 'theme' || item.type === 'rack';
       const isGift = item.type === 'gift';
       const giftQty = isGift ? (this.currentUser?.giftCounts?.[item.id] || 0) : 0;
       const isOwned = isPermanent && this.shopOwnedIds && this.shopOwnedIds.has(item.id);
       const isEquipped = (item.type === 'frame' && this.shopEquippedFrame === item.id) ||
-                         (item.type === 'theme' && this.shopEquippedTheme === item.id);
+                         (item.type === 'theme' && this.shopEquippedTheme === item.id) ||
+                         (item.type === 'rack' && this.shopEquippedRack === item.id);
 
       const card = document.createElement('div');
       card.className = `shop-item-card ${isOwned ? 'owned' : ''}`;
@@ -7264,12 +7377,17 @@ class AppController {
         ? `<span class="tariff-badge">${giftQty > 0 ? `🎒 Çantada: ${giftQty} Adet` : `📦 ${item.packQty || 1} Adet Paket`}</span>`
         : (item.badge ? `<span class="tariff-badge">${item.badge}</span>` : '');
 
+      const rackPreviewCls = item.type === 'rack' ? `rack-preview-swatch rack-theme-${item.id}` : '';
       const visualPreview = (item.type === 'frame' && item.image_url)
         ? `<div class="shop-frame-preview-box btn-shop-preview-trigger" title="Büyük önizleme için tıkla">
              <img class="shop-frame-av" src="${this.getAvatarUrl(this.currentUser?.avatar)}" alt="">
              <img class="shop-frame-overlay" src="${item.image_url}" alt="${item.name}">
            </div>`
-        : `<div class="shop-item-icon">${item.icon}</div>`;
+        : (item.type === 'rack'
+          ? `<div class="${rackPreviewCls}" title="${this.escapeHtml(item.name)}">
+               <span class="rack-swatch-tile">10</span><span class="rack-swatch-tile r">11</span><span class="rack-swatch-tile b">12</span>
+             </div>`
+          : `<div class="shop-item-icon">${item.icon}</div>`);
 
       const previewBtnHtml = (item.type === 'frame' && item.image_url)
         ? `<button type="button" class="btn btn-secondary btn-sm btn-shop-preview" style="padding:5px 9px;">👁️ Önizle</button>`
@@ -7302,7 +7420,7 @@ class AppController {
       card.querySelector('.btn-shop-act')?.addEventListener('click', async () => {
         try {
           if (isPermanent && isOwned) {
-            const targetId = isEquipped ? (item.type === 'frame' ? 'none' : 'emerald') : item.id;
+            const targetId = isEquipped ? (item.type === 'frame' ? 'none' : (item.type === 'rack' ? 'default' : 'emerald')) : item.id;
             const res = await fetch('/api/shop/equip', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
@@ -7313,6 +7431,7 @@ class AppController {
               this.setUser(d.user);
               this.shopEquippedFrame = d.user.equipped_frame || 'none';
               this.shopEquippedTheme = d.user.equipped_theme || 'emerald';
+              this.shopEquippedRack = d.user.equipped_rack || 'default';
               this.renderShopItems();
               this.showToast(d.message || 'Güncellendi!');
               sound.playClick();
@@ -7336,6 +7455,7 @@ class AppController {
               this.shopOwnedIds = new Set((d.user.inventory || []).map(i => i.item_id));
               this.shopEquippedFrame = d.user.equipped_frame || 'none';
               this.shopEquippedTheme = d.user.equipped_theme || 'emerald';
+              this.shopEquippedRack = d.user.equipped_rack || 'default';
               this.renderShopItems();
               this.showToast(d.message || 'Satın alındı!');
               sound.playMeld();
@@ -9710,7 +9830,128 @@ class AppController {
       if (this.authToken && this.currentUser) {
         this.syncNotificationsAndPolls(true);
       }
-    }, 12000);
+      // Lobideyken WS kopuk olsa bile online sayacı & aktif oda listesini güncel tut!
+      if (!document.body.classList.contains('in-table-mode') && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
+        this.loadLobbyData?.();
+      }
+    }, 5000);
+  }
+
+  applyEquippedRackTheme(rackId = 'default') {
+    const rackClasses = [
+      'rack-theme-rack_walnut_gold',
+      'rack-theme-rack_mahogany_vip',
+      'rack-theme-rack_emerald_inlay',
+      'rack-theme-rack_royal_marble',
+      'rack-theme-rack_obsidian_neon',
+      'rack-theme-rack_sakura_pearl'
+    ];
+    document.querySelectorAll('.rack').forEach(el => {
+      el.classList.remove(...rackClasses);
+      if (rackId && rackId !== 'default') {
+        el.classList.add(`rack-theme-${rackId}`);
+      }
+    });
+  }
+
+  showDmNotificationBar({ notifId = null, senderId, senderName = 'Arkadaşın', senderAvatar = 'ali.webp', text = '', count = 1 } = {}) {
+    if (notifId) {
+      if (!this._shownDmNotifIds) this._shownDmNotifIds = new Set();
+      if (this._shownDmNotifIds.has(Number(notifId))) return;
+      this._shownDmNotifIds.add(Number(notifId));
+    }
+    const bar = document.getElementById('dm-notif-bar');
+    if (!bar) return;
+    const av = document.getElementById('dm-notif-avatar');
+    const snd = document.getElementById('dm-notif-sender');
+    const txt = document.getElementById('dm-notif-text');
+    const cnt = document.getElementById('dm-notif-count');
+    const btnReply = document.getElementById('btn-dm-notif-reply');
+    const btnClose = document.getElementById('btn-dm-notif-close');
+
+    if (av) av.src = this.getAvatarUrl(senderAvatar);
+    if (snd) snd.textContent = senderName;
+    if (txt) txt.textContent = text || 'Yeni özel mesajınız var!';
+    if (cnt) {
+      cnt.textContent = count > 99 ? '99+' : String(count);
+      cnt.style.display = count > 1 ? 'inline-block' : 'none';
+    }
+
+    if (btnReply) {
+      btnReply.onclick = () => {
+        bar.style.display = 'none';
+        if (notifId && this.authToken) {
+          fetch('/api/notifications/read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+            body: JSON.stringify({ id: notifId })
+          }).catch(() => {});
+        }
+        if (senderId) {
+          this.openDmModal({ id: senderId, username: senderName, display_name: senderName, avatar: senderAvatar, isOnline: true });
+        }
+      };
+    }
+    if (btnClose) {
+      btnClose.onclick = () => { bar.style.display = 'none'; };
+    }
+    bar.style.display = 'flex';
+    if (this._dmNotifHideTimer) clearTimeout(this._dmNotifHideTimer);
+    this._dmNotifHideTimer = setTimeout(() => {
+      bar.style.display = 'none';
+    }, 10000);
+  }
+
+  startIdleAutoLogout() {
+    if (this._idleTrackerStarted) return;
+    this._idleTrackerStarted = true;
+    this._lastActivityAt = Date.now();
+    this._idleWarningShown = false;
+
+    const bump = () => {
+      this._lastActivityAt = Date.now();
+      this._idleWarningShown = false;
+    };
+    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => {
+      document.addEventListener(ev, bump, { passive: true });
+    });
+    let lastMove = 0;
+    document.addEventListener('mousemove', () => {
+      const now = Date.now();
+      if (now - lastMove > 5000) { lastMove = now; bump(); }
+    }, { passive: true });
+
+    const WARN_MS = 4.5 * 60 * 1000; // 4 dk 30 sn
+    const LOGOUT_MS = 5 * 60 * 1000; // 5 dk
+    this._idleCheckInterval = setInterval(() => {
+      if (!this.currentUser || !this.authToken) {
+        this._lastActivityAt = Date.now();
+        return;
+      }
+      const idle = Date.now() - (this._lastActivityAt || Date.now());
+      if (idle >= LOGOUT_MS) {
+        const tok = this.authToken;
+        if (tok) {
+          fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
+        }
+        this.leaveTableToLobby?.();
+        this.authToken = null;
+        this.currentUser = null;
+        localStorage.removeItem('token');
+        localStorage.removeItem('okey_auth_token');
+        try { this.ws?.close(); } catch (e) {}
+        this.ws = null;
+        this.stopHttpGameSyncFallback?.();
+        if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
+        this.showAuthGateway?.();
+        this.showToast('⏱️ 5 dakika işlem yapmadığınız için güvenliğiniz adına oturumunuz kapatıldı.', true);
+        this._lastActivityAt = Date.now();
+        this._idleWarningShown = false;
+      } else if (idle >= WARN_MS && !this._idleWarningShown) {
+        this._idleWarningShown = true;
+        this.showToast('⏱️ 30 saniye içinde işlem yapmazsanız otomatik çıkış yapılacaktır!');
+      }
+    }, 10000);
   }
 
   async syncNotificationsAndPolls(autoPopup = true) {
@@ -9749,6 +9990,32 @@ class AppController {
             diamonds: p.diamonds || 0
           });
         }
+
+        // 3. Okunmamış masa daveti varsa (WS kaçırılsa bile) anında davet kartını aç!
+        if (!this._shownInviteNotifIds) this._shownInviteNotifIds = new Set();
+        const unreadInvite = (d.notifications || []).find(n => n.type === 'invite' && !n.is_read && !this._shownInviteNotifIds.has(Number(n.id)));
+        if (unreadInvite && unreadInvite.payload?.room) {
+          this._shownInviteNotifIds.add(Number(unreadInvite.id));
+          this.showIncomingInvite({
+            fromUser: unreadInvite.payload.fromUser || {},
+            room: unreadInvite.payload.room,
+            asPartner: !!unreadInvite.payload.asPartner
+          });
+        }
+
+        // 4. Okunmamış özel mesaj (DM) varsa (WS kaçırılsa bile) özel bildirim çubuğunu aç!
+        const unreadDm = (d.notifications || []).find(n => n.type === 'dm' && !n.is_read && !(this._shownDmNotifIds && this._shownDmNotifIds.has(Number(n.id))));
+        if (unreadDm) {
+          const p = unreadDm.payload || {};
+          this.showDmNotificationBar({
+            notifId: unreadDm.id,
+            senderId: p.senderId,
+            senderName: p.senderName || 'Arkadaşın',
+            senderAvatar: p.senderAvatar || 'ali.webp',
+            text: unreadDm.message,
+            count: d.unreadDmTotal || 1
+          });
+        }
       }
     } catch (e) {}
   }
@@ -9776,10 +10043,16 @@ class AppController {
         return;
       }
 
-      body.innerHTML = list.map(n => {
+      body.innerHTML = list.map((n, idx) => {
         const dt = n.created_at ? new Date(n.created_at).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
         const pollBtn = (n.type === 'poll' && d.activePoll && Number(d.activePoll.id) === Number(n.payload?.pollId))
           ? `<button type="button" class="btn btn-gold btn-sm btn-open-poll-from-notif" style="margin-top:6px; align-self:flex-start;">📊 Ankete Katıl / Sonuçları Gör</button>`
+          : '';
+        const invBtn = (n.type === 'invite' && n.payload?.room?.id)
+          ? `<button type="button" class="btn btn-success btn-sm btn-join-invite-from-notif" data-notif-idx="${idx}" style="margin-top:6px; align-self:flex-start;">🪑 Masaya Katıl</button>`
+          : '';
+        const dmBtn = (n.type === 'dm' && n.payload?.senderId)
+          ? `<button type="button" class="btn btn-secondary btn-sm btn-reply-dm-from-notif" data-notif-idx="${idx}" style="margin-top:6px; align-self:flex-start;">💬 Cevapla</button>`
           : '';
         return `
           <div class="notif-item-card ${n.is_read ? '' : 'unread'}">
@@ -9788,7 +10061,7 @@ class AppController {
               <span style="font-size:10.5px; color:#94a3b8; white-space:nowrap;">${dt}</span>
             </div>
             <div style="font-size:12.5px; color:#e2e8f0; line-height:1.45;">${this.escapeHtml(n.message)}</div>
-            ${pollBtn}
+            ${pollBtn}${invBtn}${dmBtn}
           </div>
         `;
       }).join('');
@@ -9799,6 +10072,33 @@ class AppController {
           if (d.activePoll) {
             if (this._dismissedPollIds) this._dismissedPollIds.delete(Number(d.activePoll.id));
             this.showLivePoll(d.activePoll);
+          }
+        });
+      });
+
+      body.querySelectorAll('.btn-join-invite-from-notif').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = list[Number(btn.dataset.notifIdx)];
+          if (item?.payload?.room) {
+            modal.classList.remove('open');
+            if (this.currentRoom) this.leaveTableToLobby();
+            this.joinTable(item.payload.room, false, !!item.payload.asPartner);
+          }
+        });
+      });
+
+      body.querySelectorAll('.btn-reply-dm-from-notif').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = list[Number(btn.dataset.notifIdx)];
+          if (item?.payload?.senderId) {
+            modal.classList.remove('open');
+            this.openDmModal({
+              id: item.payload.senderId,
+              username: item.payload.senderName || 'Arkadaşın',
+              display_name: item.payload.senderName || 'Arkadaşın',
+              avatar: item.payload.senderAvatar || 'ali.webp',
+              isOnline: true
+            });
           }
         });
       });

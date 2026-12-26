@@ -871,8 +871,8 @@
                 <input type="number" class="form-control" id="setting-turn-timer" value="30" required>
               </div>
               <div class="form-group">
-                <label>Masa Komisyon Oranı (% Rake)</label>
-                <input type="number" class="form-control" id="setting-rake-percent" value="5" min="0" max="25" required>
+                <label>Masa Komisyon Oranı (% Rake — Varsayılan %3)</label>
+                <input type="number" class="form-control" id="setting-rake-percent" value="3" min="0" max="20" step="0.5" required>
               </div>
               <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
                 <label style="color: #38bdf8; font-weight: 800;">🌐 Domain & Sosyal Giriş (Google / Facebook OAuth 2.0)</label>
@@ -1225,6 +1225,7 @@
                   <option value="gift">🎁 Elmas Hediyesi (Masada Gönderilen)</option>
                   <option value="frame">✨ Avatar Çerçevesi</option>
                   <option value="theme">🎨 Masa Teması</option>
+                  <option value="rack">🪵 Istaka Teması</option>
                   <option value="boost">⚡ Güçlendirici (2x XP vb.)</option>
                 </select>
               </div>
@@ -2658,9 +2659,9 @@
     }
 
     function adminSeekYoutubeRelative(deltaSec) {
-      const cur = currentAdminMediaState?.currentTime || 0;
+      const cur = Number(currentAdminMediaState?.positionSeconds ?? currentAdminMediaState?.currentTime ?? 0) || 0;
       const next = Math.max(0, Math.floor(cur + deltaSec));
-      sendAdminYtAction('yt_seek', { time: next });
+      sendAdminYtAction('yt_seek', { time: next, positionSeconds: next });
     }
 
     function renderAdminYoutube(media, listeners) {
@@ -2671,12 +2672,13 @@
       const metaEl = document.getElementById('admin-yt-now-meta');
       const listEl = document.getElementById('admin-yt-playlist');
 
+      const posSec = Number(media?.positionSeconds ?? media?.currentTime ?? 0) || 0;
       if (!media || !media.videoId) {
         if (titleEl) titleEl.textContent = 'Henüz parça eklenmedi';
         if (metaEl) metaEl.textContent = 'Durum: Beklemede • Süre: 00:00';
       } else {
         if (titleEl) titleEl.textContent = media.title || `YouTube Video (${media.videoId})`;
-        if (metaEl) metaEl.textContent = `Durum: ${media.isPlaying ? '🟢 Yayında (Çalıyor)' : '⏸ Duraklatıldı'} • Süre: ${fmtSec(media.currentTime)}`;
+        if (metaEl) metaEl.textContent = `Durum: ${media.isPlaying ? '🟢 Yayında (Çalıyor)' : '⏸ Duraklatıldı'} • Süre: ${fmtSec(posSec)}`;
       }
 
       if (listEl) {
@@ -2976,7 +2978,7 @@
     function renderAdminShopList(items) {
       const box = document.getElementById('admin-shop-list');
       if (!box) return;
-      const catNames = { tariff: 'Çip Tarifesi', gift: 'Elmas Hediyesi', frame: 'Çerçeve', theme: 'Masa Teması', boost: 'Güçlendirici' };
+      const catNames = { tariff: 'Çip Tarifesi', gift: 'Elmas Hediyesi', frame: 'Çerçeve', theme: 'Masa Teması', rack: 'Istaka Teması', boost: 'Güçlendirici' };
       box.innerHTML = items.map(it => `
         <div style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.09); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:6px;">
           <div style="display:flex; align-items:center; justify-content:space-between;">

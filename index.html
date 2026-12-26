@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=3.0.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=3.1.0">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -348,17 +348,19 @@
         </div>
       </div>
 
-      <!-- ORTA: Masa Bilgi Plaketi (#LAL2Y6 | Klasik | Tek | Cezalı | El 1/1) -->
+      <!-- ORTA: Masa Bilgi Plaketi (#LAL2Y6 | 🪙 25.000 Çip | Katlamalı/Katlamasız | Tek/Eşli | Cezalı | El 1/5) -->
       <div class="table-info-pill-bar" id="table-info-box">
         <span class="room-code-tag" id="table-room-code">#LAL2Y6</span>
         <span class="info-sep">•</span>
-        <span class="table-info-row" id="table-mode-tag">Klasik</span>
+        <span class="table-info-stake" id="table-stake-tag" style="color:#fde047; font-weight:800;">🪙 25.000 Çip</span>
+        <span class="info-sep">•</span>
+        <span class="table-info-row" id="table-mode-tag">Katlamasız</span>
         <span class="info-sep info-sep-101">•</span>
         <span class="table-info-row" id="table-esli-tag">Tek</span>
         <span class="info-sep info-sep-101">•</span>
         <span class="table-info-row" id="table-ceza-tag">Cezalı</span>
         <span class="info-sep">•</span>
-        <span class="table-info-el" id="table-round-tag">El 1/1</span>
+        <span class="table-info-el" id="table-round-tag">El 1/5</span>
       </div>
 
       <!-- Sağ: Sade & Minimalist Masa Kontrol Çubuğu (Diğer Araçlar Menü İçinde) -->
@@ -1285,6 +1287,7 @@
         <button class="auth-tab-btn" data-shop-cat="gift">💎 Elmas Mağazası (Hediyeler)</button>
         <button class="auth-tab-btn" data-shop-cat="chips">🪙 Elmas → Çip</button>
         <button class="auth-tab-btn" data-shop-cat="frame">✨ Çerçeveler</button>
+        <button class="auth-tab-btn" data-shop-cat="rack">🪵 Istaka Temaları</button>
         <button class="auth-tab-btn" data-shop-cat="theme">🎨 Masa Temaları</button>
         <button class="auth-tab-btn" data-shop-cat="boost">⚡ Güçlendirici</button>
       </div>
@@ -1754,6 +1757,20 @@
     </div>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=3.0.0"></script>
+  <!-- ÖZEL MESAJ (DM) CANLI BİLDİRİM ÇUBUĞU (HER YERDE ANINDA AÇILIR!) -->
+  <div id="dm-notif-bar" class="dm-notif-bar" style="display:none;">
+    <img id="dm-notif-avatar" src="./public/gfx/ali.webp" alt="">
+    <div class="dm-notif-content">
+      <div class="dm-notif-head">
+        <strong id="dm-notif-sender">Arkadaş</strong>
+        <span id="dm-notif-count" class="dm-notif-badge" style="display:none;">1</span>
+      </div>
+      <div id="dm-notif-text" class="dm-notif-text">Yeni özel mesajınız var!</div>
+    </div>
+    <button type="button" id="btn-dm-notif-reply" class="btn btn-gold btn-sm">Cevapla</button>
+    <button type="button" id="btn-dm-notif-close" class="dm-notif-close" title="Kapat">✕</button>
+  </div>
+
+  <script type="module" src="./src/ui/app.js?v=3.1.0"></script>
 </body>
 </html>

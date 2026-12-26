@@ -139,8 +139,22 @@ class RoomManager {
       });
     }
 
+    // 0. Oyuncu başka bir odada takılı kaldıysa önce oradan temizce çıkar
+    for (const [otherId, otherRoom] of this.rooms.entries()) {
+      if (otherId === roomId) continue;
+      if ((ws && (otherRoom.clients.has(ws) || otherRoom.spectators.has(ws))) ||
+          (user?.id && otherRoom.seats.some(s => s && !s.isBot && Number(s.dbId) === Number(user.id)))) {
+        try { this.leaveRoom(ws, user.id, otherId); } catch (e) {}
+      }
+    }
+
     // 1. İzleyici (Seyirci / Spectator) Olarak Katılma
     if (asSpectator) {
+      for (const [sWs, sInfo] of room.spectators.entries()) {
+        if (sWs === ws || (user?.id && Number(sInfo.userId) === Number(user.id))) {
+          room.spectators.delete(sWs);
+        }
+      }
       room.spectators.set(ws, { userId: user.id, username: user.username, avatar: user.avatar || 'ali.webp' });
       this.broadcastToRoom(room, {
         type: 'chat_message',
@@ -153,6 +167,7 @@ class RoomManager {
         success: true,
         isSpectator: true,
         seatIndex: -1,
+        gameState: room.game ? this.serializeGameStateForSeat(room, -1) : null,
         roomState: {
           id: room.id,
           name: room.name,
@@ -166,6 +181,33 @@ class RoomManager {
           activePlayer: room.game ? room.game.activePlayer : 0,
           indicator: room.game ? room.game.deck.indicatorTile : null,
           spectatorCount: room.spectators.size,
+          mediaSync: this.getRoomMediaState(room)
+        }
+      };
+    }
+
+    // 1.5. Oyuncu zaten bu masada oturuyorsa çift koltuk açma, bağlantısını mevcut koltuğa yenile!
+    const existingSeatIdx = room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(user.id));
+    if (existingSeatIdx >= 0) {
+      for (const [oldWs, info] of room.clients.entries()) {
+        if (Number(info.userId) === Number(user.id) && oldWs !== ws) {
+          room.clients.delete(oldWs);
+        }
+      }
+      room.clients.set(ws, { userId: user.id, username: user.username, seatIndex: existingSeatIdx, isSpectator: false });
+      return {
+        success: true,
+        seatIndex: existingSeatIdx,
+        isSpectator: false,
+        isHost: room.createdBy === user.id,
+        gameState: room.game ? this.serializeGameStateForSeat(room, existingSeatIdx) : null,
+        roomState: {
+          id: room.id,
+          name: room.name,
+          stake: room.stake,
+          rules: room.rules,
+          seats: room.seats,
+          isGameRunning: room.isGameRunning,
           mediaSync: this.getRoomMediaState(room)
         }
       };
@@ -446,6 +488,9 @@ class RoomManager {
 
     return {
       roomId: room.id,
+      roomName: room.name,
+      stake: room.stake,
+      rules: room.rules || {},
       mySeatIndex: isPlayer ? viewerSeatIndex : -1,
       isSpectator: !isPlayer,
       myHand: isPlayer ? (game.hands[viewerSeatIndex] || []).map(t => this.serializeTile(t)) : [],
@@ -583,18 +628,23 @@ class RoomManager {
     }
 
     const seat = room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(userId));
-    if (seat < 0) {
-      return { success: false, reason: 'Bu masada aktif oyuncu koltuğunuz bulunamadı.' };
-    }
-
     const move = data.move || data.moveType;
+
+    // İzleyici olarak senkronizasyon desteği (WS kopsa bile canlı izlemeye devam et!)
     if (move === 'request_sync') {
+      const isSpec = seat < 0 || !!data.spectate;
       return {
         success: true,
         event: 'http_sync',
+        isSpectator: isSpec,
         seats: room.seats,
-        gameState: this.serializeGameStateForSeat(room, seat)
+        roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
+        gameState: this.serializeGameStateForSeat(room, isSpec ? -1 : seat)
       };
+    }
+
+    if (seat < 0) {
+      return { success: false, reason: 'İzleyiciler hamle yapamaz.' };
     }
 
     const res = this.executeGameMoveForSeat(room, seat, data);
@@ -792,6 +842,7 @@ class RoomManager {
       title: m.title || (m.videoId ? `YouTube (${m.videoId})` : 'Oynatıcı Boş'),
       isPlaying: !!m.isPlaying,
       positionSeconds: Math.max(0, currentPos),
+      currentTime: Math.max(0, currentPos),
       lastStateChangeTime: m.lastStateChangeTime,
       serverTime: Date.now()
     };
@@ -915,7 +966,12 @@ class RoomManager {
 
     // 4. İlerlet / Sar (Seek)
     if (action === 'yt_seek') {
-      const rawPos = (typeof data.positionSeconds === 'number') ? data.positionSeconds : (typeof data.position === 'number' ? data.position : (typeof innerData.positionSeconds === 'number' ? innerData.positionSeconds : innerData.position));
+      const rawPos = (typeof data.positionSeconds === 'number') ? data.positionSeconds
+        : (typeof data.time === 'number') ? data.time
+        : (typeof data.position === 'number') ? data.position
+        : (typeof innerData.positionSeconds === 'number') ? innerData.positionSeconds
+        : (typeof innerData.time === 'number') ? innerData.time
+        : innerData.position;
       const pos = typeof rawPos === 'number' ? rawPos : 0;
       m.positionSeconds = Math.max(0, pos);
       m.lastStateChangeTime = Date.now();
@@ -926,6 +982,29 @@ class RoomManager {
         mediaState: state,
         media: state,
         message: `${username} videoyu ${Math.round(pos)}s konumuna sardı.`
+      });
+      return { success: true, mediaState: state };
+    }
+
+    // 4.5. Önceki Parçaya Geç (Previous)
+    if (action === 'yt_prev') {
+      if (m.playlist.length > 0) {
+        let targetIdx = m.currentIndex - 1;
+        if (targetIdx < 0) targetIdx = m.playlist.length - 1;
+        m.currentIndex = targetIdx;
+        const item = m.playlist[targetIdx];
+        m.videoId = item.videoId;
+        m.title = item.title;
+        m.positionSeconds = 0;
+        m.isPlaying = true;
+        m.lastStateChangeTime = Date.now();
+      }
+      const state = this.getRoomMediaState(room);
+      this.broadcastToRoom(room, {
+        type: 'yt_sync',
+        mediaState: state,
+        media: state,
+        message: `${username} önceki videoya geçti.`
       });
       return { success: true, mediaState: state };
     }
@@ -1278,11 +1357,26 @@ class RoomManager {
     });
 
     game.on('roundEnd', data => {
-      // Kazanan oyuncuya masanın çip, XP ve Rütbe Puanı ödülünü ver (4 x Stake)
-      const potPrize = room.stake * 4;
+      // Kazanan oyuncuya %3 masa komisyonu (rake_percent) düşülmüş çip ödülünü ver!
+      const grossPot = room.stake * 4;
+      let rakePercent = 3;
+      try {
+        const s = dbManager.getSettings();
+        const parsed = parseFloat(s.rake_percent ?? '3');
+        if (!Number.isNaN(parsed)) rakePercent = Math.max(0, Math.min(20, parsed));
+      } catch (e) {}
+      const commission = Math.round(grossPot * (rakePercent / 100));
+      const potPrize = Math.max(0, grossPot - commission);
       const isDraw = !!(data.isDraw || data.finishType === 'draw' || data.winnerIndex < 0);
       const winnerSeat = isDraw ? -1 : data.winnerIndex;
       const winnerPlayer = (winnerSeat >= 0) ? room.seats[winnerSeat] : null;
+
+      if (!isDraw && commission > 0) {
+        try {
+          const prevComm = parseInt(dbManager.getSettings().total_commission_chips || '0', 10) || 0;
+          dbManager.updateSetting('total_commission_chips', String(prevComm + commission));
+        } catch (e) {}
+      }
 
       const dStr = new Date().toISOString().slice(0, 10);
       if (!isDraw && winnerPlayer && !winnerPlayer.isBot && winnerPlayer.dbId) {
@@ -1311,6 +1405,9 @@ class RoomManager {
       this.broadcastToRoom(room, {
         type: 'round_end',
         result: data,
+        grossPot: isDraw ? 0 : grossPot,
+        commission: isDraw ? 0 : commission,
+        rakePercent,
         potPrize: isDraw ? 0 : potPrize,
         isDraw,
         winnerSeat,

@@ -1012,6 +1012,10 @@ const server = http.createServer(async (req, res) => {
       dbManager.addInventoryItem(user.id, item.id, 'theme');
       dbManager.updateUserEquipment(user.id, { theme: item.id });
       msg = `🎨 ${item.name} satın alındı ve masana uygulandı!`;
+    } else if (item.type === 'rack') {
+      dbManager.addInventoryItem(user.id, item.id, 'rack');
+      dbManager.updateUserEquipment(user.id, { rack: item.id });
+      msg = `🪵 ${item.name} satın alındı ve ıstakana uygulandı!`;
     }
 
     const updated = dbManager.getUserById(user.id);
@@ -1040,6 +1044,14 @@ const server = http.createServer(async (req, res) => {
       }
       const updated = dbManager.updateUserEquipment(user.id, { theme: target });
       return sendJson(res, 200, { success: true, message: 'Masa temanız güncellendi!', user: updated });
+    }
+    if (body.type === 'rack') {
+      const target = body.itemId || 'default';
+      if (target !== 'default' && !ownedIds.includes(target)) {
+        return sendJson(res, 403, { success: false, reason: 'Bu ıstaka temasına sahip değilsiniz.' });
+      }
+      const updated = dbManager.updateUserEquipment(user.id, { rack: target });
+      return sendJson(res, 200, { success: true, message: 'Istaka temanız güncellendi!', user: updated });
     }
     return sendJson(res, 400, { success: false, reason: 'Geçersiz eşya türü.' });
   }
@@ -1190,7 +1202,8 @@ const server = http.createServer(async (req, res) => {
     recentActiveUsers.set(user.id, Date.now());
     const data = dbManager.getUserNotifications(user.id, 30);
     const activePoll = dbManager.getActivePoll(user.id);
-    return sendJson(res, 200, { success: true, ...data, activePoll });
+    const dmCounts = dbManager.getUnreadPmCounts(user.id);
+    return sendJson(res, 200, { success: true, ...data, activePoll, unreadDmTotal: dmCounts.total || 0, unreadBySender: dmCounts.bySender || {} });
   }
 
   if (pathname === '/api/notifications/read' && req.method === 'POST') {
@@ -1228,10 +1241,19 @@ const server = http.createServer(async (req, res) => {
     if (!receiverId || !cleanMsg) return sendJson(res, 400, { success: false, reason: 'Mesaj boş olamaz.' });
     if (receiverId === user.id) return sendJson(res, 400, { success: false, reason: 'Kendinize mesaj gönderemezsiniz.' });
     const saved = dbManager.sendPrivateMessage(user.id, receiverId, cleanMsg);
+    const senderInfo = { id: user.id, username: user.username, display_name: user.display_name || user.username, avatar: user.avatar || 'ali.webp' };
+    const notifId = dbManager.addUserNotification({
+      userId: receiverId,
+      type: 'dm',
+      title: `💬 ${senderInfo.display_name} mesaj gönderdi`,
+      message: cleanMsg.slice(0, 140),
+      payload: { senderId: user.id, senderName: senderInfo.display_name, senderAvatar: senderInfo.avatar, dmId: saved.id }
+    });
     sendToUser(receiverId, {
       type: 'private_message',
+      notifId,
       message: saved,
-      sender: { id: user.id, username: user.username, display_name: user.display_name || user.username, avatar: user.avatar }
+      sender: senderInfo
     });
     return sendJson(res, 200, { success: true, message: saved });
   }
@@ -1541,8 +1563,70 @@ const server = http.createServer(async (req, res) => {
     if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
     recentActiveUsers.set(user.id, Date.now());
     const roomId = (parsedUrl.searchParams.get('roomId') || '').trim();
-    const result = roomManager.handlePlayerGameActionByUserId(user.id, roomId, { move: 'request_sync' });
+    const spectate = parsedUrl.searchParams.get('spectate') === '1';
+    const result = roomManager.handlePlayerGameActionByUserId(user.id, roomId, { move: 'request_sync', spectate });
     return sendJson(res, result.success ? 200 : 404, result);
+  }
+
+  // HTTP Davet Gönderme (WS kopuk veya proxy engellese bile daveti KALICI olarak ulaştırır!)
+  if (pathname === '/api/rooms/invite' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const targetId = parseInt(body.targetUserId, 10);
+    const room = roomManager.getRoom(body.roomId);
+    if (!targetId || !room) {
+      return sendJson(res, 404, { success: false, reason: 'Masa veya hedef oyuncu bulunamadı.' });
+    }
+    const occupied = room.seats.filter(Boolean).length;
+    const fromUser = {
+      id: user.id,
+      username: user.display_name || user.username,
+      avatar: user.avatar || 'ali.webp'
+    };
+    const roomPayload = {
+      id: room.id,
+      name: room.name,
+      stake: room.stake,
+      rules: room.rules,
+      playersCount: occupied,
+      isFull: occupied >= 4
+    };
+    const asPartner = !!body.asPartner;
+    const notifId = dbManager.addUserNotification({
+      userId: targetId,
+      type: 'invite',
+      title: asPartner ? '🤝 Eşli Masa Daveti!' : '🎲 Masa Daveti!',
+      message: `${fromUser.username} seni "${room.name}" (${Number(room.stake || 0).toLocaleString('tr-TR')} Çip) masasına davet etti!`,
+      payload: { fromUser, room: roomPayload, asPartner }
+    });
+    const sent = sendToUser(targetId, {
+      type: 'room_invite',
+      notifId,
+      asPartner,
+      fromUser,
+      room: roomPayload
+    });
+    return sendJson(res, 200, {
+      success: true,
+      deliveredLive: sent,
+      notifId,
+      message: sent ? 'Davet anında iletildi!' : 'Davet oyuncunun bildirim kutusuna bırakıldı!'
+    });
+  }
+
+  // HTTP Yedek: Masaya Katılma / İzleme Kaydı
+  if (pathname === '/api/rooms/join' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const room = roomManager.getRoom(body.roomId);
+    if (!room) return sendJson(res, 404, { success: false, reason: 'Masa bulunamadı.' });
+    const asSpectator = !!body.asSpectator;
+    const resJoin = roomManager.joinRoom(null, body.roomId, user, asSpectator, !!body.asPartner);
+    return sendJson(res, resJoin.success ? 200 : 400, resJoin);
   }
 
   // Oyuncu Herkese Açık Profil Özeti (Masa içi tıklama kartı için)
@@ -1693,7 +1777,8 @@ const server = http.createServer(async (req, res) => {
           totalUsers: economy.totalUsers,
           totalChips: economy.totalChips,
           totalDiamonds: economy.totalDiamonds,
-          onlineCount: onlineSockets.size,
+          onlineCount: getRealOnlineCount(),
+          totalCommissionChips: parseInt(settings.total_commission_chips || '0', 10) || 0,
           activeRoomsCount: activeRoomsList.length,
           activeRooms: activeRoomsList,
           settings,
@@ -2028,7 +2113,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { success: false, reason: resAction.reason });
       }
       const state = broadcastGlobalMedia(act === 'yt_add' ? 'Yönetici yeni parça ekledi!' : null);
-      return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
+      return sendJson(res, 200, { success: true, media: state, listeners: getRealOnlineCount() });
     }
 
     // Canlı TV / Maç Yayını Yönetimi (Admin Kontrollü)
@@ -2214,7 +2299,7 @@ const server = http.createServer(async (req, res) => {
   // Global Canlı Radyo / YouTube Durumu (Herkese Açık Salt Okunur)
   if (pathname === '/api/media/global' && req.method === 'GET') {
     const state = roomManager.getRoomMediaState(globalRadioRoom);
-    return sendJson(res, 200, { success: true, media: state, listeners: allSockets.size });
+    return sendJson(res, 200, { success: true, media: state, listeners: getRealOnlineCount() });
   }
 
   // Sağlık Kontrolü
@@ -2483,8 +2568,20 @@ setInterval(() => {
   }
 }, 10000);
 
+const getRealOnlineCount = () => {
+  const uniqueIds = new Set();
+  const now = Date.now();
+  for (const [uid, set] of onlineSockets.entries()) {
+    if (set && set.size > 0) uniqueIds.add(Number(uid));
+  }
+  for (const [uid, ts] of recentActiveUsers.entries()) {
+    if (ts && (now - ts < 3 * 60 * 1000)) uniqueIds.add(Number(uid));
+  }
+  return Math.max(uniqueIds.size, allSockets.size);
+};
+
 const getDisplayedOnlineCount = () => {
-  const realCount = Math.max(onlineSockets.size, allSockets.size);
+  const realCount = getRealOnlineCount();
   let offset = 0;
   try {
     const s = dbManager.getSettings();
@@ -2668,35 +2765,58 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 4. Oyuncu Davet Etme (Arkadaş veya Rastgele Aktif Oyuncu)
+      // 4. Oyuncu Davet Etme (Arkadaş veya Rastgele Aktif Oyuncu — Kalıcı Bildirim + Anlık WS)
       if (action === 'send_invite') {
         const targetId = parseInt(data.targetUserId, 10);
         const room = roomManager.getRoom(data.roomId);
-        if (room && targetId && room.clients.has(ws)) {
+        const isInRoom = room && (
+          room.clients.has(ws) ||
+          room.seats.some(s => s && !s.isBot && Number(s.dbId) === Number(currentUser.id))
+        );
+        if (room && targetId && isInRoom) {
           const occupied = room.seats.filter(Boolean).length;
+          const fromUser = {
+            id: currentUser.id,
+            username: currentUser.display_name || currentUser.username,
+            avatar: currentUser.avatar || 'ali.webp'
+          };
+          const roomPayload = {
+            id: room.id,
+            name: room.name,
+            stake: room.stake,
+            rules: room.rules,
+            playersCount: occupied,
+            isFull: occupied >= 4
+          };
+          const asPartner = !!data.asPartner;
+          const notifId = dbManager.addUserNotification({
+            userId: targetId,
+            type: 'invite',
+            title: asPartner ? '🤝 Eşli Masa Daveti!' : '🎲 Masa Daveti!',
+            message: `${fromUser.username} seni "${room.name}" (${Number(room.stake || 0).toLocaleString('tr-TR')} Çip) masasına davet etti!`,
+            payload: { fromUser, room: roomPayload, asPartner }
+          });
           const sent = sendToUser(targetId, {
             type: 'room_invite',
-            asPartner: !!data.asPartner,
-            fromUser: {
-              id: currentUser.id,
-              username: currentUser.display_name || currentUser.username,
-              avatar: currentUser.avatar || 'ali.webp'
-            },
-            room: {
-              id: room.id,
-              name: room.name,
-              stake: room.stake,
-              rules: room.rules,
-              playersCount: occupied,
-              isFull: occupied >= 4
-            }
+            notifId,
+            asPartner,
+            fromUser,
+            room: roomPayload
           });
           ws.send(JSON.stringify({
             type: 'invite_sent_status',
-            success: sent,
+            success: true,
+            deliveredLive: sent,
             targetUserId: targetId,
-            asPartner: !!data.asPartner,
-            reason: sent ? 'Davet başarıyla iletildi.' : 'Kullanıcı şu anda çevrimdışı.'
+            asPartner,
+            reason: sent ? 'Davet başarıyla iletildi.' : 'Davet oyuncunun bildirim kutusuna bırakıldı!'
+          }));
+        } else {
+          ws.send(JSON.stringify({
+            type: 'invite_sent_status',
+            success: false,
+            targetUserId: targetId,
+            reason: 'Masa bulunamadı veya bu masada değilsiniz.'
           }));
         }
         return;

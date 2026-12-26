@@ -280,6 +280,7 @@ class DatabaseManager {
     try { this.db.exec('ALTER TABLE users ADD COLUMN login_streak INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec("ALTER TABLE users ADD COLUMN equipped_frame TEXT DEFAULT 'none'"); } catch (e) {}
     try { this.db.exec("ALTER TABLE users ADD COLUMN equipped_theme TEXT DEFAULT 'emerald'"); } catch (e) {}
+    try { this.db.exec("ALTER TABLE users ADD COLUMN equipped_rack TEXT DEFAULT 'default'"); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN xp_boost_until TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN wins INTEGER DEFAULT 0'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN games_played INTEGER DEFAULT 0'); } catch (e) {}
@@ -355,9 +356,10 @@ class DatabaseManager {
       this.db.exec("UPDATE users SET player_code = CAST((100000 + id) AS TEXT) WHERE player_code IS NULL OR player_code = ''");
     } catch (e) {}
 
-    // Mağaza ürünleri ve gerçek görselli avatar çerçevelerini yükle
+    // Mağaza ürünleri, gerçek avatar çerçeveleri ve dekorlu ıstaka temalarını yükle
     this.seedDefaultShopItems();
     this.seedRealAvatarFrames();
+    this.seedDecorativeRackThemes();
     this.seedDefaultQuestsConfig();
 
     // Varsayılan sistem ayarlarını yükle
@@ -366,6 +368,8 @@ class DatabaseManager {
       ['starting_diamonds', '500'],
       ['daily_bonus_chips', '50000'],
       ['daily_bonus_diamonds', '50'],
+      ['rake_percent', '3'],
+      ['total_commission_chips', '0'],
       ['site_name', 'HancıOkey'],
       ['maintenance_mode', 'false'],
       ['lobby_chat_enabled', 'true'],
@@ -533,6 +537,27 @@ class DatabaseManager {
     } catch (e) {}
   }
 
+  seedDecorativeRackThemes() {
+    try {
+      const racks = [
+        { id: 'rack_walnut_gold', name: 'Osmanlı Ceviz & Pirinç Istaka', icon: '🪵', description: 'El oyması koyu ceviz ağacı, altın köşe perçinleri ve varaklı kenar şeridi.', currency: 'chips', price: 200000, price_label: '200.000 Çip', badge: 'Klasik Lüks', sort_order: 41 },
+        { id: 'rack_mahogany_vip', name: 'Maun VIP Sedefli Istaka', icon: '🪑', description: 'Parlak bordo maun kaplama, sedef işlemeli süslemeler ve gümüş raylar.', currency: 'chips', price: 450000, price_label: '450.000 Çip', badge: 'VIP', sort_order: 42 },
+        { id: 'rack_emerald_inlay', name: 'Zümrüt Mermer Istaka', icon: '💚', description: 'Zümrüt yeşili mermer doku, altın filigran kenarlık ve lüks parlama.', currency: 'diamonds', price: 150, price_label: '150 Elmas', badge: 'Özel', sort_order: 43 },
+        { id: 'rack_royal_marble', name: 'Kraliyet Beyaz Mermer Istaka', icon: '👑', description: 'Altın damarlı beyaz mermer gövde ve kraliyet sarayı altın çerçevesi.', currency: 'diamonds', price: 240, price_label: '240 Elmas', badge: 'Premium', sort_order: 44 },
+        { id: 'rack_obsidian_neon', name: 'Gece Obsidyen & Altın Istaka', icon: '🖤', description: 'Mat siyah obsidyen yüzey üzerinde ince altın-turkuaz LED vurgu çizgisi.', currency: 'diamonds', price: 280, price_label: '280 Elmas', badge: 'Efsane', sort_order: 45 },
+        { id: 'rack_sakura_pearl', name: 'Gül Kurusu & İnci Istaka', icon: '🌸', description: 'İnci beyazı ve gül kurusu geçişli zarif dekoratif süslemeli ıstaka.', currency: 'diamonds', price: 210, price_label: '210 Elmas', badge: 'Yeni', sort_order: 46 }
+      ];
+      const stmt = this.db.prepare(`
+        INSERT OR IGNORE INTO shop_items
+        (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, image_url, badge, active, sort_order)
+        VALUES (?, 'rack', ?, ?, ?, ?, ?, ?, 0, 0, 1, '', ?, 1, ?)
+      `);
+      for (const r of racks) {
+        stmt.run(r.id, r.name, r.icon, r.description, r.currency, r.price, r.price_label, r.badge, r.sort_order);
+      }
+    } catch (e) {}
+  }
+
   seedDefaultQuestsConfig() {
     try {
       const cnt = this.db.prepare('SELECT COUNT(*) as c FROM daily_quests_config').get();
@@ -621,7 +646,7 @@ class DatabaseManager {
 
   // --- KULLANICI İŞLEMLERİ (PREPARED STATEMENTS İLE %100 GÜVENLİ) ---
   getUserById(id) {
-    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, xp_boost_until, created_at FROM users WHERE id = ?');
+    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, equipped_rack, xp_boost_until, created_at FROM users WHERE id = ?');
     const user = stmt.get(id);
     if (user) {
       if (!user.player_code) {
@@ -847,7 +872,7 @@ class DatabaseManager {
     return { success: true, remaining: Math.max(0, nextQty) };
   }
 
-  updateUserEquipment(userId, { frame, theme }) {
+  updateUserEquipment(userId, { frame, theme, rack }) {
     if (frame !== undefined) {
       this.db.prepare('UPDATE users SET equipped_frame = ? WHERE id = ?').run(frame, userId);
       this.mirrorToMysql('UPDATE users SET equipped_frame = ? WHERE id = ?', [frame, userId]);
@@ -855,6 +880,10 @@ class DatabaseManager {
     if (theme !== undefined) {
       this.db.prepare('UPDATE users SET equipped_theme = ? WHERE id = ?').run(theme, userId);
       this.mirrorToMysql('UPDATE users SET equipped_theme = ? WHERE id = ?', [theme, userId]);
+    }
+    if (rack !== undefined) {
+      this.db.prepare('UPDATE users SET equipped_rack = ? WHERE id = ?').run(rack, userId);
+      this.mirrorToMysql('UPDATE users SET equipped_rack = ? WHERE id = ?', [rack, userId]);
     }
     return this.getUserById(userId);
   }
