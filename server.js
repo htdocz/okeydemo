@@ -1350,6 +1350,18 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // Hediye Kodu (Redeem Code) Kullanma — 1 Kişide 1 Kez + X Kişi Limitli + Atomik
+  if (pathname === '/api/redeem/claim' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Hediye kodu kullanmak için giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const code = String(body.code || '').trim();
+    if (!code) return sendJson(res, 400, { success: false, reason: 'Lütfen bir hediye kodu girin.' });
+    const result = dbManager.redeemCodeForUser(code, user.id);
+    return sendJson(res, result.success ? 200 : 400, result);
+  }
+
   // Oyun İçi Destek Sistemi (Kullanıcı Talepleri + Canlı Sohbet Mesajları)
   if (pathname === '/api/support/tickets' && req.method === 'GET') {
     const user = authManager.authenticateRequest(req);
@@ -2024,6 +2036,42 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
       dbManager.deleteReferralCode(body.id);
       return sendJson(res, 200, { success: true, referrals: dbManager.getReferralCodes() });
+    }
+
+    // Admin: Hediye Kodu (Redeem Code) Yönetimi (Oluştur / Düzenle / Limit / Kullananlar / Sil)
+    if (pathname === '/api/admin/redeem' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        success: true,
+        codes: dbManager.getRedeemCodes(),
+        shopItems: dbManager.getShopItems(true).filter(i => ['frame', 'theme', 'rack', 'gift', 'boost'].includes(i.category))
+      });
+    }
+    if (pathname === '/api/admin/redeem/save' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const saved = dbManager.createOrUpdateRedeemCode({
+        ...body,
+        created_by: user.id
+      });
+      return sendJson(res, saved.success ? 200 : 400, {
+        ...saved,
+        codes: dbManager.getRedeemCodes()
+      });
+    }
+    if (pathname === '/api/admin/redeem/toggle' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const item = dbManager.toggleRedeemCode(body.id, body.active);
+      if (!item) return sendJson(res, 404, { success: false, reason: 'Hediye kodu bulunamadı.' });
+      return sendJson(res, 200, { success: true, item, codes: dbManager.getRedeemCodes() });
+    }
+    if (pathname === '/api/admin/redeem/delete' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      dbManager.deleteRedeemCode(body.id);
+      return sendJson(res, 200, { success: true, codes: dbManager.getRedeemCodes() });
+    }
+    if (pathname === '/api/admin/redeem/uses' && req.method === 'GET') {
+      const codeId = parseInt(parsedUrl.searchParams.get('id') || '0', 10);
+      if (!codeId) return sendJson(res, 400, { success: false, reason: 'Kod ID gerekli.' });
+      return sendJson(res, 200, { success: true, uses: dbManager.getRedeemCodeUses(codeId, 200) });
     }
 
     // Admin: Özel Günler İçin Toplu & Bireysel Hediye Gönderme

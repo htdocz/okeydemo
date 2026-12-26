@@ -361,6 +361,29 @@ class DatabaseManager {
         created_by INTEGER,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS redeem_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        title TEXT DEFAULT '',
+        reward_chips INTEGER DEFAULT 0,
+        reward_diamonds INTEGER DEFAULT 0,
+        reward_xp INTEGER DEFAULT 0,
+        reward_item_id TEXT DEFAULT '',
+        max_uses INTEGER DEFAULT 100,
+        used_count INTEGER DEFAULT 0,
+        expires_at TEXT DEFAULT '',
+        active INTEGER DEFAULT 1,
+        created_by INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS redeem_code_uses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        username TEXT DEFAULT '',
+        redeemed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(code_id, user_id)
+      );
     `);
 
     // Mevcut kullanıcılar için boş player_code varsa otomatik 6 haneli ID üret (#100001 vb.)
@@ -1626,6 +1649,29 @@ class DatabaseManager {
         created_by INTEGER,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS redeem_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        title TEXT DEFAULT '',
+        reward_chips INTEGER DEFAULT 0,
+        reward_diamonds INTEGER DEFAULT 0,
+        reward_xp INTEGER DEFAULT 0,
+        reward_item_id TEXT DEFAULT '',
+        max_uses INTEGER DEFAULT 100,
+        used_count INTEGER DEFAULT 0,
+        expires_at TEXT DEFAULT '',
+        active INTEGER DEFAULT 1,
+        created_by INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS redeem_code_uses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        username TEXT DEFAULT '',
+        redeemed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(code_id, user_id)
+      );
     `);
   }
 
@@ -1764,6 +1810,292 @@ class DatabaseManager {
       label: row.label || '',
       chips,
       diamonds,
+      user: updatedUser
+    };
+  }
+
+  // --- ADMİN KONTROLLÜ HEDİYE KODU (REDEEM CODE) SİSTEMİ ---
+  ensureRedeemTables() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS redeem_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        title TEXT DEFAULT '',
+        reward_chips INTEGER DEFAULT 0,
+        reward_diamonds INTEGER DEFAULT 0,
+        reward_xp INTEGER DEFAULT 0,
+        reward_item_id TEXT DEFAULT '',
+        max_uses INTEGER DEFAULT 100,
+        used_count INTEGER DEFAULT 0,
+        expires_at TEXT DEFAULT '',
+        active INTEGER DEFAULT 1,
+        created_by INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS redeem_code_uses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        username TEXT DEFAULT '',
+        redeemed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(code_id, user_id)
+      );
+    `);
+  }
+
+  normalizeRedeemCode(code) {
+    return String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  }
+
+  getRedeemCodes() {
+    this.ensureRedeemTables();
+    try {
+      const rows = this.db.prepare('SELECT * FROM redeem_codes ORDER BY id DESC').all();
+      const itemMap = new Map();
+      try {
+        for (const it of this.getShopItems(true)) {
+          itemMap.set(it.id, { name: it.name, icon: it.icon || '🎁', category: it.category });
+        }
+      } catch (e) {}
+      return rows.map(r => ({
+        ...r,
+        reward_item_info: r.reward_item_id ? (itemMap.get(r.reward_item_id) || null) : null
+      }));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  getRedeemCodeByCode(code) {
+    this.ensureRedeemTables();
+    const clean = this.normalizeRedeemCode(code);
+    if (!clean) return null;
+    try {
+      return this.db.prepare('SELECT * FROM redeem_codes WHERE UPPER(code) = ? LIMIT 1').get(clean) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  createOrUpdateRedeemCode({
+    id = null,
+    code,
+    title = '',
+    reward_chips = 0,
+    reward_diamonds = 0,
+    reward_xp = 0,
+    reward_item_id = '',
+    max_uses = 100,
+    expires_at = '',
+    active = 1,
+    created_by = null
+  }) {
+    this.ensureRedeemTables();
+    const cleanCode = this.normalizeRedeemCode(code);
+    if (!cleanCode || cleanCode.length < 3 || cleanCode.length > 24) {
+      return { success: false, reason: 'Hediye kodu 3-24 karakter olmalı ve sadece harf, rakam, - veya _ içermelidir.' };
+    }
+    const cleanTitle = String(title || '').trim().slice(0, 80);
+    const chips = Math.max(0, Math.min(1000000000, parseInt(reward_chips, 10) || 0));
+    const diamonds = Math.max(0, Math.min(10000000, parseInt(reward_diamonds, 10) || 0));
+    const xp = Math.max(0, Math.min(10000000, parseInt(reward_xp, 10) || 0));
+    const itemId = String(reward_item_id || '').trim().slice(0, 64);
+    const maxUses = Math.max(0, Math.min(10000000, parseInt(max_uses, 10) || 0));
+    const cleanExpires = String(expires_at || '').trim().slice(0, 40);
+    const isActive = active === false || active === 0 || active === '0' || active === 'false' ? 0 : 1;
+
+    if (chips === 0 && diamonds === 0 && xp === 0 && !itemId) {
+      return { success: false, reason: 'En az bir ödül (Çip, Elmas, XP veya Mağaza Ürünü) belirlemelisiniz.' };
+    }
+    if (itemId) {
+      const itemCheck = this.getShopItemById(itemId);
+      if (!itemCheck) {
+        return { success: false, reason: 'Seçilen mağaza ürünü bulunamadı.' };
+      }
+    }
+    if (cleanExpires && Number.isNaN(Date.parse(cleanExpires))) {
+      return { success: false, reason: 'Geçersiz son kullanma tarihi formatı.' };
+    }
+
+    try {
+      if (id) {
+        this.db.prepare(`
+          UPDATE redeem_codes
+          SET code = ?, title = ?, reward_chips = ?, reward_diamonds = ?, reward_xp = ?, reward_item_id = ?, max_uses = ?, expires_at = ?, active = ?
+          WHERE id = ?
+        `).run(cleanCode, cleanTitle, chips, diamonds, xp, itemId, maxUses, cleanExpires, isActive, Number(id));
+        const row = this.db.prepare('SELECT * FROM redeem_codes WHERE id = ?').get(Number(id));
+        return { success: true, item: row, updated: true };
+      }
+      const existing = this.getRedeemCodeByCode(cleanCode);
+      if (existing) {
+        this.db.prepare(`
+          UPDATE redeem_codes
+          SET title = ?, reward_chips = ?, reward_diamonds = ?, reward_xp = ?, reward_item_id = ?, max_uses = ?, expires_at = ?, active = ?
+          WHERE id = ?
+        `).run(cleanTitle, chips, diamonds, xp, itemId, maxUses, cleanExpires, isActive, existing.id);
+        const row = this.db.prepare('SELECT * FROM redeem_codes WHERE id = ?').get(existing.id);
+        return { success: true, item: row, updated: true };
+      }
+      const res = this.db.prepare(`
+        INSERT INTO redeem_codes (code, title, reward_chips, reward_diamonds, reward_xp, reward_item_id, max_uses, used_count, expires_at, active, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+      `).run(cleanCode, cleanTitle, chips, diamonds, xp, itemId, maxUses, cleanExpires, isActive, created_by || null);
+      const row = this.db.prepare('SELECT * FROM redeem_codes WHERE id = ?').get(Number(res.lastInsertRowid));
+      return { success: true, item: row };
+    } catch (e) {
+      return { success: false, reason: 'Hediye kodu kaydedilemedi: ' + (e.message || 'Bilinmeyen hata') };
+    }
+  }
+
+  toggleRedeemCode(id, active) {
+    this.ensureRedeemTables();
+    const isActive = active === false || active === 0 || active === '0' || active === 'false' ? 0 : 1;
+    try {
+      this.db.prepare('UPDATE redeem_codes SET active = ? WHERE id = ?').run(isActive, Number(id));
+      return this.db.prepare('SELECT * FROM redeem_codes WHERE id = ?').get(Number(id)) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  deleteRedeemCode(id) {
+    this.ensureRedeemTables();
+    try {
+      this.db.prepare('DELETE FROM redeem_code_uses WHERE code_id = ?').run(Number(id));
+      this.db.prepare('DELETE FROM redeem_codes WHERE id = ?').run(Number(id));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  getRedeemCodeUses(codeId, limit = 100) {
+    this.ensureRedeemTables();
+    try {
+      return this.db.prepare(`
+        SELECT u.id, u.code_id, u.user_id, COALESCE(NULLIF(u.username, ''), us.username, 'Oyuncu') as username, u.redeemed_at
+        FROM redeem_code_uses u
+        LEFT JOIN users us ON us.id = u.user_id
+        WHERE u.code_id = ?
+        ORDER BY u.id DESC LIMIT ?
+      `).all(Number(codeId), Math.min(500, Math.max(1, parseInt(limit, 10) || 100)));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Atomik Hediye Kodu Kullanımı: 1 kişi 1 kodu ASLA 2. kez kullanamaz ve X kişi limiti kesin uygulanır!
+  redeemCodeForUser(code, userId) {
+    this.ensureRedeemTables();
+    const cleanCode = this.normalizeRedeemCode(code);
+    if (!cleanCode || cleanCode.length < 3) {
+      return { success: false, reason: 'Lütfen geçerli bir hediye kodu girin.' };
+    }
+    const uid = Number(userId);
+    if (!uid) return { success: false, reason: 'Oturum doğrulanamadı.' };
+
+    const userBasic = this.db.prepare('SELECT id, username, display_name FROM users WHERE id = ?').get(uid);
+    if (!userBasic) return { success: false, reason: 'Kullanıcı bulunamadı.' };
+
+    let claimedRow = null;
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      const row = this.db.prepare('SELECT * FROM redeem_codes WHERE UPPER(code) = ? LIMIT 1').get(cleanCode);
+      if (!row) {
+        this.db.exec('ROLLBACK');
+        return { success: false, reason: 'Böyle bir hediye kodu bulunamadı.' };
+      }
+      if (!row.active) {
+        this.db.exec('ROLLBACK');
+        return { success: false, reason: 'Bu hediye kodu şu an pasif durumda.' };
+      }
+      if (row.expires_at) {
+        const expMs = Date.parse(row.expires_at);
+        if (!Number.isNaN(expMs) && Date.now() > expMs) {
+          this.db.exec('ROLLBACK');
+          return { success: false, reason: 'Bu hediye kodunun kullanım süresi dolmuştur.' };
+        }
+      }
+
+      const alreadyUsed = this.db.prepare('SELECT id FROM redeem_code_uses WHERE code_id = ? AND user_id = ? LIMIT 1').get(row.id, uid);
+      if (alreadyUsed) {
+        this.db.exec('ROLLBACK');
+        return { success: false, reason: 'Bu hediye kodunu daha önce kullandınız! Aynı kod 2. kez kullanılamaz.' };
+      }
+
+      const maxUses = Number(row.max_uses || 0);
+      if (maxUses > 0 && Number(row.used_count || 0) >= maxUses) {
+        this.db.exec('ROLLBACK');
+        return { success: false, reason: 'Bu hediye kodunun kullanım limiti dolmuştur!' };
+      }
+
+      this.db.prepare('INSERT INTO redeem_code_uses (code_id, user_id, username) VALUES (?, ?, ?)').run(
+        row.id,
+        uid,
+        userBasic.display_name || userBasic.username || ''
+      );
+
+      const upd = maxUses > 0
+        ? this.db.prepare('UPDATE redeem_codes SET used_count = used_count + 1 WHERE id = ? AND active = 1 AND used_count < max_uses').run(row.id)
+        : this.db.prepare('UPDATE redeem_codes SET used_count = used_count + 1 WHERE id = ? AND active = 1').run(row.id);
+
+      if (!upd || upd.changes === 0) {
+        this.db.exec('ROLLBACK');
+        return { success: false, reason: 'Bu hediye kodunun kullanım limiti dolmuştur!' };
+      }
+
+      this.db.exec('COMMIT');
+      claimedRow = row;
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch (_) {}
+      if (String(e.message || '').includes('UNIQUE')) {
+        return { success: false, reason: 'Bu hediye kodunu daha önce kullandınız! Aynı kod 2. kez kullanılamaz.' };
+      }
+      return { success: false, reason: 'Hediye kodu işlenirken bir hata oluştu.' };
+    }
+
+    // Ödülleri hesaba aktar
+    const chips = Math.max(0, Number(claimedRow.reward_chips || 0));
+    const diamonds = Math.max(0, Number(claimedRow.reward_diamonds || 0));
+    const xp = Math.max(0, Number(claimedRow.reward_xp || 0));
+    const itemId = String(claimedRow.reward_item_id || '').trim();
+    let grantedItem = null;
+
+    if (chips > 0) this.updateUserChips(uid, chips);
+    if (diamonds > 0) this.updateUserDiamonds(uid, diamonds);
+    if (xp > 0) this.updateUserLevelAndXp(uid, xp);
+    if (itemId) {
+      const shopItem = this.getShopItemById(itemId);
+      if (shopItem) {
+        const qty = shopItem.category === 'gift' ? Math.max(1, parseInt(shopItem.pack_qty, 10) || 1) : 1;
+        this.addInventoryItem(uid, shopItem.id, shopItem.category || 'gift', qty);
+        grantedItem = { id: shopItem.id, name: shopItem.name, icon: shopItem.icon || '🎁', qty };
+      }
+    }
+
+    const parts = [];
+    if (chips > 0) parts.push(`+${chips.toLocaleString('tr-TR')} Çip`);
+    if (diamonds > 0) parts.push(`+${diamonds.toLocaleString('tr-TR')} Elmas`);
+    if (xp > 0) parts.push(`+${xp.toLocaleString('tr-TR')} XP`);
+    if (grantedItem) parts.push(`${grantedItem.icon} ${grantedItem.name}${grantedItem.qty > 1 ? ' x' + grantedItem.qty : ''}`);
+
+    const summary = parts.join(' • ') || 'Özel Hediye';
+    this.addUserNotification({
+      userId: uid,
+      type: 'gift',
+      title: `🎁 Hediye Kodu Kullanıldı (${claimedRow.code})`,
+      message: `${claimedRow.title ? claimedRow.title + ' — ' : ''}${summary} hesabınıza eklendi!`,
+      payload: { code: claimedRow.code, chips, diamonds, xp, item: grantedItem }
+    });
+
+    const updatedUser = this.getUserById(uid);
+    return {
+      success: true,
+      code: claimedRow.code,
+      title: claimedRow.title || 'Hediye Kodu',
+      rewards: { chips, diamonds, xp, item: grantedItem },
+      message: `🎉 ${claimedRow.code} kodu kullanıldı! ${summary} hesabınıza eklendi!`,
       user: updatedUser
     };
   }

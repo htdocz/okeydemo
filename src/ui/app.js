@@ -8297,6 +8297,69 @@ class AppController {
     };
     document.getElementById('btn-copy-invite-link')?.addEventListener('click', copyInviteLink);
 
+    // 6.5 Hediye Kodu (Redeem Code) Modalı & Kullanım
+    const redeemModal = document.getElementById('modal-redeem-code');
+    const redeemInput = document.getElementById('input-redeem-code');
+    const redeemFb = document.getElementById('redeem-code-feedback');
+    const redeemBtn = document.getElementById('btn-submit-redeem-code');
+    const openRedeemModal = () => {
+      if (!this.authToken) return this.showToast('Hediye kodu kullanmak için giriş yapmalısınız.', true);
+      if (redeemFb) { redeemFb.style.display = 'none'; redeemFb.textContent = ''; }
+      if (redeemInput) redeemInput.value = '';
+      redeemModal?.classList.add('open');
+      setTimeout(() => redeemInput?.focus(), 60);
+    };
+    document.getElementById('btn-open-redeem')?.addEventListener('click', openRedeemModal);
+    document.getElementById('btn-close-redeem')?.addEventListener('click', () => redeemModal?.classList.remove('open'));
+    redeemModal?.addEventListener('click', (e) => { if (e.target === redeemModal) redeemModal.classList.remove('open'); });
+    document.getElementById('form-redeem-code')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.authToken) return this.showToast('Önce giriş yapmalısınız.', true);
+      const code = (redeemInput?.value || '').trim().toUpperCase();
+      if (!code || code.length < 3) {
+        if (redeemFb) {
+          redeemFb.style.display = 'block';
+          redeemFb.style.background = 'rgba(239,68,68,0.16)';
+          redeemFb.style.color = '#fca5a5';
+          redeemFb.textContent = '⚠️ Lütfen geçerli bir hediye kodu girin.';
+        }
+        return;
+      }
+      if (redeemBtn) { redeemBtn.disabled = true; redeemBtn.textContent = '⏳ Kontrol Ediliyor...'; }
+      try {
+        const res = await fetch('/api/redeem/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ code })
+        });
+        const d = await res.json();
+        if (res.ok && d.success) {
+          if (d.user) this.setUser(d.user);
+          if (redeemFb) {
+            redeemFb.style.display = 'block';
+            redeemFb.style.background = 'rgba(34,197,94,0.18)';
+            redeemFb.style.color = '#86efac';
+            redeemFb.textContent = d.message || '🎉 Hediye kodu başarıyla kullanıldı!';
+          }
+          if (redeemInput) redeemInput.value = '';
+          this.showToast(d.message || '🎉 Hediye kodu kullanıldı!');
+          sound.playFanfare?.();
+        } else {
+          if (redeemFb) {
+            redeemFb.style.display = 'block';
+            redeemFb.style.background = 'rgba(239,68,68,0.16)';
+            redeemFb.style.color = '#fca5a5';
+            redeemFb.textContent = `❌ ${d.reason || 'Hediye kodu kullanılamadı.'}`;
+          }
+          this.showToast(d.reason || 'Hediye kodu kullanılamadı.', true);
+        }
+      } catch (err) {
+        this.showToast('Sunucuya bağlanılamadı.', true);
+      } finally {
+        if (redeemBtn) { redeemBtn.disabled = false; redeemBtn.textContent = '🎁 Kodu Kullan & Ödülü Al'; }
+      }
+    });
+
     // Referans Kodu Canlı Doğrulama + URL ?ref=... Otomatik Doldurma
     const gateRefInput = document.getElementById('gate-reg-referral');
     const gateRefStatus = document.getElementById('gate-reg-referral-status');

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=3.2.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=3.3.0">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -298,6 +298,9 @@
           </button>
           <button class="lobby-quick-tile" id="btn-copy-invite-link" title="Davet Linki Kopyala (+25.000 Çip)">
             <span class="qt-icon">🔗</span><span class="qt-label">Davet Linki</span>
+          </button>
+          <button class="lobby-quick-tile" id="btn-open-redeem" title="Admin Hediye Kodu (Redeem) Kullan">
+            <span class="qt-icon">🎁</span><span class="qt-label">Hediye Kodu</span>
           </button>
           <button class="lobby-quick-tile" id="btn-open-support" title="Oyun İçi Destek Talebi">
             <span class="qt-icon">🎫</span><span class="qt-label">Destek</span>
@@ -1762,6 +1765,24 @@
     </div>
   </div>
 
+  <!-- HEDİYE KODU (REDEEM CODE) MODALI -->
+  <div class="modal-overlay" id="modal-redeem-code" style="z-index: 9920;">
+    <div class="modal-card" style="width: 420px; max-width: 94vw; border: 1.5px solid rgba(250,204,21,0.45);">
+      <div class="modal-header">
+        <h2>🎁 Hediye Kodu Kullan</h2>
+        <button type="button" class="modal-close" id="btn-close-redeem">✕</button>
+      </div>
+      <p style="font-size: 12.5px; color: #cbd5e1; margin: 0 0 12px; line-height: 1.5;">
+        Yönetim tarafından paylaşılan hediye kodunu girerek anında <b>Çip, Elmas, XP veya Özel Mağaza Ödülü</b> kazanabilirsiniz. Her kod bir hesapta yalnızca <b>1 kez</b> kullanılabilir.
+      </p>
+      <form id="form-redeem-code" style="display:flex; flex-direction:column; gap:10px;">
+        <input type="text" id="input-redeem-code" class="form-control" placeholder="Örn: BAYRAM100K" maxlength="24" autocomplete="off" style="text-transform:uppercase; font-weight:800; letter-spacing:1px; text-align:center; font-size:15px;">
+        <div id="redeem-code-feedback" style="display:none; font-size:12.5px; padding:8px 10px; border-radius:8px; font-weight:700;"></div>
+        <button type="submit" id="btn-submit-redeem-code" class="btn btn-gold" style="width:100%; font-weight:900;">🎁 Kodu Kullan &amp; Ödülü Al</button>
+      </form>
+    </div>
+  </div>
+
   <!-- ÖZEL MESAJ (DM) CANLI BİLDİRİM ÇUBUĞU (HER YERDE ANINDA AÇILIR!) -->
   <div id="dm-notif-bar" class="dm-notif-bar" style="display:none;">
     <img id="dm-notif-avatar" src="./public/gfx/ali.webp" alt="">
@@ -1776,6 +1797,6 @@
     <button type="button" id="btn-dm-notif-close" class="dm-notif-close" title="Kapat">✕</button>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=3.2.0"></script>
+  <script type="module" src="./src/ui/app.js?v=3.3.0"></script>
 </body>
 </html>

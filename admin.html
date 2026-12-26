@@ -1447,6 +1447,80 @@
             </div>
           </div>
         </div>
+
+        <!-- 5. HEDİYE KODU (REDEEM CODE) SİSTEMİ -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3>🎁 Hediye Kodu (Redeem) Yönetimi (Kişi Başı 1 Kez • X Kişi Limitli)</h3>
+            <button type="button" class="btn btn-sm" onclick="generateRandomRedeemCode()">🎲 Rastgele Kod Üret</button>
+          </div>
+          <div style="padding:16px;">
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px; align-items:end;">
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">Hediye Kodu *</label>
+                <input type="text" id="rd-code" class="form-control" placeholder="BAYRAM100K" style="text-transform:uppercase;">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">Açıklama / Kampanya</label>
+                <input type="text" id="rd-title" class="form-control" placeholder="Bayram / Çekiliş Hediyesi">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">🪙 Ödül Çip</label>
+                <input type="number" id="rd-chips" class="form-control" value="50000" min="0" step="5000">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">💎 Ödül Elmas</label>
+                <input type="number" id="rd-diamonds" class="form-control" value="0" min="0">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">⭐ Ödül XP</label>
+                <input type="number" id="rd-xp" class="form-control" value="0" min="0" step="100">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">🎀 Mağaza Ürünü (Opsiyonel)</label>
+                <select id="rd-item-id" class="form-control">
+                  <option value="">— Yok (Sadece Çip/Elmas/XP) —</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">👥 Kişi Limiti (0=Sınırsız)</label>
+                <input type="number" id="rd-max-uses" class="form-control" value="50" min="0">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#94a3b8;">⏳ Son Kullanma (Opsiyonel)</label>
+                <input type="datetime-local" id="rd-expires" class="form-control">
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-bottom:14px;">
+              <button type="button" class="btn btn-success" onclick="saveAdminRedeemCode()">🎁 Hediye Kodunu Oluştur / Kaydet</button>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table" style="width:100%;">
+                <thead>
+                  <tr>
+                    <th>Kod</th>
+                    <th>Açıklama</th>
+                    <th>Ödüller</th>
+                    <th>Kullanım</th>
+                    <th>Son Tarih</th>
+                    <th>Durum</th>
+                    <th style="text-align:right;">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-redeem-tbody">
+                  <tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:14px;">Yükleniyor...</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="admin-redeem-uses-box" style="display:none; margin-top:14px; padding:12px; border-radius:10px; background:rgba(15,23,42,0.75); border:1px solid rgba(250,204,21,0.28);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <strong id="admin-redeem-uses-title" style="color:#fde047; font-size:13px;">👥 Kodu Kullanan Oyuncular</strong>
+                <button type="button" class="btn btn-sm" onclick="document.getElementById('admin-redeem-uses-box').style.display='none'">✕ Kapat</button>
+              </div>
+              <div id="admin-redeem-uses-list" style="max-height:200px; overflow-y:auto; font-size:12px; color:#cbd5e1;"></div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- PANE: KAPSAMLI ADMİN PANELİ KULLANIM KILAVUZU (NE NEREDE, NE YAPARSAN NE OLUR?) -->
@@ -1794,7 +1868,7 @@
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
       if (name === 'tv') loadAdminTv();
-      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); loadAdminReferrals(); }
+      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); loadAdminReferrals(); loadAdminRedeemCodes(); }
       if (name === 'shop') loadAdminShopItems();
       if (name === 'tickets') loadAdminTickets();
       if (name === 'chat') { fetchChatLogs(); loadLobbyChatMod(); }
@@ -3110,6 +3184,176 @@
       if (res.ok) {
         showToast('🗑️ Referans kodu silindi.');
         loadAdminReferrals();
+      }
+    }
+
+    // --- HEDİYE KODU (REDEEM CODE) YÖNETİMİ ---
+    function generateRandomRedeemCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let out = 'HEDIYE';
+      for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      const el = document.getElementById('rd-code');
+      if (el) el.value = out;
+    }
+
+    async function loadAdminRedeemCodes() {
+      const tbody = document.getElementById('admin-redeem-tbody');
+      const itemSel = document.getElementById('rd-item-id');
+      if (!tbody) return;
+      try {
+        const res = await adminFetch('/api/admin/redeem');
+        const data = await res.json();
+        if (itemSel && Array.isArray(data.shopItems)) {
+          const prevVal = itemSel.value;
+          itemSel.innerHTML = '<option value="">— Yok (Sadece Çip/Elmas/XP) —</option>' +
+            data.shopItems.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml((it.icon || '🎁') + ' ' + it.name + ' (' + it.category + ')')}</option>`).join('');
+          if (prevVal) itemSel.value = prevVal;
+        }
+        const list = (data && Array.isArray(data.codes)) ? data.codes : [];
+        if (list.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:14px;">Henüz hediye kodu oluşturulmadı. Yukarıdan yeni kod ekleyebilirsiniz.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map(r => {
+          const max = Number(r.max_uses || 0);
+          const used = Number(r.used_count || 0);
+          const full = max > 0 && used >= max;
+          const expired = r.expires_at && !Number.isNaN(Date.parse(r.expires_at)) && Date.now() > Date.parse(r.expires_at);
+          const badge = !r.active
+            ? '<span style="background:rgba(239,68,68,0.18);color:#fca5a5;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Pasif</span>'
+            : expired
+              ? '<span style="background:rgba(148,163,184,0.2);color:#cbd5e1;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Süresi Doldu</span>'
+              : full
+                ? '<span style="background:rgba(245,158,11,0.18);color:#fde68a;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Limit Doldu</span>'
+                : '<span style="background:rgba(34,197,94,0.18);color:#86efac;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">Aktif</span>';
+          const rewParts = [];
+          if (Number(r.reward_chips || 0) > 0) rewParts.push(`🪙 ${Number(r.reward_chips).toLocaleString('tr-TR')}`);
+          if (Number(r.reward_diamonds || 0) > 0) rewParts.push(`💎 ${Number(r.reward_diamonds).toLocaleString('tr-TR')}`);
+          if (Number(r.reward_xp || 0) > 0) rewParts.push(`⭐ ${Number(r.reward_xp).toLocaleString('tr-TR')} XP`);
+          if (r.reward_item_info) rewParts.push(`${escapeHtml(r.reward_item_info.icon || '🎁')} ${escapeHtml(r.reward_item_info.name)}`);
+          const safeCode = escapeHtml(r.code || '');
+          const safeTitle = escapeHtml(r.title || '-');
+          const expTxt = r.expires_at ? escapeHtml(String(r.expires_at).replace('T', ' ').slice(0, 16)) : 'Süresiz';
+          return `
+            <tr>
+              <td><strong style="color:#fde047;letter-spacing:0.6px;">${safeCode}</strong></td>
+              <td>${safeTitle}</td>
+              <td>${rewParts.join(' • ') || '-'}</td>
+              <td><strong>${used}</strong> / ${max > 0 ? max : '∞'}</td>
+              <td style="font-size:11px;color:#94a3b8;">${expTxt}</td>
+              <td>${badge}</td>
+              <td style="text-align:right;white-space:nowrap;">
+                <button type="button" class="btn btn-sm" onclick="copyRedeemCode('${safeCode}')" title="Kodu kopyala">📋</button>
+                <button type="button" class="btn btn-sm" onclick="viewRedeemUses(${Number(r.id)}, '${safeCode}')" title="Kullananları gör">👥</button>
+                <button type="button" class="btn btn-sm" onclick="toggleAdminRedeem(${Number(r.id)}, ${r.active ? 'false' : 'true'})">${r.active ? '⏸️' : '▶️'}</button>
+                <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminRedeem(${Number(r.id)})">🗑️</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#fca5a5;padding:14px;">Hediye kodları yüklenemedi.</td></tr>';
+      }
+    }
+
+    async function saveAdminRedeemCode() {
+      const codeEl = document.getElementById('rd-code');
+      const titleEl = document.getElementById('rd-title');
+      const chipsEl = document.getElementById('rd-chips');
+      const diamEl = document.getElementById('rd-diamonds');
+      const xpEl = document.getElementById('rd-xp');
+      const itemEl = document.getElementById('rd-item-id');
+      const maxEl = document.getElementById('rd-max-uses');
+      const expEl = document.getElementById('rd-expires');
+
+      const payload = {
+        code: (codeEl?.value || '').trim().toUpperCase(),
+        title: (titleEl?.value || '').trim(),
+        reward_chips: parseInt(chipsEl?.value || '0', 10) || 0,
+        reward_diamonds: parseInt(diamEl?.value || '0', 10) || 0,
+        reward_xp: parseInt(xpEl?.value || '0', 10) || 0,
+        reward_item_id: (itemEl?.value || '').trim(),
+        max_uses: parseInt(maxEl?.value || '0', 10) || 0,
+        expires_at: (expEl?.value || '').trim(),
+        active: 1
+      };
+      if (!payload.code || payload.code.length < 3) {
+        return showToast('Lütfen en az 3 karakterli bir hediye kodu girin!', 'error');
+      }
+      const res = await adminFetch('/api/admin/redeem/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const d = await res.json();
+      if (res.ok && d.success) {
+        showToast(`🎁 ${payload.code} hediye kodu ${d.updated ? 'güncellendi' : 'oluşturuldu'}!`);
+        if (codeEl) codeEl.value = '';
+        if (titleEl) titleEl.value = '';
+        loadAdminRedeemCodes();
+      } else {
+        showToast(d.reason || 'Hediye kodu kaydedilemedi.', 'error');
+      }
+    }
+
+    async function copyRedeemCode(code) {
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast(`📋 Hediye kodu kopyalandı: ${code}`);
+      } catch (e) {
+        window.prompt('Hediye kodunu kopyalayın:', code);
+      }
+    }
+
+    async function viewRedeemUses(id, code) {
+      const box = document.getElementById('admin-redeem-uses-box');
+      const titleEl = document.getElementById('admin-redeem-uses-title');
+      const listEl = document.getElementById('admin-redeem-uses-list');
+      if (!box || !listEl) return;
+      box.style.display = 'block';
+      if (titleEl) titleEl.textContent = `👥 ${code} Kodunu Kullanan Oyuncular`;
+      listEl.innerHTML = 'Yükleniyor...';
+      try {
+        const res = await adminFetch(`/api/admin/redeem/uses?id=${encodeURIComponent(id)}`);
+        const d = await res.json();
+        const uses = (d && Array.isArray(d.uses)) ? d.uses : [];
+        if (uses.length === 0) {
+          listEl.innerHTML = '<div style="color:#94a3b8;">Bu kodu henüz kimse kullanmadı.</div>';
+          return;
+        }
+        listEl.innerHTML = uses.map((u, idx) =>
+          `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.06);">
+            <span><b>${idx + 1}.</b> ${escapeHtml(u.username || 'Oyuncu')} <span style="color:#64748b;">(#${Number(u.user_id)})</span></span>
+            <span style="color:#94a3b8;">${escapeHtml(u.redeemed_at || '')}</span>
+          </div>`
+        ).join('');
+      } catch (e) {
+        listEl.innerHTML = '<div style="color:#fca5a5;">Kullananlar listesi alınamadı.</div>';
+      }
+    }
+
+    async function toggleAdminRedeem(id, active) {
+      const res = await adminFetch('/api/admin/redeem/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, active })
+      });
+      if (res.ok) {
+        showToast(active ? '▶️ Hediye kodu aktifleştirildi.' : '⏸️ Hediye kodu pasife alındı.');
+        loadAdminRedeemCodes();
+      }
+    }
+
+    async function deleteAdminRedeem(id) {
+      if (!confirm('Bu hediye kodunu ve kullanım geçmişini silmek istediğinize emin misiniz?')) return;
+      const res = await adminFetch('/api/admin/redeem/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      if (res.ok) {
+        showToast('🗑️ Hediye kodu silindi.');
+        loadAdminRedeemCodes();
       }
     }
 
