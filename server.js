@@ -3039,45 +3039,44 @@ wsServer.on('connection', (ws, req) => {
         return;
       }
 
-      // 8.5. Çay & Mağaza Hediyesi Gönderme (Sunucu Envanter & Ürün Doğrulamalı)
+      // 8.5. Çay & Mağaza Hediyesi Gönderme (Sunucu Envanter & Ürün Doğrulamalı — Çay Dahil Tüm Hediyeler Ücretli!)
       if (action === 'tea_treat' || action === 'send_gift') {
         const room = roomManager.getRoom(data.roomId);
         if (!room || (!room.clients.has(ws) && !room.spectators.has(ws))) return;
         const senderName = currentUser.display_name || currentUser.username;
-        const giftId = String(data.giftId || (action === 'send_gift' ? 'gift_nazar' : 'tea')).slice(0, 40);
+        let giftId = String(data.giftId || (action === 'send_gift' ? 'gift_nazar' : 'gift_tea')).slice(0, 40);
+        if (giftId === 'tea') giftId = 'gift_tea';
 
         let safeIcon = '☕';
         let safeGiftName = 'Tavşan Kanı Çay';
         const targetSeat = typeof data.targetSeat === 'number' && data.targetSeat >= -1 && data.targetSeat <= 3 ? data.targetSeat : -1;
         const costQty = (targetSeat === -1) ? 3 : 1;
 
-        if (giftId !== 'tea') {
-          const shopItem = dbManager.getShopItemById(giftId);
-          if (!shopItem || (shopItem.category !== 'gift' && shopItem.type !== 'gift')) {
-            ws.send(JSON.stringify({ type: 'error', message: 'Geçersiz hediye ürünü.' }));
-            return;
-          }
-          const cons = dbManager.consumeInventoryItem(currentUser.id, giftId, costQty);
-          if (!cons.success) {
-            ws.send(JSON.stringify({
-              type: 'error',
-              message: targetSeat === -1
-                ? `Tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${cons.remaining} adet)`
-                : 'Bu hediyeden çantanızda kalmadı! Mağazadan yeni paket satın alabilirsiniz.'
-            }));
-            return;
-          }
-          safeIcon = shopItem.icon || '🎁';
-          safeGiftName = shopItem.name || 'Hediye';
-          const updatedU = dbManager.getUserById(currentUser.id);
-          if (updatedU) {
-            currentUser = updatedU;
-            ws.send(JSON.stringify({
-              type: 'inventory_update',
-              giftCounts: updatedU.giftCounts || {},
-              ownedItems: updatedU.ownedItems || []
-            }));
-          }
+        const shopItem = dbManager.getShopItemById(giftId);
+        if (!shopItem || (shopItem.category !== 'gift' && shopItem.type !== 'gift')) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Geçersiz hediye ürünü.' }));
+          return;
+        }
+        const cons = dbManager.consumeInventoryItem(currentUser.id, giftId, costQty);
+        if (!cons.success) {
+          ws.send(JSON.stringify({
+            type: 'error',
+            message: targetSeat === -1
+              ? `Tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${cons.remaining} adet)`
+              : 'Bu hediyeden çantanızda kalmadı! Mağazadan yeni paket satın alabilirsiniz.'
+          }));
+          return;
+        }
+        safeIcon = shopItem.icon || '🎁';
+        safeGiftName = shopItem.name || 'Hediye';
+        const updatedU = dbManager.getUserById(currentUser.id);
+        if (updatedU) {
+          currentUser = updatedU;
+          ws.send(JSON.stringify({
+            type: 'inventory_update',
+            giftCounts: updatedU.giftCounts || {},
+            ownedItems: updatedU.ownedItems || []
+          }));
         }
 
         // Günlük çay/hediye görevini yalnızca sunucu ilerletir

@@ -391,8 +391,9 @@ class DatabaseManager {
       this.db.exec("UPDATE users SET player_code = CAST((100000 + id) AS TEXT) WHERE player_code IS NULL OR player_code = ''");
     } catch (e) {}
 
-    // Mağaza ürünleri, gerçek avatar çerçeveleri ve dekorlu ıstaka temalarını yükle
+    // Mağaza ürünleri, ekstra hediyeler, gerçek avatar çerçeveleri ve dekorlu ıstaka temalarını yükle
     this.seedDefaultShopItems();
+    this.seedExtraShopGifts();
     this.seedRealAvatarFrames();
     this.seedDecorativeRackThemes();
     this.seedDefaultQuestsConfig();
@@ -568,6 +569,28 @@ class DatabaseManager {
       `);
       for (const f of realFrames) {
         stmt.run(f.id, f.name, f.icon, f.description, f.currency, f.price, f.price_label, f.image_url, f.badge, f.sort_order);
+      }
+    } catch (e) {}
+  }
+
+  seedExtraShopGifts() {
+    try {
+      const gifts = [
+        { id: 'gift_tea', name: 'Tavşan Kanı Çay (10 Adet)', icon: '☕', description: 'İnce belli bardakta sıcacık çay ikramı — 10 adetlik kahvehane paketi!', currency: 'diamonds', price: 15, price_label: '15 Elmas / 10 Adet', pack_qty: 10, badge: '10 Adet', sort_order: 9 },
+        { id: 'gift_soup', name: 'Mercimek Çorbası (5 Adet)', icon: '🍲', description: 'Dumanı tüten sıcacık lokanta çorbası — 5 adetlik paket!', currency: 'diamonds', price: 40, price_label: '40 Elmas / 5 Adet', pack_qty: 5, badge: 'Yeni', sort_order: 16 },
+        { id: 'gift_baklava', name: 'Fıstıklı Baklava (5 Adet)', icon: '🍮', description: 'Antep fıstıklı çıtır altın baklava tepsisi — 5 adetlik paket!', currency: 'diamonds', price: 60, price_label: '60 Elmas / 5 Adet', pack_qty: 5, badge: 'Yeni', sort_order: 17 },
+        { id: 'gift_hookah', name: 'Nargile Keyfi (5 Adet)', icon: '💨', description: 'Neon duman halkalı özel köz nargile şöleni — 5 adetlik paket!', currency: 'diamonds', price: 75, price_label: '75 Elmas / 5 Adet', pack_qty: 5, badge: 'Popüler', sort_order: 18 },
+        { id: 'gift_diamond', name: 'Dev Elmas Yağmuru (5 Adet)', icon: '💎', description: 'Masayı ışıl ışıl aydınlatan dev prizma elmas yağmuru — 5 adetlik paket!', currency: 'diamonds', price: 150, price_label: '150 Elmas / 5 Adet', pack_qty: 5, badge: 'VIP', sort_order: 19 },
+        { id: 'gift_sportscar', name: 'VIP Spor Araba (3 Adet)', icon: '🏎️', description: 'Masadan turbo alevleriyle geçen neon VIP süper spor araba — 3 adetlik paket!', currency: 'diamonds', price: 250, price_label: '250 Elmas / 3 Adet', pack_qty: 3, badge: 'Efsane', sort_order: 20 },
+        { id: 'gift_dragon', name: 'Altın Ejderha (2 Adet)', icon: '🐉', description: 'Alevler ve şimşeklerle masayı sarsan efsanevi Altın Ejderha — 2 adetlik paket!', currency: 'diamonds', price: 400, price_label: '400 Elmas / 2 Adet', pack_qty: 2, badge: 'Kraliyet', sort_order: 21 }
+      ];
+      const stmt = this.db.prepare(`
+        INSERT OR IGNORE INTO shop_items
+        (id, category, name, icon, description, currency, price, price_label, chips_amount, diamonds_amount, pack_qty, image_url, badge, active, sort_order)
+        VALUES (?, 'gift', ?, ?, ?, ?, ?, ?, 0, 0, ?, '', ?, 1, ?)
+      `);
+      for (const g of gifts) {
+        stmt.run(g.id, g.name, g.icon, g.description, g.currency, g.price, g.price_label, g.pack_qty, g.badge, g.sort_order);
       }
     } catch (e) {}
   }

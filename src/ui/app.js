@@ -2658,6 +2658,8 @@ class AppController {
   joinTable(room, asSpectator = false, asPartner = false) {
     this.afkTimeoutCount = 0;
     this.afkStartedAt = null;
+    this._lastActivityAt = Date.now();
+    this._idleWarningShown = false;
     document.body.classList.add('in-table-mode');
     this.syncTvDockPlacement?.();
     if (!this.currentUser) {
@@ -6979,38 +6981,50 @@ class AppController {
       if (listEl) {
         listEl.innerHTML = '';
 
-        // Hediye Seçim Şeridi: Çay + Mağazadan Alınan Hediyeler
+        // Hediye Seçim Şeridi: Çay Dahil Tüm Hediyeler Mağazadan Paketle Alınır (13 Özel Animasyonlu Hediye!)
         const giftCatalog = [
-          { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay', free: true },
+          { id: 'gift_tea', icon: '☕', name: 'Tavşan Kanı Çay' },
           { id: 'gift_nazar', icon: '🧿', name: 'Nazar Boncuğu' },
-          { id: 'gift_rose', icon: '🌹', name: 'Kırmızı Gül' },
           { id: 'gift_coffee', icon: '🍵', name: 'Türk Kahvesi' },
+          { id: 'gift_soup', icon: '🍲', name: 'Mercimek Çorbası' },
+          { id: 'gift_baklava', icon: '🍮', name: 'Fıstıklı Baklava' },
+          { id: 'gift_hookah', icon: '💨', name: 'Nargile Keyfi' },
+          { id: 'gift_rose', icon: '🌹', name: 'Kırmızı Gül' },
           { id: 'gift_bouquet', icon: '💐', name: 'Çiçek Buketi' },
           { id: 'gift_firework', icon: '🎆', name: 'Havai Fişek' },
-          { id: 'gift_crown', icon: '👑', name: 'Altın Taç' }
+          { id: 'gift_diamond', icon: '💎', name: 'Dev Elmas Yağmuru' },
+          { id: 'gift_crown', icon: '👑', name: 'Altın Taç' },
+          { id: 'gift_sportscar', icon: '🏎️', name: 'VIP Spor Araba' },
+          { id: 'gift_dragon', icon: '🐉', name: 'Altın Ejderha' }
         ];
         const giftCounts = this.currentUser?.giftCounts || {};
-        if (!this.selectedTableGift) this.selectedTableGift = giftCatalog[0];
+        if (!this.selectedTableGift || this.selectedTableGift.id === 'tea') {
+          this.selectedTableGift = giftCatalog.find(g => (giftCounts[g.id] || 0) > 0) || giftCatalog[0];
+        }
 
         const pickerWrap = document.createElement('div');
         pickerWrap.className = 'tea-gift-picker';
         giftCatalog.forEach(g => {
-          const qty = g.free ? 999 : (giftCounts[g.id] || 0);
-          const isOwned = g.free || qty > 0;
+          const qty = giftCounts[g.id] || 0;
+          const isOwned = qty > 0;
           const chip = document.createElement('button');
           chip.type = 'button';
           chip.className = `tea-gift-chip ${this.selectedTableGift.id === g.id ? 'active' : ''} ${!isOwned ? 'locked' : ''}`;
-          chip.title = g.free ? `${g.name} (Ücretsiz)` : (isOwned ? `${g.name} (${qty} Adet Kaldı)` : `${g.name} (Mağazadan Paket Al)`);
-          chip.innerHTML = `<span>${g.icon}</span><small>${g.free ? 'Çay' : `x${qty}`}</small>`;
+          chip.title = isOwned ? `${g.name} (${qty} Adet Kaldı)` : `${g.name} (Mağazadan Paket Al)`;
+          chip.innerHTML = `<span>${g.icon}</span><small>x${qty}</small>`;
           chip.addEventListener('click', (ev) => {
             ev.stopPropagation();
             if (!isOwned) {
-              this.showToast(`"${g.name}" çantanızda kalmadı! Mağaza → Elmas Hediyeleri bölümünden paket alın 💎`, true);
+              this.showToast(`"${g.name}" çantanızda kalmadı! Mağaza → Hediyeler bölümünden paket alın 💎`, true);
               return;
             }
             this.selectedTableGift = g;
             pickerWrap.querySelectorAll('.tea-gift-chip').forEach(c => c.classList.remove('active'));
             chip.classList.add('active');
+            // Hedef butonlardaki ikonu da anında güncelle
+            listEl.querySelectorAll('.tea-target-btn span:last-child').forEach(sp => {
+              sp.textContent = `${g.icon} Gönder`;
+            });
           });
           pickerWrap.appendChild(chip);
         });
@@ -7039,7 +7053,7 @@ class AppController {
 
     btnTeaAll?.addEventListener('click', () => {
       if (teaPopover) teaPopover.style.display = 'none';
-      this.sendTeaTreat(-1, 'tüm masaya', this.selectedTableGift || { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay' });
+      this.sendTeaTreat(-1, 'tüm masaya', this.selectedTableGift || { id: 'gift_tea', icon: '☕', name: 'Tavşan Kanı Çay' });
     });
 
     btnEyvallah?.addEventListener('click', () => {
@@ -7152,27 +7166,25 @@ class AppController {
     }
     this.lastTeaSentAt = now;
 
-    const gift = giftObj || { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay' };
+    const rawGift = giftObj || { id: 'gift_tea', icon: '☕', name: 'Tavşan Kanı Çay' };
+    const gift = rawGift.id === 'tea' ? { ...rawGift, id: 'gift_tea' } : rawGift;
 
-    // Ücretsiz çay dışındaki hediyeler: tek kişiye 1 adet, tüm masaya (3 kişiye) 3 adet düşer!
+    // Çay dahil tüm hediyeler ücretlidir: tek kişiye 1 adet, tüm masaya (3 kişiye) 3 adet düşer!
     const costQty = (targetSeat === -1) ? 3 : 1;
-    if (gift.id !== 'tea') {
-      const curCounts = this.currentUser?.giftCounts || {};
-      const remQty = curCounts[gift.id] || 0;
-      if (remQty < costQty) {
-        this.showToast(
-          targetSeat === -1
-            ? `"${gift.name}" tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${remQty})`
-            : `"${gift.name}" çantanızda kalmadı! Mağazadan yeni paket alabilirsiniz 💎`,
-          true
-        );
-        return;
-      }
-      curCounts[gift.id] = remQty - costQty;
-      if (curCounts[gift.id] <= 0) {
-        delete curCounts[gift.id];
-        this.selectedTableGift = { id: 'tea', icon: '☕', name: 'Tavşan Kanı Çay', free: true };
-      }
+    const curCounts = this.currentUser?.giftCounts || {};
+    const remQty = curCounts[gift.id] || 0;
+    if (remQty < costQty) {
+      this.showToast(
+        targetSeat === -1
+          ? `"${gift.name}" tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${remQty})`
+          : `"${gift.name}" çantanızda kalmadı! Mağaza → Hediyeler bölümünden paket alabilirsiniz 💎`,
+        true
+      );
+      return;
+    }
+    curCounts[gift.id] = remQty - costQty;
+    if (curCounts[gift.id] <= 0) {
+      delete curCounts[gift.id];
     }
 
     const sender = this.currentUser?.username || 'Siz';
@@ -7258,6 +7270,12 @@ class AppController {
     const lower = `${giftName} ${giftIcon}`.toLowerCase();
     let kind = 'crown';
     if (lower.includes('havai') || lower.includes('fişek') || lower.includes('fisek') || giftIcon === '🎆') kind = 'firework';
+    else if (lower.includes('ejderha') || lower.includes('dragon') || giftIcon === '🐉') kind = 'dragon';
+    else if (lower.includes('araba') || lower.includes('spor') || giftIcon === '🏎️') kind = 'sportscar';
+    else if (lower.includes('elmas') || lower.includes('diamond') || giftIcon === '💎') kind = 'diamond';
+    else if (lower.includes('nargile') || giftIcon === '💨') kind = 'hookah';
+    else if (lower.includes('baklava') || giftIcon === '🍮') kind = 'baklava';
+    else if (lower.includes('çorba') || lower.includes('corba') || giftIcon === '🍲') kind = 'soup';
     else if (lower.includes('kahve') || giftIcon === '🍵') kind = 'coffee';
     else if (lower.includes('çay') || lower.includes('cay') || giftIcon === '☕') kind = 'tea';
     else if (lower.includes('buket') || giftIcon === '💐') kind = 'bouquet';
@@ -7477,6 +7495,112 @@ class AppController {
               <span class="tt-orbit-dot d3">⭐</span>
             </div>
             <div class="tt-crown-icon">${safeIcon}</div>
+          </div>`
+      },
+      soup: {
+        theme: 'tt-theme-soup',
+        tagline: '🍲 DUMANI TÜTEN MERCİMEK ÇORBASI! 🍲',
+        particles: ['🍲', '🍋', '✨', '💨', '🔥', '🌟'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-soup">
+            <svg viewBox="0 0 260 220" class="tt-svg-scene" aria-hidden="true">
+              <defs>
+                <linearGradient id="soupBroth" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#f59e0b"/>
+                  <stop offset="50%" stop-color="#fbbf24"/>
+                  <stop offset="100%" stop-color="#d97706"/>
+                </linearGradient>
+              </defs>
+              <path class="tt-steam s1" d="M98,95 Q88,72 102,52" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="4" stroke-linecap="round"/>
+              <path class="tt-steam s2" d="M130,90 Q142,64 128,42" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="4.5" stroke-linecap="round"/>
+              <path class="tt-steam s3" d="M162,95 Q172,72 158,52" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="4" stroke-linecap="round"/>
+              <path d="M56,118 C58,176 92,198 130,198 C168,198 202,176 204,118 Z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="4"/>
+              <ellipse cx="130" cy="118" rx="74" ry="20" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2.5"/>
+              <ellipse cx="130" cy="120" rx="64" ry="15" fill="url(#soupBroth)"/>
+              <circle cx="112" cy="118" r="5" fill="#dc2626" opacity="0.85"/>
+              <circle cx="144" cy="122" r="4" fill="#16a34a" opacity="0.85"/>
+              <circle cx="128" cy="115" r="3.5" fill="#fef08a"/>
+            </svg>
+          </div>`
+      },
+      baklava: {
+        theme: 'tt-theme-baklava',
+        tagline: '🍮 FISTIKLI ALTIN BAKLAVA ZİYAFETİ! 🍮',
+        particles: ['🍮', '✨', '💚', '🌟', '🍯', '💛'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-baklava">
+            <div class="tt-baklava-tray">
+              <div class="tt-baklava-piece p1"></div>
+              <div class="tt-baklava-piece p2"></div>
+              <div class="tt-baklava-piece p3"></div>
+              <div class="tt-baklava-pistachio">✨💚✨</div>
+            </div>
+          </div>`
+      },
+      hookah: {
+        theme: 'tt-theme-hookah',
+        tagline: '💨 NEON NARGİLE DUMAN ŞÖLENİ! 💨',
+        particles: ['💨', '🟣', '🔵', '✨', '🔥', '🌟'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-hookah">
+            <div class="tt-smoke-ring sr1"></div>
+            <div class="tt-smoke-ring sr2"></div>
+            <div class="tt-smoke-ring sr3"></div>
+            <div class="tt-hookah-ember">🔥</div>
+          </div>`
+      },
+      diamond: {
+        theme: 'tt-theme-diamond',
+        tagline: '💎 DEV ELMAS YAĞMURU! 💎',
+        particles: ['💎', '✨', '💠', '⚡', '🌟', '🔷'],
+        duration: 3600,
+        heroHtml: `
+          <div class="tt-scene-diamond">
+            <div class="tt-diamond-orbit"></div>
+            <svg viewBox="0 0 200 180" class="tt-diamond-svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="diamG1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#e0f2fe"/>
+                  <stop offset="45%" stop-color="#38bdf8"/>
+                  <stop offset="100%" stop-color="#6366f1"/>
+                </linearGradient>
+              </defs>
+              <polygon points="45,22 155,22 188,68 100,168 12,68" fill="url(#diamG1)" stroke="#ffffff" stroke-width="3"/>
+              <polyline points="12,68 188,68" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="2.5"/>
+              <polyline points="45,22 68,68 100,168 132,68 155,22" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2"/>
+              <polyline points="68,68 100,22 132,68" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2"/>
+            </svg>
+          </div>`
+      },
+      sportscar: {
+        theme: 'tt-theme-sportscar',
+        tagline: '🏎️ VIP SÜPER SPOR ARABA GELDİ! 🏎️',
+        particles: ['🏎️', '🔥', '💨', '⚡', '🏁', '✨'],
+        duration: 3800,
+        heroHtml: `
+          <div class="tt-scene-car">
+            <div class="tt-car-speedlines"></div>
+            <div class="tt-car-drive">
+              <span class="tt-car-flame">🔥💨</span>
+              <span class="tt-car-emoji">🏎️</span>
+            </div>
+          </div>`
+      },
+      dragon: {
+        theme: 'tt-theme-dragon',
+        tagline: '🐉 EFSANEVİ ALTIN EJDERHA UYANDI! 🐉',
+        particles: ['🐉', '🔥', '⚡', '👑', '💥', '✨', '🌟'],
+        duration: 4000,
+        heroHtml: `
+          <div class="tt-scene-dragon">
+            <div class="tt-dragon-aura"></div>
+            <div class="tt-dragon-swoop">
+              <span class="tt-dragon-emoji">🐉</span>
+              <span class="tt-dragon-fire">🔥🔥🔥</span>
+            </div>
           </div>`
       }
     };
@@ -10591,7 +10715,7 @@ class AppController {
         this.ws = null;
         this.stopHttpGameSyncFallback?.();
         if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
-        this.showAuthGateway?.();
+        this.promptAuthGateway?.();
         this.showToast('⏱️ 5 dakika işlem yapmadığınız için güvenliğiniz adına oturumunuz kapatıldı.', true);
         this._lastActivityAt = Date.now();
         this._idleWarningShown = false;
