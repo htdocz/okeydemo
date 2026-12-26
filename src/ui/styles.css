@@ -7594,3 +7594,44 @@ body.seasonal-kurban .auth-card-main {
   15%, 45%, 75% { transform: translate3d(-6px, 3px, 0); }
   30%, 60%, 90% { transform: translate3d(6px, -3px, 0); }
 }
+
+/* ========================================================
+   LOBİ HIZLI BUTONLAR + EN SAĞDA SABİT CANLI TV OYNATICI
+   ======================================================== */
+.lobby-quick-tv-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+}
+.lobby-quick-tv-row > .lobby-quick-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.lobby-tv-dock {
+  flex: 0 0 300px;
+  width: 300px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+#tv-broadcast-widget.tv-docked-in-lobby {
+  position: static !important;
+  bottom: auto !important;
+  right: auto !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  z-index: 20 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+}
+@media (max-width: 960px) {
+  .lobby-quick-tv-row {
+    flex-direction: column;
+  }
+  .lobby-tv-dock {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+}

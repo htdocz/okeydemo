@@ -2659,6 +2659,7 @@ class AppController {
     this.afkTimeoutCount = 0;
     this.afkStartedAt = null;
     document.body.classList.add('in-table-mode');
+    this.syncTvDockPlacement?.();
     if (!this.currentUser) {
       this.setUser({ id: 1, username: 'Oyuncu', chips: 100000, diamonds: 500, level: 1, avatar: 'ali.webp' });
     }
@@ -3429,6 +3430,7 @@ class AppController {
     this.afkTimeoutCount = 0;
     this.afkStartedAt = null;
     document.body.classList.remove('in-table-mode');
+    this.syncTvDockPlacement?.();
     clearInterval(this.turnTimerInterval);
     this.turnTimerInterval = null;
     clearInterval(this.graceTimerInterval);
@@ -9286,7 +9288,9 @@ class AppController {
     document.getElementById('btn-tv-close')?.addEventListener('click', () => {
       this.destroyTvPlayer();
       const w = document.getElementById('tv-broadcast-widget');
+      const dock = document.getElementById('lobby-tv-dock');
       if (w) w.style.display = 'none';
+      if (dock) dock.style.display = 'none';
     });
     document.getElementById('btn-tv-minimize')?.addEventListener('click', () => {
       const b = document.getElementById('tv-widget-body');
@@ -9392,16 +9396,41 @@ class AppController {
     return { kind: 'iframe', src: u };
   }
 
+  syncTvDockPlacement() {
+    const widget = document.getElementById('tv-broadcast-widget');
+    const dock = document.getElementById('lobby-tv-dock');
+    if (!widget) return;
+    const isActive = !!(this.activeTvState && (this.activeTvState.active || this.activeTvState.enabled) && this.activeTvState.url);
+    const inTable = document.body.classList.contains('in-table-mode');
+    if (!isActive || widget.style.display === 'none') {
+      if (dock) dock.style.display = 'none';
+      widget.classList.remove('tv-docked-in-lobby');
+      return;
+    }
+    if (!inTable && dock) {
+      if (widget.parentElement !== dock) dock.appendChild(widget);
+      widget.classList.add('tv-docked-in-lobby');
+      dock.style.display = 'flex';
+    } else {
+      if (widget.parentElement !== document.body) document.body.appendChild(widget);
+      widget.classList.remove('tv-docked-in-lobby');
+      if (dock) dock.style.display = 'none';
+    }
+  }
+
   applyTvBroadcast(tv) {
     this.activeTvState = tv;
     const widget = document.getElementById('tv-broadcast-widget');
     const titleEl = document.getElementById('tv-widget-title');
     const container = document.getElementById('tv-player-container');
+    const dock = document.getElementById('lobby-tv-dock');
     if (!widget || !container) return;
 
     this.destroyTvPlayer();
-    if (!tv || !tv.active || !tv.url) {
+    if (!tv || !(tv.active || tv.enabled) || !tv.url) {
       widget.style.display = 'none';
+      widget.classList.remove('tv-docked-in-lobby');
+      if (dock) dock.style.display = 'none';
       return;
     }
 
@@ -9409,6 +9438,7 @@ class AppController {
     widget.style.display = 'block';
     const body = document.getElementById('tv-widget-body');
     if (body) body.style.display = 'block';
+    this.syncTvDockPlacement();
 
     const resolved = this.resolveSmartTvEmbed(tv.url);
     if (!resolved) return;

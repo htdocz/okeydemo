@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=3.5.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=3.6.0">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -277,49 +277,50 @@
           </div>
         </section>
 
-        <!-- Büyük & Dokunmatik Uyumlu Hızlı Erişim Kartları (Mobilde ve Masaüstünde Rahat Tıklama) -->
-        <section class="lobby-quick-bar">
-          <button class="lobby-quick-tile" id="btn-scroll-active-rooms" title="Aktif Masaları Gör">
-            <span class="qt-icon">🎲</span><span class="qt-label">Aktif Masalar</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-lobby-chat" title="Lobi Genel Sohbet">
-            <span class="qt-icon">💬</span><span class="qt-label">Sohbet</span>
-            <span class="notif-badge" id="badge-lobby-chat" style="display:none;">0</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-quests" title="Günlük Görevler & Ödüller">
-            <span class="qt-icon">🎯</span><span class="qt-label">Görevler</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-leaderboard" title="Sıralama & Ödüller">
-            <span class="qt-icon">🏆</span><span class="qt-label">Sıralama</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-friends" title="Arkadaşlar & Özel Mesaj">
-            <span class="qt-icon">👥</span><span class="qt-label">Arkadaşlarım</span>
-            <span class="notif-badge" id="badge-friends" style="display:none;">0</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-copy-invite-link" title="Davet Linki Kopyala (+25.000 Çip)">
-            <span class="qt-icon">🔗</span><span class="qt-label">Davet Linki</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-redeem" title="Admin Hediye Kodu (Redeem) Kullan">
-            <span class="qt-icon">🎁</span><span class="qt-label">Hediye Kodu</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-support" title="Oyun İçi Destek Talebi">
-            <span class="qt-icon">🎫</span><span class="qt-label">Destek</span>
-            <span class="notif-badge" id="badge-support" style="display:none;">0</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-notifications" title="Bildirimler (Hediyeler, Anketler, Ödüller)">
-            <span class="qt-icon">🔔</span><span class="qt-label">Bildirimler</span>
-            <span class="notif-badge" id="badge-notifications" style="display:none;">0</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-open-onboarding" title="Nasıl Oynanır? Tanıtım Turu">
-            <span class="qt-icon">❓</span><span class="qt-label">Rehber</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-toggle-theme" title="Açık / Koyu Tema Değiştir">
-            <span class="qt-icon">🌙</span><span class="qt-label">Tema</span>
-          </button>
-          <button class="lobby-quick-tile" id="btn-lobby-tv" title="Canlı TV / Maç Yayını İzle">
-            <span class="qt-icon">📺</span><span class="qt-label">Canlı TV</span>
-          </button>
-        </section>
+        <!-- Büyük & Dokunmatik Uyumlu Hızlı Erişim Kartları + Aktifse En Sağda Sabit Canlı TV Oynatıcı -->
+        <div class="lobby-quick-tv-row" id="lobby-quick-tv-row">
+          <section class="lobby-quick-bar">
+            <button class="lobby-quick-tile" id="btn-scroll-active-rooms" title="Aktif Masaları Gör">
+              <span class="qt-icon">🎲</span><span class="qt-label">Aktif Masalar</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-lobby-chat" title="Lobi Genel Sohbet">
+              <span class="qt-icon">💬</span><span class="qt-label">Sohbet</span>
+              <span class="notif-badge" id="badge-lobby-chat" style="display:none;">0</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-quests" title="Günlük Görevler & Ödüller">
+              <span class="qt-icon">🎯</span><span class="qt-label">Görevler</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-leaderboard" title="Sıralama & Ödüller">
+              <span class="qt-icon">🏆</span><span class="qt-label">Sıralama</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-friends" title="Arkadaşlar & Özel Mesaj">
+              <span class="qt-icon">👥</span><span class="qt-label">Arkadaşlarım</span>
+              <span class="notif-badge" id="badge-friends" style="display:none;">0</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-copy-invite-link" title="Davet Linki Kopyala (+25.000 Çip)">
+              <span class="qt-icon">🔗</span><span class="qt-label">Davet Linki</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-redeem" title="Admin Hediye Kodu (Redeem) Kullan">
+              <span class="qt-icon">🎁</span><span class="qt-label">Hediye Kodu</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-support" title="Oyun İçi Destek Talebi">
+              <span class="qt-icon">🎫</span><span class="qt-label">Destek</span>
+              <span class="notif-badge" id="badge-support" style="display:none;">0</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-notifications" title="Bildirimler (Hediyeler, Anketler, Ödüller)">
+              <span class="qt-icon">🔔</span><span class="qt-label">Bildirimler</span>
+              <span class="notif-badge" id="badge-notifications" style="display:none;">0</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-open-onboarding" title="Nasıl Oynanır? Tanıtım Turu">
+              <span class="qt-icon">❓</span><span class="qt-label">Rehber</span>
+            </button>
+            <button class="lobby-quick-tile" id="btn-toggle-theme" title="Açık / Koyu Tema Değiştir">
+              <span class="qt-icon">🌙</span><span class="qt-label">Tema</span>
+            </button>
+          </section>
+          <!-- Canlı TV Aktifse Oynatıcı Otomatik Olarak En Sağa Sabitlenir -->
+          <div id="lobby-tv-dock" class="lobby-tv-dock" style="display:none;"></div>
+        </div>
 
         <!-- Aktif Masalar Listesi (Çip & Rütbe Bölümlü) -->
         <section id="lobby-active-rooms-section">
@@ -1800,6 +1801,6 @@
     <button type="button" id="btn-dm-notif-close" class="dm-notif-close" title="Kapat">✕</button>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=3.5.0"></script>
+  <script type="module" src="./src/ui/app.js?v=3.6.0"></script>
 </body>
 </html>
