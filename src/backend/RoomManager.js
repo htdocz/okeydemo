@@ -404,6 +404,7 @@ class RoomManager {
   startRoomGame(room) {
     if (room.isGameRunning && room.game) return;
     room.lastActivityAt = Date.now();
+    room.lastRoundSummary = null;
 
     // Gerçek oyuncuların çip bahsini düş
     for (const seat of room.seats) {
@@ -428,6 +429,7 @@ class RoomManager {
     });
 
     this.bindRoomGameEvents(room);
+    room.lastRoundSummary = null;
     room.game.startRound();
     room.isGameRunning = true;
 
@@ -457,6 +459,7 @@ class RoomManager {
       };
     }
 
+    room.lastRoundSummary = null;
     room.game.startRound();
     room.isGameRunning = true;
     this.broadcastGameState(room, 'round_start');
@@ -535,6 +538,7 @@ class RoomManager {
       currentRound: game.scoreboard?.currentRound || 1,
       totalRounds: game.rules?.totalRounds || 5,
       isRoundOver: !!game.isRoundOver,
+      lastRoundSummary: room.lastRoundSummary || null,
       gostergeClaimed: !!game.gostergeClaimed,
       rules: game.rules || room.rules || {},
       seats: room.seats.map((s, idx) => s ? {
@@ -1386,7 +1390,7 @@ class RoomManager {
       } catch (e) {}
       const commission = Math.round(grossPot * (rakePercent / 100));
       const potPrize = Math.max(0, grossPot - commission);
-      const isDraw = !!(data.isDraw || data.finishType === 'draw' || data.winnerIndex < 0);
+      const isDraw = !!(data.isDraw || data.winnerIndex < 0);
       const winnerSeat = isDraw ? -1 : data.winnerIndex;
       const winnerPlayer = (winnerSeat >= 0) ? room.seats[winnerSeat] : null;
 
@@ -1420,17 +1424,23 @@ class RoomManager {
         }
       }
 
-      this.broadcastGameState(room, 'round_end');
-      this.broadcastToRoom(room, {
-        type: 'round_end',
+      const roundSummary = {
         result: data,
         grossPot: isDraw ? 0 : grossPot,
         commission: isDraw ? 0 : commission,
         rakePercent,
         potPrize: isDraw ? 0 : potPrize,
         isDraw,
+        deckEmpty: !!data.deckEmpty,
         winnerSeat,
         winnerName: isDraw ? null : (winnerPlayer ? winnerPlayer.name : (data.winnerName || null))
+      };
+      room.lastRoundSummary = roundSummary;
+
+      this.broadcastGameState(room, 'round_end');
+      this.broadcastToRoom(room, {
+        type: 'round_end',
+        ...roundSummary
       });
     });
   }

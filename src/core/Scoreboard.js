@@ -135,11 +135,23 @@ export class Scoreboard {
         this.totalScores[p] = Math.max(0, this.totalScores[p] + roundScores[p]);
       }
 
+      // Ortada taş bittiyse (draw) yine de en yüksek puanlı oyuncuyu kazanan belirle!
+      let finalWinnerIndex = winnerIndex;
+      const deckEmpty = finishType === 'draw';
+      if (deckEmpty || finalWinnerIndex < 0) {
+        let bestIdx = 0;
+        for (let p = 1; p < 4; p++) {
+          if (this.totalScores[p] > this.totalScores[bestIdx]) bestIdx = p;
+        }
+        finalWinnerIndex = bestIdx;
+      }
+
       const roundResult = {
         round: this.currentRound,
-        winnerIndex: isDraw ? -1 : winnerIndex,
-        winnerName: isDraw ? null : this.playerNames[winnerIndex],
-        isDraw,
+        winnerIndex: finalWinnerIndex,
+        winnerName: this.playerNames[finalWinnerIndex],
+        isDraw: false,
+        deckEmpty,
         finishType,
         multiplier: 1,
         roundScores,
@@ -166,14 +178,25 @@ export class Scoreboard {
     }
 
     if (finishType === 'draw') {
-      // Ortada taş bitti, kimse bitemedi
+      // Ortada taş bitti: 101 Okey kuralına göre herkesin eli hesaplanır, en düşük puanlı oyuncu eli ve ödülü kazanır!
       for (let p = 0; p < 4; p++) {
-        let handPoints = 0;
-        for (const tile of remainingHands[p]) {
-          handPoints += tile.getPoints(okeyInfo);
-          if (tile.isOkey) handPoints += 101; // Elinde okey kalan +101 ceza
+        const hasOpened = hasOpenedSeries[p] || hasOpenedDouble[p];
+        if (!hasOpened) {
+          // Elini hiç açamayan oyuncu: 202 ceza + elindeki okey cezası
+          let okeyPen = 0;
+          for (const tile of (remainingHands[p] || [])) {
+            if (tile.isOkey) okeyPen += 101;
+          }
+          roundScores[p] = 202 + okeyPen + this.currentRoundPenalties[p];
+        } else {
+          let handPoints = 0;
+          for (const tile of (remainingHands[p] || [])) {
+            handPoints += tile.getPoints(okeyInfo);
+            if (tile.isOkey) handPoints += 101; // Elinde okey kalan +101 ceza
+          }
+          if (hasOpenedDouble[p]) handPoints *= 2;
+          roundScores[p] = handPoints + this.currentRoundPenalties[p];
         }
-        roundScores[p] = handPoints + this.currentRoundPenalties[p];
       }
     } else {
       // Kazanan oyuncunun puanı
@@ -212,12 +235,29 @@ export class Scoreboard {
       this.totalScores[p] += roundScores[p];
     }
 
-    const isDraw = finishType === 'draw' || winnerIndex < 0;
+    // Ortada taş bittiyse en düşük puanı alan (en az ceza yiyen) oyuncu kazanan ilan edilir ve ödülü alır!
+    const deckEmpty = finishType === 'draw';
+    let finalWinnerIndex = winnerIndex;
+    if (deckEmpty || finalWinnerIndex < 0) {
+      let bestIdx = 0;
+      for (let p = 1; p < 4; p++) {
+        if (
+          roundScores[p] < roundScores[bestIdx] ||
+          (roundScores[p] === roundScores[bestIdx] && this.totalScores[p] < this.totalScores[bestIdx]) ||
+          (roundScores[p] === roundScores[bestIdx] && this.totalScores[p] === this.totalScores[bestIdx] && (remainingHands[p]?.length || 0) < (remainingHands[bestIdx]?.length || 0))
+        ) {
+          bestIdx = p;
+        }
+      }
+      finalWinnerIndex = bestIdx;
+    }
+
     const roundResult = {
       round: this.currentRound,
-      winnerIndex: isDraw ? -1 : winnerIndex,
-      winnerName: isDraw ? null : this.playerNames[winnerIndex],
-      isDraw,
+      winnerIndex: finalWinnerIndex,
+      winnerName: this.playerNames[finalWinnerIndex],
+      isDraw: false,
+      deckEmpty,
       finishType,
       multiplier,
       roundScores,

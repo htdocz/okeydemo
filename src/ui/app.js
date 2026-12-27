@@ -2246,11 +2246,17 @@ class AppController {
     } else if (msg.type === 'round_end') {
       const finishData = msg.result || msg;
       if (msg.winnerName) finishData.winnerName = msg.winnerName;
-      if (!msg.isDraw && msg.commission > 0) {
-        this.showToast(`🏆 Ödül: ${Number(msg.potPrize || 0).toLocaleString('tr-TR')} Çip (%${msg.rakePercent || 3} masa komisyonu: -${Number(msg.commission).toLocaleString('tr-TR')} Çip)`);
+      const reKey = `${this.currentRoom?.id || 'r'}_${finishData.round || 1}_${msg.winnerSeat ?? finishData.winnerIndex ?? -1}`;
+      if (this._lastShownRoundEndKey !== reKey) {
+        this._lastShownRoundEndKey = reKey;
+        if (!msg.isDraw && msg.potPrize > 0) {
+          this.showToast(`🏆 Kazanan: ${finishData.winnerName || 'Oyuncu'} • Ödül: ${Number(msg.potPrize || 0).toLocaleString('tr-TR')} Çip (%${msg.rakePercent || 3} komisyon)`);
+        }
+        this.showCelebrationModal(finishData, false);
+        this.refreshCurrentUserBalance?.();
       }
-      this.showCelebrationModal(finishData, false);
     } else if (msg.type === 'next_round_started') {
+      this._lastShownRoundEndKey = null;
       document.getElementById('modal-victory-celebration')?.classList.remove('open');
       document.getElementById('modal-scoreboard')?.classList.remove('open');
       this.stopCelebrationConfetti();
@@ -3271,6 +3277,28 @@ class AppController {
 
     // Önce arayüzü çiz ki tüm DOM elemanları güncel sıraya göre hazır olsun
     this.renderAll(isFreshDeal);
+
+    // HTTP yedek modunda veya WS kaçırıldığında el bitişini (taş bitmesi dahil) KESİNLİKLE göster + bakiye yenile!
+    if (isFreshDeal && !state.isRoundOver) {
+      this._lastShownRoundEndKey = null;
+    }
+    if (state.isRoundOver && state.lastRoundSummary) {
+      const sum = state.lastRoundSummary;
+      const finishData = { ...(sum.result || sum) };
+      if (sum.winnerName) finishData.winnerName = sum.winnerName;
+      const reKey = `${state.roomId || 'r'}_${finishData.round || state.currentRound || 1}_${sum.winnerSeat ?? finishData.winnerIndex ?? -1}`;
+      if (this._lastShownRoundEndKey !== reKey) {
+        this._lastShownRoundEndKey = reKey;
+        if (!sum.isDraw && sum.potPrize > 0) {
+          this.showToast(`🏆 Kazanan: ${finishData.winnerName || 'Oyuncu'} • Ödül: ${Number(sum.potPrize || 0).toLocaleString('tr-TR')} Çip (%${sum.rakePercent || 3} komisyon)`);
+        }
+        this.showCelebrationModal(finishData, false);
+        if (this.authToken) {
+          fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${this.authToken}` } })
+            .then(r => r.json()).then(d => { if (d?.success && d.user) this.setUser(d.user); }).catch(() => {});
+        }
+      }
+    }
 
     // Sıra değiştiyse geri sayımı ve Oto Çek / Oto Oyna tetikleyicisini güncelle
     if (visualActivePlayer !== 0 && this.graceTimerInterval) {
@@ -4642,12 +4670,11 @@ class AppController {
     const rackEval = this.evaluateRackMelds();
     const validIds = rackEval.validTileIds || new Set();
 
-    // 101 Okey: El açıldıktan sonra masadaki kendi veya başkalarının perlerine/çiftlerine işlek olan taşları tespit et
+    // 101 Okey: Masada açılan per veya çift varsa (elini açmamış olsan bile!) işlek taşları altında ▲ ile net göster!
     const islekIds = new Set();
     const isDuzMode = this.game?.rules?.gameType === 'duz';
-    const iHaveOpened = !!(this.game?.hasOpenedSeries?.[0] || this.game?.hasOpenedDouble?.[0]);
     const okeyInfo = this.game?.deck?.okeyInfo;
-    if (!isDuzMode && iHaveOpened && okeyInfo) {
+    if (!isDuzMode && okeyInfo) {
       const tableMelds = this.game?.tableMelds || [];
       const handTiles = (this.game?.hands?.[0] || []).filter(Boolean);
       if (tableMelds.length > 0) {
