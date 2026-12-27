@@ -1521,6 +1521,56 @@
             </div>
           </div>
         </div>
+
+        <!-- 6. NAKİT ÖDÜL SIRALAMASI & GİZLİ IBAN ÖDEME YÖNETİMİ (SADECE ADMİN) -->
+        <div class="panel-card" style="margin-top: 18px;">
+          <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3>💸 Nakit Ödül Sıralaması &amp; Gizli IBAN Ödeme Paneli (Aylık Oto Sıfırlamalı)</h3>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <select id="clb-month-select" class="form-control" style="width:150px; padding:4px 8px; font-size:12px;" onchange="loadAdminCashLeaderboard(this.value)"></select>
+              <button type="button" class="btn btn-sm" onclick="loadAdminCashLeaderboard()">🔄 Yenile</button>
+            </div>
+          </div>
+          <div style="padding:16px;">
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:10px; margin-bottom:14px; align-items:end;">
+              <div>
+                <label style="font-size:10px;color:#fde047;">🥇 1. Sıra Nakit Ödülü</label>
+                <input type="text" id="clb-prize-1" class="form-control" value="5.000 ₺" placeholder="5.000 ₺">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#cbd5e1;">🥈 2. Sıra Nakit Ödülü</label>
+                <input type="text" id="clb-prize-2" class="form-control" value="2.500 ₺" placeholder="2.500 ₺">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#fbbf24;">🥉 3. Sıra Nakit Ödülü</label>
+                <input type="text" id="clb-prize-3" class="form-control" value="1.000 ₺" placeholder="1.000 ₺">
+              </div>
+              <button type="button" class="btn btn-success" onclick="saveAdminCashPrizes()">💾 Ödülleri Güncelle</button>
+            </div>
+            <div style="font-size:11.5px; color:#94a3b8; margin-bottom:10px;">
+              🔒 Oyuncuların <b>Ad Soyad</b> ve <b>IBAN</b> bilgileri gizlidir; yalnızca bu admin tablosunda görünür. Her ayın 1'inde sıralama otomatik sıfırlanır, önceki ayları yukarıdan seçip ödeme yapabilirsiniz.
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table" style="width:100%;">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Oyuncu</th>
+                    <th>🏆 Galibiyet</th>
+                    <th>⏱️ Aktiflik</th>
+                    <th>⚡ Toplam Puan</th>
+                    <th>👤 Ad Soyad (Gizli)</th>
+                    <th>🏦 IBAN (Gizli)</th>
+                    <th style="text-align:right;">Kopyala</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-cash-lb-tbody">
+                  <tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:14px;">Yükleniyor...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- PANE: KAPSAMLI ADMİN PANELİ KULLANIM KILAVUZU (NE NEREDE, NE YAPARSAN NE OLUR?) -->
@@ -1868,7 +1918,7 @@
       if (name === 'rooms') fetchRooms();
       if (name === 'youtube') loadAdminYoutube();
       if (name === 'tv') loadAdminTv();
-      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); loadAdminReferrals(); loadAdminRedeemCodes(); }
+      if (name === 'engagement') { loadAdminPolls(); loadAdminQuests(); loadAdminReferrals(); loadAdminRedeemCodes(); loadAdminCashLeaderboard(); }
       if (name === 'shop') loadAdminShopItems();
       if (name === 'tickets') loadAdminTickets();
       if (name === 'chat') { fetchChatLogs(); loadLobbyChatMod(); }
@@ -3354,6 +3404,88 @@
       if (res.ok) {
         showToast('🗑️ Hediye kodu silindi.');
         loadAdminRedeemCodes();
+      }
+    }
+
+    // --- NAKİT ÖDÜL SIRALAMASI & GİZLİ IBAN YÖNETİMİ ---
+    async function loadAdminCashLeaderboard(selectedMonth = '') {
+      const tbody = document.getElementById('admin-cash-lb-tbody');
+      const mSel = document.getElementById('clb-month-select');
+      if (!tbody) return;
+      try {
+        const qs = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : '';
+        const res = await adminFetch('/api/admin/cash-leaderboard' + qs);
+        const data = await res.json();
+        if (data.prizes) {
+          const p1 = document.getElementById('clb-prize-1');
+          const p2 = document.getElementById('clb-prize-2');
+          const p3 = document.getElementById('clb-prize-3');
+          if (p1) p1.value = data.prizes.first || '5.000 ₺';
+          if (p2) p2.value = data.prizes.second || '2.500 ₺';
+          if (p3) p3.value = data.prizes.third || '1.000 ₺';
+        }
+        if (mSel && Array.isArray(data.months)) {
+          mSel.innerHTML = data.months.map(m =>
+            `<option value="${escapeHtml(m)}" ${m === data.monthKey ? 'selected' : ''}>📅 ${escapeHtml(m)}${m === data.currentMonthKey ? ' (Aktif Ay)' : ''}</option>`
+          ).join('');
+        }
+        const list = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+        if (list.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:16px;">Bu ay henüz aktiflik veya galibiyet kaydı oluşmadı.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map(r => {
+          const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`;
+          const rowBg = r.rank <= 3 ? 'background:rgba(250,204,21,0.08);' : '';
+          const safeIban = escapeHtml(r.iban || '');
+          const safeFull = escapeHtml(r.full_name || '');
+          const copyBtn = r.iban
+            ? `<button type="button" class="btn btn-sm" onclick="copyAdminPayout('${safeFull}', '${safeIban}')">📋 Kopyala</button>`
+            : '<span style="color:#64748b;font-size:11px;">Girilmedi</span>';
+          return `
+            <tr style="${rowBg}">
+              <td><strong>${medal}</strong></td>
+              <td><b>${escapeHtml(r.display_name || r.username)}</b> <span style="color:#64748b;font-size:11px;">(@${escapeHtml(r.username)})</span></td>
+              <td>🏆 ${Number(r.monthly_wins || 0)}</td>
+              <td>⏱️ ${Number(r.active_minutes || 0)} dk</td>
+              <td><strong style="color:#34d399;">⚡ ${Number(r.total_score || 0).toLocaleString('tr-TR')}</strong></td>
+              <td>${safeFull || '<span style="color:#64748b;">—</span>'}</td>
+              <td style="font-family:monospace;font-size:11.5px;color:#fde047;">${safeIban || '<span style="color:#64748b;">—</span>'}</td>
+              <td style="text-align:right;">${copyBtn}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#fca5a5;padding:14px;">Nakit ödül sıralaması yüklenemedi.</td></tr>';
+      }
+    }
+
+    async function saveAdminCashPrizes() {
+      const payload = {
+        first: document.getElementById('clb-prize-1')?.value?.trim() || '5.000 ₺',
+        second: document.getElementById('clb-prize-2')?.value?.trim() || '2.500 ₺',
+        third: document.getElementById('clb-prize-3')?.value?.trim() || '1.000 ₺'
+      };
+      const res = await adminFetch('/api/admin/cash-leaderboard/prizes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        showToast('✅ Aylık nakit ödül tutarları güncellendi!');
+        loadAdminCashLeaderboard();
+      } else {
+        showToast('Ödüller kaydedilemedi.', 'error');
+      }
+    }
+
+    async function copyAdminPayout(fullName, iban) {
+      const txt = `${fullName} - ${iban}`;
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast(`📋 Ödeme bilgisi kopyalandı: ${txt}`);
+      } catch (e) {
+        window.prompt('Ödeme bilgisini kopyalayın:', txt);
       }
     }
 

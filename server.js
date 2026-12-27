@@ -1271,6 +1271,44 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, message: 'E-posta adresiniz kaydedildi!', user: updated });
   }
 
+  // Kullanıcı Gizli Nakit Ödül IBAN & Ad Soyad Kaydetme (Sadece Admin Görür!)
+  if (pathname === '/api/user/payout-info' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    const body = await parseJsonBody(req);
+    const resPayout = dbManager.updateUserPayoutInfo(user.id, {
+      fullName: body.fullName ?? body.full_name ?? '',
+      iban: body.iban ?? ''
+    });
+    if (!resPayout.success) return sendJson(res, 400, resPayout);
+    return sendJson(res, 200, {
+      success: true,
+      message: '🔒 IBAN ve Ad Soyad bilgileriniz güvenle kaydedildi! (Yalnızca yönetim görebilir.)',
+      user: resPayout.user
+    });
+  }
+
+  // Nakit Ödül Sıralaması (Aylık Otomatik Sıfırlamalı — Aktiflik + Galibiyet Ortak Puanı, IBAN ASLA DÖNMEZ!)
+  if (pathname === '/api/cash-leaderboard' && req.method === 'GET') {
+    const st = dbManager.getSettings();
+    const list = dbManager.getMonthlyCashLeaderboard({ limit: 50, includePayout: false });
+    const resetInfo = dbManager.getMonthResetInfo();
+    const me = authManager.authenticateRequest(req);
+    const myEntry = me ? (list.find(x => Number(x.id) === Number(me.id)) || null) : null;
+    return sendJson(res, 200, {
+      success: true,
+      monthKey: resetInfo.monthKey,
+      resetInfo,
+      prizes: {
+        first: st.cash_prize_1 || '5.000 ₺',
+        second: st.cash_prize_2 || '2.500 ₺',
+        third: st.cash_prize_3 || '1.000 ₺'
+      },
+      leaderboard: list,
+      myEntry
+    });
+  }
+
   // Arkadaş Davet Linki & Admin Referans Kodu Doğrulama (Herkese Açık)
   if (pathname === '/api/referrals/validate' && req.method === 'GET') {
     const rawCode = (parsedUrl.searchParams.get('code') || '').trim();
@@ -2072,6 +2110,42 @@ const server = http.createServer(async (req, res) => {
       const codeId = parseInt(parsedUrl.searchParams.get('id') || '0', 10);
       if (!codeId) return sendJson(res, 400, { success: false, reason: 'Kod ID gerekli.' });
       return sendJson(res, 200, { success: true, uses: dbManager.getRedeemCodeUses(codeId, 200) });
+    }
+
+    // Admin: Nakit Ödül Sıralaması (IBAN + Ad Soyad Yalnızca Burada Görünür!)
+    if (pathname === '/api/admin/cash-leaderboard' && req.method === 'GET') {
+      const monthParam = (parsedUrl.searchParams.get('month') || '').trim() || null;
+      const st = dbManager.getSettings();
+      const resetInfo = dbManager.getMonthResetInfo();
+      const months = dbManager.getAvailableCashMonths();
+      const selectedMonth = monthParam || resetInfo.monthKey;
+      const list = dbManager.getMonthlyCashLeaderboard({ monthKey: selectedMonth, limit: 100, includePayout: true });
+      return sendJson(res, 200, {
+        success: true,
+        monthKey: selectedMonth,
+        currentMonthKey: resetInfo.monthKey,
+        months,
+        resetInfo,
+        prizes: {
+          first: st.cash_prize_1 || '5.000 ₺',
+          second: st.cash_prize_2 || '2.500 ₺',
+          third: st.cash_prize_3 || '1.000 ₺'
+        },
+        leaderboard: list
+      });
+    }
+    if (pathname === '/api/admin/cash-leaderboard/prizes' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const upd = {
+        cash_prize_1: String(body.first || '5.000 ₺').trim().slice(0, 40),
+        cash_prize_2: String(body.second || '2.500 ₺').trim().slice(0, 40),
+        cash_prize_3: String(body.third || '1.000 ₺').trim().slice(0, 40)
+      };
+      dbManager.updateSettings(upd);
+      return sendJson(res, 200, {
+        success: true,
+        prizes: { first: upd.cash_prize_1, second: upd.cash_prize_2, third: upd.cash_prize_3 }
+      });
     }
 
     // Admin: Özel Günler İçin Toplu & Bireysel Hediye Gönderme

@@ -369,6 +369,10 @@ class AppController {
     if (profLosses) profLosses.textContent = uLosses.toLocaleString('tr-TR');
     const profEmail = document.getElementById('prof-email-input');
     if (profEmail && document.activeElement !== profEmail) profEmail.value = user.email || '';
+    const profFullName = document.getElementById('prof-fullname-input');
+    if (profFullName && document.activeElement !== profFullName) profFullName.value = user.full_name || '';
+    const profIban = document.getElementById('prof-iban-input');
+    if (profIban && document.activeElement !== profIban) profIban.value = user.iban || '';
 
     // Oyuncu ID (#100001) & Kopyalama Butonu
     const pCode = user.player_code || String(100000 + (user.id || 1));
@@ -8983,6 +8987,137 @@ class AppController {
         }
       } catch (e) {}
     });
+
+    // 7.5 Profil Gizli IBAN & Ad Soyad Kaydetme (Sadece Admin Görür)
+    document.getElementById('btn-save-prof-payout')?.addEventListener('click', async () => {
+      if (!this.authToken) return this.showToast('Önce giriş yapmalısınız.', true);
+      const fullName = document.getElementById('prof-fullname-input')?.value?.trim() || '';
+      const iban = document.getElementById('prof-iban-input')?.value?.trim() || '';
+      try {
+        const res = await fetch('/api/user/payout-info', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ fullName, iban })
+        });
+        const d = await res.json();
+        if (res.ok && d.success && d.user) {
+          this.setUser(d.user);
+          this.showToast(d.message || '🔒 IBAN ve Ad Soyad bilgileriniz güvenle kaydedildi!');
+        } else {
+          this.showToast(d.reason || 'IBAN bilgileri kaydedilemedi.', true);
+        }
+      } catch (e) {
+        this.showToast('Sunucuya bağlanılamadı.', true);
+      }
+    });
+
+    // 7.6 Nakit Ödül Sıralaması Modalı (Aylık Otomatik Sıfırlamalı, Süslü Podyum)
+    const cashModal = document.getElementById('modal-cash-leaderboard');
+    const openCashLeaderboard = async () => {
+      if (!cashModal) return;
+      sound.playClick();
+      cashModal.classList.add('open');
+      const podiumEl = document.getElementById('cash-lb-podium');
+      const listEl = document.getElementById('cash-lb-list');
+      const mySumEl = document.getElementById('cash-lb-my-summary');
+      const monthEl = document.getElementById('cash-lb-month-badge');
+      const cdEl = document.getElementById('cash-lb-countdown');
+      if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:24px;">⏳ Sıralama yükleniyor...</div>';
+      try {
+        const headers = this.authToken ? { 'Authorization': `Bearer ${this.authToken}` } : {};
+        const res = await fetch('/api/cash-leaderboard', { headers });
+        const d = await res.json();
+        if (!d || !d.success) {
+          if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#fca5a5;padding:20px;">Sıralama alınamadı.</div>';
+          return;
+        }
+        if (monthEl) monthEl.textContent = `📅 Dönem: ${d.monthKey || ''}`;
+        if (cdEl && d.resetInfo) {
+          cdEl.textContent = `⏳ Otomatik Sıfırlanmaya: ${d.resetInfo.days}g ${d.resetInfo.hours}s ${d.resetInfo.minutes}dk`;
+        }
+        const rows = Array.isArray(d.leaderboard) ? d.leaderboard : [];
+        const prizes = d.prizes || { first: '5.000 ₺', second: '2.500 ₺', third: '1.000 ₺' };
+        const top1 = rows[0] || null;
+        const top2 = rows[1] || null;
+        const top3 = rows[2] || null;
+
+        const renderPodiumCard = (item, cls, medal, prizeTxt, placeTxt) => {
+          if (!item) {
+            return `
+              <div class="cash-podium-card ${cls}">
+                <div class="cash-podium-medal">${medal}</div>
+                <div class="cash-podium-name" style="color:#64748b;">${placeTxt} Boş</div>
+                <div class="cash-podium-sub">İlk giren sen ol!</div>
+                <div class="cash-podium-prize">💵 ${this.escapeHtml(prizeTxt)}</div>
+              </div>
+            `;
+          }
+          const av = this.getAvatarUrl(item.avatar);
+          return `
+            <div class="cash-podium-card ${cls}">
+              <div class="cash-podium-medal">${medal}</div>
+              <img class="cash-podium-avatar" src="${av}" alt="">
+              <div class="cash-podium-name">${this.escapeHtml(item.display_name || item.username)}</div>
+              <div class="cash-podium-score">⚡ ${Number(item.total_score || 0).toLocaleString('tr-TR')} Puan</div>
+              <div class="cash-podium-sub">🏆 ${Number(item.monthly_wins || 0)} Galibiyet • ⏱️ ${Number(item.active_minutes || 0)} dk</div>
+              <div class="cash-podium-prize">💵 ${this.escapeHtml(prizeTxt)}</div>
+            </div>
+          `;
+        };
+        if (podiumEl) {
+          podiumEl.innerHTML =
+            renderPodiumCard(top2, 'p-second', '🥈', prizes.second, '2. Sıra') +
+            renderPodiumCard(top1, 'p-first', '🥇', prizes.first, '1. Sıra') +
+            renderPodiumCard(top3, 'p-third', '🥉', prizes.third, '3. Sıra');
+        }
+        if (mySumEl) {
+          if (d.myEntry) {
+            const hasIban = !!(this.currentUser?.iban);
+            mySumEl.innerHTML = `⭐ <b>Senin Sıran: #${d.myEntry.rank}</b> • ⚡ <b>${Number(d.myEntry.total_score).toLocaleString('tr-TR')} Puan</b> (🏆 ${d.myEntry.monthly_wins} Galibiyet, ⏱️ ${d.myEntry.active_minutes} dk) ${hasIban ? '• <span style="color:#86efac;">✅ IBAN Kayıtlı</span>' : '• <span style="color:#fde047;">⚠️ IBAN girilmedi</span>'}`;
+          } else {
+            mySumEl.innerHTML = '🎯 Bu ay henüz puanın yok. Aktif kalıp masa kazanarak Nakit Ödül listesine gir!';
+          }
+        }
+        if (listEl) {
+          if (rows.length === 0) {
+            listEl.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:24px;">Bu ay henüz sıralamaya giren oyuncu yok. İlk kazanan sen ol!</div>';
+          } else {
+            const myId = Number(this.currentUser?.id || 0);
+            listEl.innerHTML = rows.map(r => {
+              const isMe = myId && Number(r.id) === myId;
+              const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `#${r.rank}`;
+              const prizeBadge = r.rank === 1 ? prizes.first : r.rank === 2 ? prizes.second : r.rank === 3 ? prizes.third : '';
+              return `
+                <div class="cash-lb-row ${r.rank <= 3 ? 'is-top3' : ''} ${isMe ? 'is-me' : ''}">
+                  <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+                    <strong style="min-width:28px; color:#fde047; font-size:13px;">${medal}</strong>
+                    <img src="${this.getAvatarUrl(r.avatar)}" style="width:32px; height:32px; border-radius:50%; object-fit:cover; border:1.5px solid rgba(250,204,21,0.5);" alt="">
+                    <div style="min-width:0;">
+                      <div style="font-size:13px; font-weight:800; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${this.escapeHtml(r.display_name || r.username)} ${isMe ? '<span style="color:#34d399;font-size:11px;">(Siz)</span>' : ''}</div>
+                      <div style="font-size:11px; color:#94a3b8;">🏆 ${Number(r.monthly_wins || 0)} Galibiyet • ⏱️ ${Number(r.active_minutes || 0)} dk Aktif</div>
+                    </div>
+                  </div>
+                  <div style="text-align:right; flex-shrink:0;">
+                    <div style="font-size:13px; font-weight:900; color:#34d399;">⚡ ${Number(r.total_score || 0).toLocaleString('tr-TR')}</div>
+                    ${prizeBadge ? `<div style="font-size:10.5px; font-weight:800; color:#fde047;">💵 ${this.escapeHtml(prizeBadge)}</div>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('');
+          }
+        }
+      } catch (e) {
+        if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#fca5a5;padding:20px;">Sunucuya bağlanılamadı.</div>';
+      }
+    };
+    document.getElementById('btn-open-cash-leaderboard')?.addEventListener('click', openCashLeaderboard);
+    document.getElementById('btn-close-cash-lb')?.addEventListener('click', () => cashModal?.classList.remove('open'));
+    cashModal?.addEventListener('click', (e) => { if (e.target === cashModal) cashModal.classList.remove('open'); });
+    document.getElementById('btn-cash-open-iban')?.addEventListener('click', () => {
+      cashModal?.classList.remove('open');
+      document.getElementById('modal-profile')?.classList.add('open');
+      setTimeout(() => document.getElementById('prof-fullname-input')?.focus(), 120);
+    });
   }
 
   showSiteAnnouncement(ann) {
@@ -10654,11 +10789,55 @@ class AppController {
   }
 
   startIdleAutoLogout() {
-    // Otomatik oturum kapatma kullanıcı isteğiyle tamamen devre dışı bırakıldı.
-    if (this._idleCheckInterval) {
-      clearInterval(this._idleCheckInterval);
-      this._idleCheckInterval = null;
-    }
+    if (this._idleTrackerStarted) return;
+    this._idleTrackerStarted = true;
+    this._lastActivityAt = Date.now();
+    this._idleWarningShown = false;
+
+    const bump = () => {
+      this._lastActivityAt = Date.now();
+      this._idleWarningShown = false;
+    };
+    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => {
+      document.addEventListener(ev, bump, { passive: true });
+    });
+    let lastMove = 0;
+    document.addEventListener('mousemove', () => {
+      const now = Date.now();
+      if (now - lastMove > 5000) { lastMove = now; bump(); }
+    }, { passive: true });
+
+    const WARN_MS = 4.5 * 60 * 1000; // 4 dk 30 sn
+    const LOGOUT_MS = 5 * 60 * 1000; // 5 dk tam hareketsizlik
+    this._idleCheckInterval = setInterval(() => {
+      if (!this.currentUser || !this.authToken) {
+        this._lastActivityAt = Date.now();
+        return;
+      }
+      const idle = Date.now() - (this._lastActivityAt || Date.now());
+      if (idle >= LOGOUT_MS) {
+        const tok = this.authToken;
+        if (tok) {
+          fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
+        }
+        if (this.currentRoom) this.leaveTableToLobby?.();
+        this.authToken = null;
+        this.currentUser = null;
+        localStorage.removeItem('token');
+        localStorage.removeItem('okey_auth_token');
+        try { this.ws?.close(); } catch (e) {}
+        this.ws = null;
+        this.stopHttpGameSyncFallback?.();
+        if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
+        this.promptAuthGateway?.();
+        this.showToast('⏱️ 5 dakika işlem yapmadığınız için oturumunuz otomatik olarak kapatıldı.', true);
+        this._lastActivityAt = Date.now();
+        this._idleWarningShown = false;
+      } else if (idle >= WARN_MS && !this._idleWarningShown) {
+        this._idleWarningShown = true;
+        this.showToast('⏱️ 30 saniye içinde işlem yapmazsanız otomatik çıkış yapılacaktır!');
+      }
+    }, 10000);
   }
 
   async syncNotificationsAndPolls(autoPopup = true) {

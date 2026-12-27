@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=3.8.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=3.9.0">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -292,6 +292,9 @@
             </button>
             <button class="lobby-quick-tile" id="btn-open-leaderboard" title="Sıralama & Ödüller">
               <span class="qt-icon">🏆</span><span class="qt-label">Sıralama</span>
+            </button>
+            <button class="lobby-quick-tile qt-cash-gold" id="btn-open-cash-leaderboard" title="Aylık Nakit Ödül Sıralaması (İlk 3 Kişiye Para Ödülü!)">
+              <span class="qt-icon">💸</span><span class="qt-label">Nakit Ödül</span>
             </button>
             <button class="lobby-quick-tile" id="btn-open-friends" title="Arkadaşlar & Özel Mesaj">
               <span class="qt-icon">👥</span><span class="qt-label">Arkadaşlarım</span>
@@ -938,6 +941,16 @@
         <div style="display: flex; gap: 6px;">
           <input type="email" id="prof-email-input" class="form-control" placeholder="ornek@mail.com">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-save-prof-email">Kaydet</button>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: linear-gradient(135deg, rgba(16,185,129,0.10), rgba(250,204,21,0.08)); border: 1px solid rgba(250,204,21,0.30);">
+        <label style="font-size: 11.5px; font-weight: 800; color: #fde047; display:block; margin-bottom:6px;">🏦 Nakit Ödül Ödeme Bilgilerim (Gizli — Sadece Yönetim Görür)</label>
+        <input type="text" id="prof-fullname-input" class="form-control" placeholder="Ad Soyad (Banka Hesap Sahibi)" maxlength="80" style="margin-bottom:6px;">
+        <input type="text" id="prof-iban-input" class="form-control" placeholder="TR00 0000 0000 0000 0000 0000 00" maxlength="34" style="text-transform:uppercase; font-family:monospace; letter-spacing:0.6px; margin-bottom:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <small style="font-size:10.5px; color:#94a3b8;">🔒 Diğer oyuncular asla göremez.</small>
+          <button type="button" class="btn btn-gold btn-sm" id="btn-save-prof-payout">💾 IBAN &amp; İsim Kaydet</button>
         </div>
       </div>
 
@@ -1769,6 +1782,37 @@
     </div>
   </div>
 
+  <!-- NAKİT ÖDÜL SIRALAMA SİSTEMİ MODALI (AYLIK OTOMATİK SIFIRLAMALI, SÜSLÜ PODYUM) -->
+  <div class="modal-overlay" id="modal-cash-leaderboard" style="z-index: 9925;">
+    <div class="modal-card cash-lb-modal-card">
+      <div class="cash-lb-header">
+        <div>
+          <div class="cash-lb-kicker">✨ AYLIK ŞAMPİYONLUK YARIŞI ✨</div>
+          <h2 class="cash-lb-title">💸 Nakit Ödül Sıralama</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-cash-lb">✕</button>
+      </div>
+      <div class="cash-lb-meta-bar">
+        <span class="cash-lb-pill" id="cash-lb-month-badge">📅 Dönem: ...</span>
+        <span class="cash-lb-pill cash-lb-pill-timer" id="cash-lb-countdown">⏳ Sıfırlanmaya: ...</span>
+      </div>
+      <div class="cash-lb-formula-note">
+        ⚡ <b>Ortak Puan Sistemi:</b> Listede yükselmek için <b>hem aktif olmalı</b> (1 dk = 2 Puan) <b>hem masalarda el kazanmalısın</b> (1 Galibiyet = 25 Puan + Çifte Sinerji Bonusu)! İlk 3 oyuncuya ay sonunda nakit ödül verilir; her ayın 1'inde liste otomatik sıfırlanır.
+      </div>
+      <!-- Süslü 3D Podyum (İlk 3) -->
+      <div class="cash-podium-grid" id="cash-lb-podium"></div>
+      <!-- Kendi Durumum + Gizli IBAN Girişi -->
+      <div class="cash-lb-my-bar">
+        <div id="cash-lb-my-summary" style="font-size:12px; color:#e2e8f0;">Sıralamanız hesaplanıyor...</div>
+        <button type="button" class="btn btn-gold btn-sm" id="btn-cash-open-iban">🏦 IBAN &amp; İsim Gir</button>
+      </div>
+      <!-- Tam Sıralama Listesi -->
+      <div class="cash-lb-list" id="cash-lb-list">
+        <div style="text-align:center; color:#94a3b8; padding:24px;">Yükleniyor...</div>
+      </div>
+    </div>
+  </div>
+
   <!-- HEDİYE KODU (REDEEM CODE) MODALI -->
   <div class="modal-overlay" id="modal-redeem-code" style="z-index: 9920;">
     <div class="modal-card" style="width: 420px; max-width: 94vw; border: 1.5px solid rgba(250,204,21,0.45);">
@@ -1801,6 +1845,6 @@
     <button type="button" id="btn-dm-notif-close" class="dm-notif-close" title="Kapat">✕</button>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=3.8.0"></script>
+  <script type="module" src="./src/ui/app.js?v=3.9.0"></script>
 </body>
 </html>

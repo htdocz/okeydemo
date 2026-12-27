@@ -290,6 +290,8 @@ class DatabaseManager {
     try { this.db.exec('ALTER TABLE users ADD COLUMN player_code TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN display_name TEXT'); } catch (e) {}
     try { this.db.exec('ALTER TABLE users ADD COLUMN active_minutes INTEGER DEFAULT 0'); } catch (e) {}
+    try { this.db.exec("ALTER TABLE users ADD COLUMN full_name TEXT DEFAULT ''"); } catch (e) {}
+    try { this.db.exec("ALTER TABLE users ADD COLUMN iban TEXT DEFAULT ''"); } catch (e) {}
     try { this.db.exec('ALTER TABLE user_inventory ADD COLUMN quantity INTEGER DEFAULT 1'); } catch (e) {}
     try { this.db.exec('ALTER TABLE shop_items ADD COLUMN pack_qty INTEGER DEFAULT 1'); } catch (e) {}
     try { this.db.exec('ALTER TABLE shop_items ADD COLUMN image_url TEXT'); } catch (e) {}
@@ -383,6 +385,15 @@ class DatabaseManager {
         username TEXT DEFAULT '',
         redeemed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(code_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS monthly_cash_stats (
+        month_key TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        active_minutes INTEGER DEFAULT 0,
+        monthly_wins INTEGER DEFAULT 0,
+        monthly_games INTEGER DEFAULT 0,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (month_key, user_id)
       );
     `);
 
@@ -704,7 +715,7 @@ class DatabaseManager {
 
   // --- KULLANICI İŞLEMLERİ (PREPARED STATEMENTS İLE %100 GÜVENLİ) ---
   getUserById(id) {
-    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, referred_by, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, equipped_rack, xp_boost_until, created_at FROM users WHERE id = ?');
+    const stmt = this.db.prepare('SELECT id, player_code, username, display_name, email, full_name, iban, referred_by, chips, diamonds, level, xp, rank_points, wins, games_played, avatar, role, is_banned, daily_claimed_at, login_streak, equipped_frame, equipped_theme, equipped_rack, xp_boost_until, created_at FROM users WHERE id = ?');
     const user = stmt.get(id);
     if (user) {
       if (!user.player_code) {
@@ -953,10 +964,54 @@ class DatabaseManager {
     return this.getUserById(userId);
   }
 
-  // --- GALİBİYET & SIRALAMA (LEADERBOARD) ---
+  // --- GALİBİYET, AKTİFLİK & AYLIK NAKİT ÖDÜL SIRALAMASI ---
+  getCurrentMonthKey() {
+    // Türkiye saati (UTC+3) bazlı YYYY-MM -> Her ayın 1'inde 00:00'da otomatik sıfırlanır!
+    const trNow = new Date(Date.now() + 3 * 3600 * 1000);
+    const y = trNow.getUTCFullYear();
+    const m = String(trNow.getUTCMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  }
+
+  getMonthResetInfo() {
+    const trNow = new Date(Date.now() + 3 * 3600 * 1000);
+    const nextMonthUtc = Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth() + 1, 1, 0, 0, 0) - 3 * 3600 * 1000;
+    const remMs = Math.max(0, nextMonthUtc - Date.now());
+    const days = Math.floor(remMs / (24 * 3600 * 1000));
+    const hours = Math.floor((remMs % (24 * 3600 * 1000)) / (3600 * 1000));
+    const minutes = Math.floor((remMs % (3600 * 1000)) / (60 * 1000));
+    return { monthKey: this.getCurrentMonthKey(), remainingMs: remMs, days, hours, minutes };
+  }
+
+  ensureMonthlyCashTable() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS monthly_cash_stats (
+        month_key TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        active_minutes INTEGER DEFAULT 0,
+        monthly_wins INTEGER DEFAULT 0,
+        monthly_games INTEGER DEFAULT 0,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (month_key, user_id)
+      );
+    `);
+  }
+
   incrementUserStats(userId, { wins = 0, games = 0 } = {}) {
     this.db.prepare('UPDATE users SET wins = COALESCE(wins, 0) + ?, games_played = COALESCE(games_played, 0) + ? WHERE id = ?').run(wins, games, userId);
     this.mirrorToMysql('UPDATE users SET wins = COALESCE(wins, 0) + ?, games_played = COALESCE(games_played, 0) + ? WHERE id = ?', [wins, games, userId]);
+    try {
+      this.ensureMonthlyCashTable();
+      const mk = this.getCurrentMonthKey();
+      this.db.prepare(`
+        INSERT INTO monthly_cash_stats (month_key, user_id, active_minutes, monthly_wins, monthly_games, updated_at)
+        VALUES (?, ?, 0, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(month_key, user_id) DO UPDATE SET
+          monthly_wins = monthly_wins + excluded.monthly_wins,
+          monthly_games = monthly_games + excluded.monthly_games,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(mk, userId, Number(wins || 0), Number(games || 0));
+    } catch (e) {}
     return this.getUserById(userId);
   }
 
@@ -964,7 +1019,101 @@ class DatabaseManager {
     if (!userId) return;
     try {
       this.db.prepare('UPDATE users SET active_minutes = COALESCE(active_minutes, 0) + ? WHERE id = ?').run(delta, userId);
+      this.ensureMonthlyCashTable();
+      const mk = this.getCurrentMonthKey();
+      this.db.prepare(`
+        INSERT INTO monthly_cash_stats (month_key, user_id, active_minutes, monthly_wins, monthly_games, updated_at)
+        VALUES (?, ?, ?, 0, 0, CURRENT_TIMESTAMP)
+        ON CONFLICT(month_key, user_id) DO UPDATE SET
+          active_minutes = active_minutes + excluded.active_minutes,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(mk, userId, Number(delta || 1));
     } catch (e) {}
+  }
+
+  updateUserPayoutInfo(userId, { fullName = '', iban = '' } = {}) {
+    const cleanName = String(fullName || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const rawIban = String(iban || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (rawIban) {
+      if (!/^TR\d{24}$/.test(rawIban)) {
+        return { success: false, reason: 'Geçerli bir Türkiye IBAN adresi girin (TR ile başlamalı ve toplam 26 karakter olmalıdır).' };
+      }
+      if (cleanName.length < 3) {
+        return { success: false, reason: 'IBAN ile birlikte Ad Soyad (en az 3 karakter) girmeniz zorunludur.' };
+      }
+    }
+    const formattedIban = rawIban ? rawIban.replace(/(.{4})/g, '$1 ').trim() : '';
+    try {
+      this.db.prepare('UPDATE users SET full_name = ?, iban = ? WHERE id = ?').run(cleanName, formattedIban, Number(userId));
+      return { success: true, user: this.getUserById(userId) };
+    } catch (e) {
+      return { success: false, reason: 'Ödeme bilgileri kaydedilemedi.' };
+    }
+  }
+
+  getAvailableCashMonths() {
+    this.ensureMonthlyCashTable();
+    const cur = this.getCurrentMonthKey();
+    try {
+      const rows = this.db.prepare('SELECT DISTINCT month_key FROM monthly_cash_stats ORDER BY month_key DESC LIMIT 12').all();
+      const set = new Set([cur, ...rows.map(r => r.month_key)]);
+      return Array.from(set).sort().reverse();
+    } catch (e) {
+      return [cur];
+    }
+  }
+
+  getMonthlyCashLeaderboard({ monthKey = null, limit = 50, includePayout = false } = {}) {
+    this.ensureMonthlyCashTable();
+    const mk = (monthKey && /^\d{4}-\d{2}$/.test(String(monthKey))) ? String(monthKey) : this.getCurrentMonthKey();
+    const lim = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
+    const payoutCols = includePayout ? ", COALESCE(u.full_name, '') as full_name, COALESCE(u.iban, '') as iban" : '';
+    const rows = this.db.prepare(`
+      SELECT u.id, u.player_code, u.username, u.display_name, u.avatar, u.level, u.equipped_frame,
+             COALESCE(m.active_minutes, 0) as active_minutes,
+             COALESCE(m.monthly_wins, 0) as monthly_wins,
+             COALESCE(m.monthly_games, 0) as monthly_games
+             ${payoutCols}
+      FROM monthly_cash_stats m
+      INNER JOIN users u ON u.id = m.user_id
+      WHERE m.month_key = ? AND u.is_banned = 0 AND (m.active_minutes > 0 OR m.monthly_wins > 0)
+    `).all(mk);
+
+    // Ortak Puan = (Aktiflik dk * 2) + (Aylık Galibiyet * 25) + Sinerji Bonusu (hem aktiflik hem galibiyet zorunlu!)
+    const scored = rows.map(r => {
+      const mins = Number(r.active_minutes || 0);
+      const wins = Number(r.monthly_wins || 0);
+      const synergy = (mins >= 10 && wins >= 1) ? Math.min(mins, wins * 15) * 2 : 0;
+      const total_score = (mins * 2) + (wins * 25) + synergy;
+      const item = {
+        id: r.id,
+        player_code: r.player_code || String(100000 + r.id),
+        username: r.username,
+        display_name: r.display_name || r.username,
+        avatar: r.avatar || 'ali.webp',
+        level: r.level || 1,
+        equipped_frame: r.equipped_frame || 'none',
+        active_minutes: mins,
+        monthly_wins: wins,
+        monthly_games: Number(r.monthly_games || 0),
+        synergy_bonus: synergy,
+        total_score
+      };
+      if (includePayout) {
+        item.full_name = r.full_name || '';
+        item.iban = r.iban || '';
+      }
+      return item;
+    });
+
+    scored.sort((a, b) =>
+      b.total_score - a.total_score ||
+      b.monthly_wins - a.monthly_wins ||
+      b.active_minutes - a.active_minutes ||
+      a.id - b.id
+    );
+
+    return scored.slice(0, lim).map((item, idx) => ({ rank: idx + 1, ...item }));
   }
 
   getLeaderboard(limit = 25, category = 'wins') {
@@ -1320,7 +1469,7 @@ class DatabaseManager {
   // --- ADMİN PANELİ METODLARI ---
   getAllUsers(limit = 50, offset = 0) {
     const stmt = this.db.prepare(`
-      SELECT id, username, chips, diamonds, level, xp, avatar, role, is_banned, created_at
+      SELECT id, username, display_name, full_name, iban, chips, diamonds, level, xp, avatar, role, is_banned, created_at
       FROM users
       ORDER BY id DESC
       LIMIT ? OFFSET ?
@@ -1695,6 +1844,15 @@ class DatabaseManager {
         redeemed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(code_id, user_id)
       );
+      CREATE TABLE IF NOT EXISTS monthly_cash_stats (
+        month_key TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        active_minutes INTEGER DEFAULT 0,
+        monthly_wins INTEGER DEFAULT 0,
+        monthly_games INTEGER DEFAULT 0,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (month_key, user_id)
+      );
     `);
   }
 
@@ -1862,6 +2020,15 @@ class DatabaseManager {
         username TEXT DEFAULT '',
         redeemed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(code_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS monthly_cash_stats (
+        month_key TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        active_minutes INTEGER DEFAULT 0,
+        monthly_wins INTEGER DEFAULT 0,
+        monthly_games INTEGER DEFAULT 0,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (month_key, user_id)
       );
     `);
   }
