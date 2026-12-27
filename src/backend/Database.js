@@ -975,12 +975,39 @@ class DatabaseManager {
 
   getMonthResetInfo() {
     const trNow = new Date(Date.now() + 3 * 3600 * 1000);
-    const nextMonthUtc = Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth() + 1, 1, 0, 0, 0) - 3 * 3600 * 1000;
-    const remMs = Math.max(0, nextMonthUtc - Date.now());
+    const monthKey = this.getCurrentMonthKey();
+    let startDate = '';
+    let endDate = '';
+    try {
+      const st = this.getSettings();
+      startDate = String(st.cash_period_start || '').trim();
+      endDate = String(st.cash_period_end || '').trim();
+    } catch (e) {}
+
+    let targetMs = Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth() + 1, 1, 0, 0, 0) - 3 * 3600 * 1000;
+    let isCustomPeriod = false;
+    if (endDate) {
+      const parsedEnd = Date.parse(endDate);
+      if (!Number.isNaN(parsedEnd)) {
+        targetMs = parsedEnd;
+        isCustomPeriod = true;
+      }
+    }
+    const remMs = Math.max(0, targetMs - Date.now());
     const days = Math.floor(remMs / (24 * 3600 * 1000));
     const hours = Math.floor((remMs % (24 * 3600 * 1000)) / (3600 * 1000));
     const minutes = Math.floor((remMs % (3600 * 1000)) / (60 * 1000));
-    return { monthKey: this.getCurrentMonthKey(), remainingMs: remMs, days, hours, minutes };
+    return {
+      monthKey,
+      startDate,
+      endDate,
+      isCustomPeriod,
+      isEnded: isCustomPeriod && remMs === 0,
+      remainingMs: remMs,
+      days,
+      hours,
+      minutes
+    };
   }
 
   ensureMonthlyCashTable() {

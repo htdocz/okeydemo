@@ -1545,7 +1545,15 @@
                 <label style="font-size:10px;color:#fbbf24;">🥉 3. Sıra Nakit Ödülü</label>
                 <input type="text" id="clb-prize-3" class="form-control" value="1.000 ₺" placeholder="1.000 ₺">
               </div>
-              <button type="button" class="btn btn-success" onclick="saveAdminCashPrizes()">💾 Ödülleri Güncelle</button>
+              <div>
+                <label style="font-size:10px;color:#34d399;">📅 Başlangıç Tarihi (Opsiyonel)</label>
+                <input type="datetime-local" id="clb-start-date" class="form-control">
+              </div>
+              <div>
+                <label style="font-size:10px;color:#f87171;">🏁 Bitiş Tarihi (Opsiyonel)</label>
+                <input type="datetime-local" id="clb-end-date" class="form-control">
+              </div>
+              <button type="button" class="btn btn-success" onclick="saveAdminCashPrizes()">💾 Ödül &amp; Tarihleri Kaydet</button>
             </div>
             <div style="font-size:11.5px; color:#94a3b8; margin-bottom:10px;">
               🔒 Oyuncuların <b>Ad Soyad</b> ve <b>IBAN</b> bilgileri gizlidir; yalnızca bu admin tablosunda görünür. Her ayın 1'inde sıralama otomatik sıfırlanır, önceki ayları yukarıdan seçip ödeme yapabilirsiniz.
@@ -3424,6 +3432,12 @@
           if (p2) p2.value = data.prizes.second || '2.500 ₺';
           if (p3) p3.value = data.prizes.third || '1.000 ₺';
         }
+        if (data.resetInfo) {
+          const sd = document.getElementById('clb-start-date');
+          const ed = document.getElementById('clb-end-date');
+          if (sd) sd.value = data.resetInfo.startDate || '';
+          if (ed) ed.value = data.resetInfo.endDate || '';
+        }
         if (mSel && Array.isArray(data.months)) {
           mSel.innerHTML = data.months.map(m =>
             `<option value="${escapeHtml(m)}" ${m === data.monthKey ? 'selected' : ''}>📅 ${escapeHtml(m)}${m === data.currentMonthKey ? ' (Aktif Ay)' : ''}</option>`
@@ -3464,18 +3478,21 @@
       const payload = {
         first: document.getElementById('clb-prize-1')?.value?.trim() || '5.000 ₺',
         second: document.getElementById('clb-prize-2')?.value?.trim() || '2.500 ₺',
-        third: document.getElementById('clb-prize-3')?.value?.trim() || '1.000 ₺'
+        third: document.getElementById('clb-prize-3')?.value?.trim() || '1.000 ₺',
+        startDate: document.getElementById('clb-start-date')?.value?.trim() || '',
+        endDate: document.getElementById('clb-end-date')?.value?.trim() || ''
       };
       const res = await adminFetch('/api/admin/cash-leaderboard/prizes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (res.ok) {
-        showToast('✅ Aylık nakit ödül tutarları güncellendi!');
+      const d = await res.json();
+      if (res.ok && d.success) {
+        showToast('✅ Nakit ödül tutarları ve dönem tarihleri kaydedildi!');
         loadAdminCashLeaderboard();
       } else {
-        showToast('Ödüller kaydedilemedi.', 'error');
+        showToast(d.reason || 'Ayarlar kaydedilemedi.', 'error');
       }
     }
 

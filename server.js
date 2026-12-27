@@ -2136,15 +2136,29 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/admin/cash-leaderboard/prizes' && req.method === 'POST') {
       const body = await parseJsonBody(req);
+      const startDate = String(body.startDate ?? body.cash_period_start ?? '').trim().slice(0, 40);
+      const endDate = String(body.endDate ?? body.cash_period_end ?? '').trim().slice(0, 40);
+      if (startDate && Number.isNaN(Date.parse(startDate))) {
+        return sendJson(res, 400, { success: false, reason: 'Geçersiz başlangıç tarihi.' });
+      }
+      if (endDate && Number.isNaN(Date.parse(endDate))) {
+        return sendJson(res, 400, { success: false, reason: 'Geçersiz bitiş tarihi.' });
+      }
+      if (startDate && endDate && Date.parse(endDate) <= Date.parse(startDate)) {
+        return sendJson(res, 400, { success: false, reason: 'Bitiş tarihi başlangıç tarihinden sonra olmalıdır.' });
+      }
       const upd = {
         cash_prize_1: String(body.first || '5.000 ₺').trim().slice(0, 40),
         cash_prize_2: String(body.second || '2.500 ₺').trim().slice(0, 40),
-        cash_prize_3: String(body.third || '1.000 ₺').trim().slice(0, 40)
+        cash_prize_3: String(body.third || '1.000 ₺').trim().slice(0, 40),
+        cash_period_start: startDate,
+        cash_period_end: endDate
       };
       dbManager.updateSettings(upd);
       return sendJson(res, 200, {
         success: true,
-        prizes: { first: upd.cash_prize_1, second: upd.cash_prize_2, third: upd.cash_prize_3 }
+        prizes: { first: upd.cash_prize_1, second: upd.cash_prize_2, third: upd.cash_prize_3 },
+        resetInfo: dbManager.getMonthResetInfo()
       });
     }
 

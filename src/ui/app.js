@@ -9031,9 +9031,22 @@ class AppController {
           if (listEl) listEl.innerHTML = '<div style="text-align:center;color:#fca5a5;padding:20px;">Sıralama alınamadı.</div>';
           return;
         }
-        if (monthEl) monthEl.textContent = `📅 Dönem: ${d.monthKey || ''}`;
+        if (monthEl) {
+          const fmtTrDate = (raw) => {
+            if (!raw) return '';
+            const dt = new Date(raw);
+            return Number.isNaN(dt.getTime()) ? raw : dt.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          };
+          const sTxt = fmtTrDate(d.resetInfo?.startDate);
+          const eTxt = fmtTrDate(d.resetInfo?.endDate);
+          if (sTxt && eTxt) monthEl.textContent = `📅 Dönem: ${sTxt} — ${eTxt}`;
+          else if (eTxt) monthEl.textContent = `📅 Bitiş: ${eTxt}`;
+          else monthEl.textContent = `📅 Dönem: ${d.monthKey || ''}`;
+        }
         if (cdEl && d.resetInfo) {
-          cdEl.textContent = `⏳ Otomatik Sıfırlanmaya: ${d.resetInfo.days}g ${d.resetInfo.hours}s ${d.resetInfo.minutes}dk`;
+          cdEl.textContent = d.resetInfo.isEnded
+            ? '🏁 Dönem Tamamlandı!'
+            : `⏳ ${d.resetInfo.isCustomPeriod ? 'Bitişe Kalan' : 'Otomatik Sıfırlanmaya'}: ${d.resetInfo.days}g ${d.resetInfo.hours}s ${d.resetInfo.minutes}dk`;
         }
         const rows = Array.isArray(d.leaderboard) ? d.leaderboard : [];
         const prizes = d.prizes || { first: '5.000 ₺', second: '2.500 ₺', third: '1.000 ₺' };
