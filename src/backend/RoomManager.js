@@ -194,7 +194,8 @@ class RoomManager {
           room.clients.delete(oldWs);
         }
       }
-      room.clients.set(ws, { userId: user.id, username: user.username, seatIndex: existingSeatIdx, isSpectator: false });
+      room.lastActivityAt = Date.now();
+      if (ws) room.clients.set(ws, { userId: user.id, username: user.username, seatIndex: existingSeatIdx, isSpectator: false });
       return {
         success: true,
         seatIndex: existingSeatIdx,
@@ -402,6 +403,7 @@ class RoomManager {
   // Masadaki Oyunu Başlat
   startRoomGame(room) {
     if (room.isGameRunning && room.game) return;
+    room.lastActivityAt = Date.now();
 
     // Gerçek oyuncuların çip bahsini düş
     for (const seat of room.seats) {
@@ -598,6 +600,8 @@ class RoomManager {
     if (!room || !room.game) {
       return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
     }
+    room.lastActivityAt = Date.now();
+    try { room.game.ensureBotProgress?.(); } catch (e) {}
 
     const clientInfo = room.clients.get(ws);
     if (!clientInfo || clientInfo.isSpectator || clientInfo.seatIndex < 0) {
@@ -627,6 +631,8 @@ class RoomManager {
     if (!room || !room.game) {
       return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
     }
+    room.lastActivityAt = Date.now();
+    try { room.game.ensureBotProgress?.(); } catch (e) {}
 
     const seat = room.seats.findIndex(matchesUser);
     const move = data.move || data.moveType;
@@ -1191,18 +1197,30 @@ class RoomManager {
     this.notifyLobby();
   }
 
-  // Bağlantı koptuğunda veya tek oturum kuralıyla çıkarıldığında koltuğu temizle
+  // Bağlantı koptuğunda (WS yeniden bağlanma / Cloudflare kesintisi) OYUNU ASLA SİLME!
+  // Sadece kopan soketi temizle; oyuncu HTTP yedek veya yeni WS ile kesintisiz devam eder.
   handleDisconnect(ws, userId = null) {
-    return this.leaveRoom(ws, userId);
+    for (const room of this.rooms.values()) {
+      if (ws && room.clients.has(ws)) {
+        room.clients.delete(ws);
+      }
+      if (ws && room.spectators.has(ws)) {
+        room.spectators.delete(ws);
+      }
+    }
   }
 
-  // Periyodik RAM Temizliği: Boş/hayalet odaları ve bitmiş timer'ları temizle
+  // Periyodik RAM Temizliği: Yalnızca hem açık soketi olmayan HEM 10 dk boyunca hiç HTTP/WS aktivitesi olmayan odaları temizle
   cleanupIdleRooms() {
     let cleaned = 0;
+    const now = Date.now();
+    const IDLE_GRACE_MS = 10 * 60 * 1000; // 10 dakika tam hareketsizlik
     for (const [id, room] of Array.from(this.rooms.entries())) {
       const hasOpenClient = Array.from(room.clients.keys()).some(w => w && (!w.socket || !w.socket.destroyed));
       const hasOpenSpec = Array.from(room.spectators.keys()).some(w => w && (!w.socket || !w.socket.destroyed));
-      if (!hasOpenClient && !hasOpenSpec) {
+      const lastAct = room.lastActivityAt || room.createdAt || 0;
+      const isTrulyIdle = (now - lastAct) > IDLE_GRACE_MS;
+      if (!hasOpenClient && !hasOpenSpec && isTrulyIdle) {
         if (room.game) {
           try { room.game.destroy(); } catch (e) {}
           room.game = null;

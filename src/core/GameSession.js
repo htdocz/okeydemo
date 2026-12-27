@@ -146,9 +146,11 @@ export class GameSession {
       remainingTiles: this.deck.remainingCount
     });
 
+    this._lastTurnActionAt = Date.now();
     // İlk oyuncu bot ise oyna (dağıtım animasyonundan sonra başlasın)
     if (this.players[this.activePlayer].isBot) {
-      this.safeTimeout(() => this.runBotTurn(), 1200);
+      this.safeTimeout(() => this.runBotTurn(), 900);
+      this.scheduleBotWatchdog(this.turnCount || 1, this.activePlayer);
     }
   }
 
@@ -619,6 +621,7 @@ export class GameSession {
     this.playerTurns = this.playerTurns || [0, 0, 0, 0];
     this.playerTurns[this.activePlayer] = (this.playerTurns[this.activePlayer] || 0) + 1;
 
+    this._lastTurnActionAt = Date.now();
     this.emit('turnChange', {
       activePlayer: this.activePlayer,
       activePlayerName: this.players[this.activePlayer].name,
@@ -627,7 +630,8 @@ export class GameSession {
     });
 
     if (this.players[this.activePlayer].isBot && !this.isRoundOver && !this.isDestroyed) {
-      this.safeTimeout(() => this.runBotTurn(), 800);
+      this.safeTimeout(() => this.runBotTurn(), 700);
+      this.scheduleBotWatchdog(this.turnCount, this.activePlayer);
     }
 
     return { success: true };
@@ -709,14 +713,78 @@ export class GameSession {
     }
   }
 
+  // --- Bot Donma Koruması (Watchdog): Bot hangi sebeple olursa olsun 7.5sn içinde oynamazsa zorla ilerlet ---
+  scheduleBotWatchdog(expectedTurnCount, expectedSeat) {
+    if (this._botWatchdogTimer) {
+      clearTimeout(this._botWatchdogTimer);
+      this._botWatchdogTimer = null;
+    }
+    if (this.isRoundOver || this.isDestroyed) return;
+    this._botWatchdogTimer = setTimeout(() => {
+      this._botWatchdogTimer = null;
+      if (this.isRoundOver || this.isDestroyed) return;
+      if (this.activePlayer === expectedSeat && (this.turnCount || 1) === expectedTurnCount && this.players[expectedSeat]?.isBot) {
+        this.forceCompleteBotTurn(expectedSeat);
+      }
+    }, 7500);
+  }
+
+  ensureBotProgress() {
+    if (this.isRoundOver || this.isDestroyed) return;
+    const p = this.activePlayer;
+    if (!this.players[p]?.isBot) return;
+    const idleMs = Date.now() - (this._lastTurnActionAt || 0);
+    if (idleMs > 7500) {
+      this.forceCompleteBotTurn(p);
+    }
+  }
+
+  forceCompleteBotTurn(p) {
+    if (this.isRoundOver || this.isDestroyed || this.activePlayer !== p) return;
+    this._lastTurnActionAt = Date.now();
+    try {
+      if (!this.hasDrawn) {
+        const dRes = this.drawFromDeck(p);
+        if (this.isRoundOver) return;
+        if (!dRes || !dRes.success) {
+          this.hasDrawn = true;
+          this.turnPhase = 'play';
+        }
+      }
+      this.takenDiscardTile = null;
+      const hand = this.hands[p] || [];
+      if (hand.length > 0) {
+        const res = this.discardTile(p, hand[hand.length - 1].id);
+        if (!res || !res.success) {
+          if (!this.isRoundOver && this.activePlayer === p) this.advanceTurn();
+        }
+      } else {
+        this.advanceTurn();
+      }
+    } catch (e) {
+      if (!this.isRoundOver && this.activePlayer === p) {
+        this.takenDiscardTile = null;
+        this.advanceTurn();
+      }
+    }
+  }
+
   // --- Bot Yapay Zekâ Hamlesi ---
   runBotTurn() {
     if (this.isRoundOver || this.isDestroyed) return;
     const p = this.activePlayer;
+    if (!this.players[p]?.isBot) return;
+    if (!this.bots[p]) {
+      this.bots[p] = new BotAI({ name: this.players[p].name || `Bot ${p}`, seat: p });
+    }
     const bot = this.bots[p];
-    if (!bot) return;
+    const myTurnCount = this.turnCount || 1;
+    if (this._runningBotTurnKey === `${myTurnCount}_${p}`) return;
+    this._runningBotTurnKey = `${myTurnCount}_${p}`;
+    this._lastTurnActionAt = Date.now();
+    this.scheduleBotWatchdog(myTurnCount, p);
 
-    // 1. Düşünme & Taş Çekme (~3200ms)
+    // 1. Düşünme & Taş Çekme (~950ms)
     this.safeTimeout(() => {
       if (this.isRoundOver || this.isDestroyed || this.activePlayer !== p) return;
 
@@ -743,7 +811,8 @@ export class GameSession {
           );
 
           if (decision === 'discard') {
-            this.drawFromDiscard(p);
+            const dRes = this.drawFromDiscard(p);
+            if (!dRes || !dRes.success) this.drawFromDeck(p);
           } else {
             this.drawFromDeck(p);
           }
@@ -752,7 +821,7 @@ export class GameSession {
         if (!this.hasDrawn) this.drawFromDeck(p);
       }
 
-      // 2. Eli İnceleme & El Açma / İşleme (~3000ms)
+      // 2. Eli İnceleme & El Açma / İşleme (~950ms)
       this.safeTimeout(() => {
         if (this.isRoundOver || this.isDestroyed || this.activePlayer !== p) return;
 
@@ -820,7 +889,7 @@ export class GameSession {
           console.warn('Bot meld check warning:', err);
         }
 
-        // 3. Taşı Seç ve Sağa At / Eli Bitir (~3000ms)
+        // 3. Taşı Seç ve Sağa At / Eli Bitir (~950ms)
         this.safeTimeout(() => {
           if (this.isRoundOver || this.isDestroyed || this.activePlayer !== p) return;
 
@@ -877,11 +946,11 @@ export class GameSession {
               this.advanceTurn();
             }
           }
-        }, 3000);
+        }, 950);
 
-      }, 3000);
+      }, 950);
 
-    }, 3200);
+    }, 950);
   }
 
   safeTimeout(fn, delay) {
@@ -899,6 +968,10 @@ export class GameSession {
   destroy() {
     this.isRoundOver = true;
     this.isDestroyed = true;
+    if (this._botWatchdogTimer) {
+      clearTimeout(this._botWatchdogTimer);
+      this._botWatchdogTimer = null;
+    }
     for (const t of this.activeTimeouts) {
       clearTimeout(t);
     }

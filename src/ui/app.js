@@ -3848,27 +3848,9 @@ class AppController {
     const hand = this.game.hands[playerIdx];
     if (!hand || hand.length === 0) return;
 
-    // 5 Dakika boyunca hiç hamle yapılmazsa masadan otomatik çıkarılır (Oto Oyna açık değilse)
+    // Süre dolduğunda oyunu kilitlemeden taşı otomatik at (masadan atma / oturum kapatma YOK)
     if (playerIdx === 0 && isFromTimeout && !this.autoPlay) {
-      const AFK_KICK_MS = 5 * 60 * 1000; // 5 dakika
-      const now = Date.now();
-      if (!this.afkStartedAt) this.afkStartedAt = now;
-      this.afkTimeoutCount = (this.afkTimeoutCount || 0) + 1;
-      const elapsed = now - this.afkStartedAt;
-      if (elapsed >= AFK_KICK_MS) {
-        this.afkTimeoutCount = 0;
-    this.afkStartedAt = null;
-        this.afkStartedAt = null;
-        this.showToast('⏰ 5 dakika boyunca hamle yapmadığınız için masadan çıkarıldınız!', true);
-        setTimeout(() => this.leaveTableToLobby(), 600);
-        return;
-      } else {
-        const remSec = Math.max(1, Math.ceil((AFK_KICK_MS - elapsed) / 1000));
-        const remMin = Math.floor(remSec / 60);
-        const remS = remSec % 60;
-        const remLabel = remMin > 0 ? `${remMin} dk ${remS} sn` : `${remS} sn`;
-        this.showToast(`⚠️ Süre dolduğu için taş otomatik atıldı (${remLabel} daha işlem yapmazsanız masadan çıkarılırsınız).`, true);
-      }
+      this.showToast('⏱️ Süre dolduğu için taşınız otomatik atıldı.');
     }
 
     const lastTile = hand[hand.length - 1];
@@ -10672,58 +10654,11 @@ class AppController {
   }
 
   startIdleAutoLogout() {
-    if (this._idleTrackerStarted) return;
-    this._idleTrackerStarted = true;
-    this._lastActivityAt = Date.now();
-    this._idleWarningShown = false;
-
-    const bump = () => {
-      this._lastActivityAt = Date.now();
-      this._idleWarningShown = false;
-      this.afkStartedAt = null;
-      this.afkTimeoutCount = 0;
-    this.afkStartedAt = null;
-    };
-    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => {
-      document.addEventListener(ev, bump, { passive: true });
-    });
-    let lastMove = 0;
-    document.addEventListener('mousemove', () => {
-      const now = Date.now();
-      if (now - lastMove > 5000) { lastMove = now; bump(); }
-    }, { passive: true });
-
-    const WARN_MS = 4.5 * 60 * 1000; // 4 dk 30 sn
-    const LOGOUT_MS = 5 * 60 * 1000; // 5 dk
-    this._idleCheckInterval = setInterval(() => {
-      if (!this.currentUser || !this.authToken) {
-        this._lastActivityAt = Date.now();
-        return;
-      }
-      const idle = Date.now() - (this._lastActivityAt || Date.now());
-      if (idle >= LOGOUT_MS) {
-        const tok = this.authToken;
-        if (tok) {
-          fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
-        }
-        this.leaveTableToLobby?.();
-        this.authToken = null;
-        this.currentUser = null;
-        localStorage.removeItem('token');
-        localStorage.removeItem('okey_auth_token');
-        try { this.ws?.close(); } catch (e) {}
-        this.ws = null;
-        this.stopHttpGameSyncFallback?.();
-        if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
-        this.promptAuthGateway?.();
-        this.showToast('⏱️ 5 dakika işlem yapmadığınız için güvenliğiniz adına oturumunuz kapatıldı.', true);
-        this._lastActivityAt = Date.now();
-        this._idleWarningShown = false;
-      } else if (idle >= WARN_MS && !this._idleWarningShown) {
-        this._idleWarningShown = true;
-        this.showToast('⏱️ 30 saniye içinde işlem yapmazsanız otomatik çıkış yapılacaktır!');
-      }
-    }, 10000);
+    // Otomatik oturum kapatma kullanıcı isteğiyle tamamen devre dışı bırakıldı.
+    if (this._idleCheckInterval) {
+      clearInterval(this._idleCheckInterval);
+      this._idleCheckInterval = null;
+    }
   }
 
   async syncNotificationsAndPolls(autoPopup = true) {
