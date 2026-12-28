@@ -1087,10 +1087,10 @@ const server = http.createServer(async (req, res) => {
         seasonalTheme: s.seasonal_theme || 'none',
         seasonalSnowEnabled: String(s.seasonal_snow_enabled ?? 'true') === 'true',
         seasonalSnowDensity: s.seasonal_snow_density || 'light',
-        startingChips: parseInt(s.starting_chips || s.initial_chips || '100000', 10) || 100000,
-        startingDiamonds: parseInt(s.starting_diamonds || s.initial_diamonds || '500', 10) || 500,
-        levelUpBonusChips: parseInt(s.level_up_bonus_chips || '25000', 10) || 25000,
-        levelUpBonusDiamonds: parseInt(s.level_up_bonus_diamonds || '25', 10) || 25,
+        startingChips: (() => { const n = parseInt(s.starting_chips ?? s.initial_chips, 10); return Number.isNaN(n) ? 100000 : Math.max(0, n); })(),
+        startingDiamonds: (() => { const n = parseInt(s.starting_diamonds ?? s.initial_diamonds, 10); return Number.isNaN(n) ? 0 : Math.max(0, n); })(),
+        levelUpBonusChips: (() => { const n = parseInt(s.level_up_bonus_chips, 10); return Number.isNaN(n) ? 25000 : Math.max(0, n); })(),
+        levelUpBonusDiamonds: (() => { const n = parseInt(s.level_up_bonus_diamonds, 10); return Number.isNaN(n) ? 25 : Math.max(0, n); })(),
         frameCatalog: (() => {
           const map = {};
           try {

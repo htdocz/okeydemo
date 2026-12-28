@@ -412,7 +412,7 @@ class DatabaseManager {
     // Varsayılan sistem ayarlarını yükle
     const defaultSettings = [
       ['starting_chips', '100000'],
-      ['starting_diamonds', '500'],
+      ['starting_diamonds', '0'],
       ['daily_bonus_chips', '50000'],
       ['daily_bonus_diamonds', '50'],
       ['rake_percent', '3'],
@@ -872,8 +872,10 @@ class DatabaseManager {
     }
 
     const sCfg = this.getSettings();
-    const perLevelChips = Math.max(0, parseInt(sCfg.level_up_bonus_chips || '25000', 10) || 25000);
-    const perLevelDiamonds = Math.max(0, parseInt(sCfg.level_up_bonus_diamonds || '25', 10) || 25);
+    const parsedLvChips = parseInt(sCfg.level_up_bonus_chips, 10);
+    const parsedLvDiam = parseInt(sCfg.level_up_bonus_diamonds, 10);
+    const perLevelChips = Number.isNaN(parsedLvChips) ? 25000 : Math.max(0, parsedLvChips);
+    const perLevelDiamonds = Number.isNaN(parsedLvDiam) ? 25 : Math.max(0, parsedLvDiam);
     const bonusChips = leveledUp * perLevelChips;
     const bonusDiamonds = leveledUp * perLevelDiamonds;
 

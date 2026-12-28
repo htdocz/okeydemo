@@ -122,8 +122,12 @@ class AuthManager {
     const password_hash = this.hashPassword(password, salt);
 
     const settings = dbManager.getSettings();
-    const startingChips = parseInt(settings.starting_chips || settings.initial_chips || '100000', 10) || 100000;
-    const startingDiamonds = parseInt(settings.starting_diamonds || settings.initial_diamonds || '500', 10) || 500;
+    const rawChips = settings.starting_chips ?? settings.initial_chips;
+    const rawDiam = settings.starting_diamonds ?? settings.initial_diamonds;
+    const parsedChips = parseInt(rawChips, 10);
+    const parsedDiam = parseInt(rawDiam, 10);
+    const startingChips = Number.isNaN(parsedChips) ? 100000 : Math.max(0, parsedChips);
+    const startingDiamonds = Number.isNaN(parsedDiam) ? 0 : Math.max(0, parsedDiam);
 
     const userId = dbManager.createUser({
       username: cleanUsername,
@@ -364,8 +368,10 @@ class AuthManager {
     }
 
     const settings = dbManager.getSettings ? dbManager.getSettings() : {};
-    const startingChips = parseInt(settings.starting_chips || settings.initial_chips || '100000', 10) || 100000;
-    const startingDiamonds = parseInt(settings.starting_diamonds || settings.initial_diamonds || '500', 10) || 500;
+    const parsedChips = parseInt(settings.starting_chips ?? settings.initial_chips, 10);
+    const parsedDiam = parseInt(settings.starting_diamonds ?? settings.initial_diamonds, 10);
+    const startingChips = Number.isNaN(parsedChips) ? 100000 : Math.max(0, parsedChips);
+    const startingDiamonds = Number.isNaN(parsedDiam) ? 0 : Math.max(0, parsedDiam);
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = this.hashPassword(crypto.randomBytes(24).toString('hex'), salt);
 
