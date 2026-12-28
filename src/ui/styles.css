@@ -5218,6 +5218,12 @@ body.light-theme .lobby-online-pill strong {
 body.in-table-mode .site-legal-footer {
   display: none !important;
 }
+body.in-table-mode #lobby-view,
+body.in-table-mode #auth-view {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 
 body.light-theme .site-legal-footer {
   background: rgba(255, 255, 255, 0.96) !important;

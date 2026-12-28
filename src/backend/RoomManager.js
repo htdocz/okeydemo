@@ -287,27 +287,27 @@ class RoomManager {
     room.seats[seatIndex] = playerObj;
     room.clients.set(ws, { userId: user.id, username: user.username, seatIndex, isSpectator: false });
 
-    // Masadaki oyuncu sayısı 4'e ulaştıysa OYUNU OTOMATİK BAŞLAT!
+    // Masadaki oyuncu sayısı 4'e ulaştıysa HEMEN değil, 10 sn geri sayım + Hazırım ile başlat!
     const currentOccupied = room.seats.filter(Boolean).length;
     if (currentOccupied === 4 && !room.isGameRunning) {
-      this.startRoomGame(room);
-    } else {
-      // 4 kişi dolmadıysa diğer oyunculara ve lobiye güncelleme gönder
-      this.broadcastToRoom(room, {
-        type: 'player_joined',
-        seatIndex,
-        player: playerObj,
-        seats: room.seats,
-        isHost: room.createdBy === user.id,
-        roomInfo: {
-          id: room.id,
-          name: room.name,
-          stake: room.stake,
-          rules: room.rules,
-          playersCount: currentOccupied
-        }
-      });
+      this.startPreGameCountdown(room, 10);
     }
+    this.broadcastToRoom(room, {
+      type: 'player_joined',
+      seatIndex,
+      player: playerObj,
+      seats: room.seats,
+      isHost: room.createdBy === user.id,
+      countdownEndAt: room.countdownEndAt || null,
+      readySeats: room.readySeats ? Array.from(room.readySeats) : [],
+      roomInfo: {
+        id: room.id,
+        name: room.name,
+        stake: room.stake,
+        rules: room.rules,
+        playersCount: currentOccupied
+      }
+    });
 
     this.notifyLobby();
     return {
@@ -400,9 +400,96 @@ class RoomManager {
     };
   }
 
+  // 4 Kişi Dolunca 10 Saniye Geri Sayım + Herkes Hazır Çekerse Erken Başlatma
+  startPreGameCountdown(room, seconds = 10) {
+    if (!room || room.isGameRunning) return;
+    if (room._preGameTimer) {
+      clearTimeout(room._preGameTimer);
+      room._preGameTimer = null;
+    }
+    room.countdownEndAt = Date.now() + (seconds * 1000);
+    room.readySeats = new Set();
+    room.seats.forEach((s, idx) => {
+      if (s && s.isBot) room.readySeats.add(idx);
+    });
+
+    this.broadcastToRoom(room, {
+      type: 'pregame_countdown',
+      countdownEndAt: room.countdownEndAt,
+      countdownSec: seconds,
+      readySeats: Array.from(room.readySeats),
+      seats: room.seats
+    });
+
+    room._preGameTimer = setTimeout(() => {
+      room._preGameTimer = null;
+      if (!this.rooms.has(room.id) || room.isGameRunning) return;
+      if (room.seats.filter(Boolean).length < 4) {
+        room.countdownEndAt = null;
+        room.readySeats = null;
+        return;
+      }
+      room.countdownEndAt = null;
+      room.readySeats = null;
+      this.startRoomGame(room);
+    }, seconds * 1000);
+  }
+
+  cancelPreGameCountdown(room) {
+    if (!room) return;
+    if (room._preGameTimer) {
+      clearTimeout(room._preGameTimer);
+      room._preGameTimer = null;
+    }
+    room.countdownEndAt = null;
+    room.readySeats = null;
+  }
+
+  markPlayerReady(roomId, userId) {
+    const room = this.rooms.get(roomId);
+    if (!room) return { success: false, reason: 'Masa bulunamadı.' };
+    if (room.isGameRunning) return { success: true, alreadyRunning: true };
+    const seatIdx = room.seats.findIndex(s => s && !s.isBot && (Number(s.dbId) === Number(userId) || s.id === `u_${userId}`));
+    if (seatIdx < 0) return { success: false, reason: 'Masada oturan koltuğunuz bulunamadı.' };
+    if (!room.readySeats) room.readySeats = new Set();
+    room.readySeats.add(seatIdx);
+    room.lastActivityAt = Date.now();
+
+    const readyArr = Array.from(room.readySeats);
+    const allFourReady = room.seats.filter(Boolean).length === 4 && [0, 1, 2, 3].every(i => room.readySeats.has(i));
+    if (allFourReady) {
+      this.cancelPreGameCountdown(room);
+      this.startRoomGame(room);
+      return {
+        success: true,
+        started: true,
+        readySeats: [0, 1, 2, 3],
+        seats: room.seats,
+        gameState: room.game ? this.serializeGameStateForSeat(room, seatIdx) : null
+      };
+    }
+
+    this.broadcastToRoom(room, {
+      type: 'pregame_countdown',
+      countdownEndAt: room.countdownEndAt || null,
+      countdownSec: room.countdownEndAt ? Math.max(0, Math.ceil((room.countdownEndAt - Date.now()) / 1000)) : 0,
+      readySeats: readyArr,
+      seats: room.seats
+    });
+    return {
+      success: true,
+      started: false,
+      countdownEndAt: room.countdownEndAt || null,
+      countdownSec: room.countdownEndAt ? Math.max(0, Math.ceil((room.countdownEndAt - Date.now()) / 1000)) : 0,
+      readySeats: readyArr,
+      seats: room.seats
+    };
+  }
+
   // Masadaki Oyunu Başlat
   startRoomGame(room) {
     if (room.isGameRunning && room.game) return;
+    this.cancelPreGameCountdown(room);
     room.lastActivityAt = Date.now();
     room.lastRoundSummary = null;
 
@@ -666,6 +753,9 @@ class RoomManager {
           isGameRunning: false,
           isSpectator: seat < 0 || !!data.spectate,
           seats: room.seats,
+          countdownEndAt: room.countdownEndAt || null,
+          countdownSec: room.countdownEndAt ? Math.max(0, Math.ceil((room.countdownEndAt - Date.now()) / 1000)) : 0,
+          readySeats: room.readySeats ? Array.from(room.readySeats) : [],
           recentGifts: Array.isArray(room.recentGifts) ? room.recentGifts.filter(g => Date.now() - g.ts < 20000) : [],
           recentChats: Array.isArray(room.recentChats) ? room.recentChats.slice(-40) : [],
           roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
@@ -1200,8 +1290,9 @@ class RoomManager {
             room.game.replacePlayerWithBot(leftSeatIndex, leftPlayerName);
           }
         } else {
-          // Henüz başlamadıysa koltuğu boşa çıkar
+          // Henüz başlamadıysa koltuğu boşa çıkar ve 10sn geri sayım varsa iptal et
           room.seats[leftSeatIndex] = null;
+          this.cancelPreGameCountdown(room);
         }
 
         this.broadcastToRoom(room, {

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>HancıOkey — Canlı 101 & Düz Okey</title>
   <link rel="icon" type="image/png" href="./public/gfx/hanciokey-logo.png">
-  <link rel="stylesheet" href="./src/ui/styles.css?v=3.9.0">
+  <link rel="stylesheet" href="./src/ui/styles.css?v=3.9.9">
   <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool"></script>
   <script src="https://www.paytr.com/js/iframeResizer.min.js" defer></script>
 </head>
@@ -594,6 +594,13 @@
 
       <!-- Masanın Ortası (Herkesin Önündeki Açılmış Seriler, Deste ve Gösterge) -->
       <section class="center-board">
+        <!-- 4 Kişi Dolunca 10 Saniye Hazırlık Geri Sayım Kartı -->
+        <div id="table-pregame-countdown" style="display:none; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:45; background:rgba(8,18,28,0.95); border:2px solid #fde047; border-radius:18px; padding:18px 26px; text-align:center; box-shadow:0 18px 50px rgba(0,0,0,0.85), 0 0 30px rgba(250,204,21,0.3); min-width:270px; max-width:90vw;">
+          <div style="font-size:12px; font-weight:800; color:#34d399; letter-spacing:1px; margin-bottom:4px;">🎲 MASA DOLDU — HAZIRLIK SÜRESİ</div>
+          <div id="pregame-countdown-num" style="font-size:44px; font-weight:900; color:#fde047; line-height:1.1; margin:4px 0;">10</div>
+          <div id="pregame-ready-count" style="font-size:12px; color:#cbd5e1; margin-bottom:12px;">0 / 4 Oyuncu Hazır</div>
+          <button type="button" id="btn-pregame-ready" class="btn btn-success" style="width:100%; font-weight:900; font-size:14px;">✅ Hazırım!</button>
+        </div>
         <!-- Masa Sıra Çubuğu (Turn Compass Bar) -->
         <div class="turn-bar" id="turn-bar">
           <div class="turn-slot dir-left" id="turn-dir-3" title="Sol Rakip">
@@ -1845,6 +1852,6 @@
     <button type="button" id="btn-dm-notif-close" class="dm-notif-close" title="Kapat">✕</button>
   </div>
 
-  <script type="module" src="./src/ui/app.js?v=3.9.8"></script>
+  <script type="module" src="./src/ui/app.js?v=3.9.9"></script>
 </body>
 </html>

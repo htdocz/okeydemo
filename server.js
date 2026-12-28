@@ -1872,6 +1872,16 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true, item: chatItem });
   }
 
+  // HTTP 4 Kişi Geri Sayımında "Hazırım" İşaretleme
+  if (pathname === '/api/rooms/ready' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const resReady = roomManager.markPlayerReady(body.roomId, user.id);
+    return sendJson(res, resReady.success ? 200 : 400, resReady);
+  }
+
   // Tek İstekle Canlı Lobi Senkronu (2.5sn otomatik: Odalar + Online Sayacı + Lobi Sohbet + Duyurular — F5'SİZ!)
   if (pathname === '/api/live/lobby-sync' && req.method === 'GET') {
     const me = authManager.authenticateRequest(req);

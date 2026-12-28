@@ -296,7 +296,8 @@ class AppController {
 
     const tableView = document.getElementById('table-view');
     const lobbyView = document.getElementById('lobby-view');
-    if (lobbyView && (!this.game || !tableView || tableView.classList.contains('hidden'))) {
+    const inTable = document.body.classList.contains('in-table-mode') || !!this.currentRoom;
+    if (lobbyView && !inTable && (!tableView || tableView.classList.contains('hidden'))) {
       lobbyView.classList.remove('hidden');
       lobbyView.style.display = 'block';
     }
@@ -2239,6 +2240,9 @@ class AppController {
         }
         if (msg.reason) this.showToast(msg.reason, true);
       }
+    } else if (msg.type === 'pregame_countdown') {
+      if (msg.seats) this.updateTableSeats(msg.seats);
+      this.updatePreGameCountdownUI(msg.countdownEndAt, msg.readySeats || []);
     } else if (msg.type === 'room_update') {
       if (this.currentRoom && this.currentRoom.id === msg.roomId && msg.room) {
         this.currentRoom = { ...this.currentRoom, ...msg.room };
@@ -3027,8 +3031,11 @@ class AppController {
           if (Array.isArray(d.recentGifts)) this.processRecentRoomGifts(d.recentGifts);
           if (Array.isArray(d.recentChats)) this.processRecentRoomChats(d.recentChats);
           if (d.gameState) {
+            this.updatePreGameCountdownUI(null, []);
             this.isServerAuthoritative = true;
             this.applyServerGameState(d.gameState, 'http_sync', d);
+          } else {
+            this.updatePreGameCountdownUI(d.countdownEndAt || null, d.readySeats || []);
           }
         }
       } catch (e) {} finally {
@@ -3488,7 +3495,68 @@ class AppController {
     if (th3) th3.textContent = name3;
   }
 
+  updatePreGameCountdownUI(countdownEndAt, readySeats = []) {
+    const box = document.getElementById('table-pregame-countdown');
+    const numEl = document.getElementById('pregame-countdown-num');
+    const cntEl = document.getElementById('pregame-ready-count');
+    const btn = document.getElementById('btn-pregame-ready');
+    if (!box) return;
+
+    if (!countdownEndAt || this.isServerAuthoritative) {
+      box.style.display = 'none';
+      if (this._preGameUiTimer) { clearInterval(this._preGameUiTimer); this._preGameUiTimer = null; }
+      return;
+    }
+    this._preGameEndAt = countdownEndAt;
+    const readyList = Array.isArray(readySeats) ? readySeats : [];
+    const myIdx = (this.roomSeats || []).findIndex(s => s && !s.isBot && Number(s.dbId) === Number(this.currentUser?.id));
+    const iAmReady = myIdx >= 0 && readyList.includes(myIdx);
+
+    if (cntEl) cntEl.textContent = `${readyList.length} / 4 Oyuncu Hazır`;
+    if (btn) {
+      btn.disabled = iAmReady;
+      btn.textContent = iAmReady ? '✅ Hazırsınız! Diğerleri bekleniyor...' : '✅ Hazırım!';
+      btn.onclick = async () => {
+        if (!this.authToken || !this.currentRoom?.id) return;
+        btn.disabled = true;
+        btn.textContent = '⏳ Gönderiliyor...';
+        try {
+          const r = await fetch('/api/rooms/ready', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+            body: JSON.stringify({ roomId: this.currentRoom.id })
+          });
+          const d = await r.json();
+          if (d.success) {
+            if (d.started && d.gameState) {
+              this.updatePreGameCountdownUI(null, []);
+              this.isServerAuthoritative = true;
+              this.applyServerGameState(d.gameState, 'game_started', d);
+            } else {
+              this.updatePreGameCountdownUI(d.countdownEndAt || this._preGameEndAt, d.readySeats || []);
+            }
+          }
+        } catch (e) {}
+      };
+    }
+
+    const renderSec = () => {
+      const rem = Math.max(0, Math.ceil((this._preGameEndAt - Date.now()) / 1000));
+      if (numEl) numEl.textContent = `${rem}s`;
+      if (rem <= 0 && this._preGameUiTimer) {
+        clearInterval(this._preGameUiTimer);
+        this._preGameUiTimer = null;
+      }
+    };
+    box.style.display = 'block';
+    renderSec();
+    if (!this._preGameUiTimer) {
+      this._preGameUiTimer = setInterval(renderSec, 250);
+    }
+  }
+
   leaveTableToLobby() {
+    this.updatePreGameCountdownUI(null, []);
     this.afkTimeoutCount = 0;
     this.afkStartedAt = null;
     document.body.classList.remove('in-table-mode');
