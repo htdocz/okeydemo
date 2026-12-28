@@ -5,13 +5,8 @@
  */
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { dbManager } from './Database.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { readSecureConfig } from './ConfigLoader.js';
 
 class AuthManager {
   constructor() {
@@ -22,14 +17,11 @@ class AuthManager {
   // Kurulumdaki Admin Hesabını Güvenle Oluştur
   initDefaultAdmin() {
     let adminUser = 'admin';
-    let adminPass = 'admin123';
+    let adminPass = process.env.INITIAL_ADMIN_PASSWORD || 'admin123';
     try {
-      const cfgPath = path.resolve(__dirname, '../../config.json');
-      if (fs.existsSync(cfgPath)) {
-        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-        if (cfg.initial_admin?.username) adminUser = cfg.initial_admin.username;
-        if (cfg.initial_admin?.password) adminPass = cfg.initial_admin.password;
-      }
+      const cfg = readSecureConfig();
+      if (cfg.initial_admin?.username) adminUser = cfg.initial_admin.username;
+      if (cfg.initial_admin?.password) adminPass = cfg.initial_admin.password;
     } catch (e) {}
 
     const existingAdmin = dbManager.getUserByUsername(adminUser);
@@ -192,7 +184,9 @@ class AuthManager {
     }
 
     const testHash = this.hashPassword(password, user.salt);
-    if (testHash !== user.password_hash) {
+    const bufA = Buffer.from(String(testHash), 'utf8');
+    const bufB = Buffer.from(String(user.password_hash || ''), 'utf8');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
       return { success: false, reason: 'Kullanıcı adı veya şifre hatalı.' };
     }
 

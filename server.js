@@ -15,6 +15,10 @@ import { dbManager } from './src/backend/Database.js';
 import { authManager } from './src/backend/Auth.js';
 import { SimpleWebSocketServer } from './src/backend/WebSocketServer.js';
 import { roomManager } from './src/backend/RoomManager.js';
+import { migrateLegacyConfigJson, readSecureConfig } from './src/backend/ConfigLoader.js';
+
+// Güvenlik: Başlangıçta diskte açık config.json varsa derhal PHP korumalı config.php'ye taşı ve config.json'ı sil!
+migrateLegacyConfigJson();
 
 // Soket kopmalarında ve beklenmeyen network kesintilerinde çökme koruması
 process.on('uncaughtException', err => {
@@ -28,8 +32,26 @@ process.on('unhandledRejection', reason => {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Şifre sıfırlama e-posta hız sınırı (IP + Email -> son istek zamanı)
+// Şifre sıfırlama & Auth brute-force hız sınırları
 const forgotPasswordRateLimit = new Map();
+const authBruteForceMap = new Map(); // ip -> { count, windowStart }
+const checkAuthRateLimit = (req, maxAttempts = 30, windowMs = 10 * 60 * 1000) => {
+  const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const rec = authBruteForceMap.get(ip);
+  if (!rec || (now - rec.windowStart) > windowMs) {
+    authBruteForceMap.set(ip, { count: 1, windowStart: now });
+    return true;
+  }
+  rec.count += 1;
+  return rec.count <= maxAttempts;
+};
+const escapeEmailHtml = (s) => String(s || '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
 
 // Sıfır Bağımlılıklı Native Node.js SMTP İstemcisi (Port 465 SSL/TLS & Port 587 STARTTLS)
 function sendSmtpEmail({ host, port = 587, user, pass, from, to, subject, html }) {
@@ -143,16 +165,8 @@ function sendSmtpEmail({ host, port = 587, user, pass, from, to, subject, html }
   });
 }
 
-// config.json + ENV + SQLite Dinamik Yapılandırma Yükleyici
-const readFileConfig = () => {
-  try {
-    const cfgPath = path.join(__dirname, 'config.json');
-    if (fs.existsSync(cfgPath)) {
-      return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    }
-  } catch (e) {}
-  return {};
-};
+// Güvenli PHP korumalı config.php + ENV + SQLite Dinamik Yapılandırma Yükleyici
+const readFileConfig = () => readSecureConfig();
 
 const getRuntimeConfig = () => {
   const fileCfg = readFileConfig();
@@ -195,15 +209,29 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), geolocation=(), payment=()',
+  'X-XSS-Protection': '0'
+};
+
 const sendJson = (res, statusCode, data, extraHeaders = {}) => {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=UTF-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Auth-Token',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    ...SECURITY_HEADERS,
     ...extraHeaders
   });
-  res.end(JSON.stringify(data, null, 2));
+  res.end(JSON.stringify(data));
+};
+
+const buildAuthCookie = (req, token, clear = false) => {
+  const isHttps = String(req.headers['x-forwarded-proto'] || '').includes('https') || !!req.socket?.encrypted;
+  const secFlag = isHttps ? '; Secure' : '';
+  if (clear) return `auth_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secFlag}`;
+  return `auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secFlag}`;
 };
 
 const parseJsonBody = (req, maxBytes = 8e6) => {
@@ -224,13 +252,19 @@ const parseJsonBody = (req, maxBytes = 8e6) => {
 };
 
 const server = http.createServer(async (req, res) => {
-  // CORS Preflight
+  // CORS Preflight (Yalnızca aynı origin / izinli domain için)
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
+    const reqOrigin = req.headers.origin || '';
+    const allowedHeaders = {
+      ...SECURITY_HEADERS,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Auth-Token'
-    });
+    };
+    if (reqOrigin && req.headers.host && reqOrigin.includes(req.headers.host)) {
+      allowedHeaders['Access-Control-Allow-Origin'] = reqOrigin;
+      allowedHeaders['Vary'] = 'Origin';
+    }
+    res.writeHead(204, allowedHeaders);
     return res.end();
   }
 
@@ -273,20 +307,26 @@ const server = http.createServer(async (req, res) => {
   // 1. KULLANICI KİMLİK DOĞRULAMA (AUTH API)
   // ==========================================
   if (pathname === '/api/auth/register' && req.method === 'POST') {
+    if (!checkAuthRateLimit(req, 20, 10 * 60 * 1000)) {
+      return sendJson(res, 429, { success: false, reason: 'Çok fazla deneme yaptınız. Lütfen birkaç dakika sonra tekrar deneyin.' });
+    }
     const body = await parseJsonBody(req);
     const cap = await verifyRecaptchaIfEnabled(body);
     if (!cap.ok) return sendJson(res, 400, { success: false, reason: cap.reason });
     const result = authManager.register(body);
-    const headers = (result.success && result.token) ? { 'Set-Cookie': `auth_token=${result.token}; Path=/; SameSite=Lax; Max-Age=2592000` } : {};
+    const headers = (result.success && result.token) ? { 'Set-Cookie': buildAuthCookie(req, result.token, false) } : {};
     return sendJson(res, result.success ? 200 : 400, result, headers);
   }
 
   if (pathname === '/api/auth/login' && req.method === 'POST') {
+    if (!checkAuthRateLimit(req, 30, 10 * 60 * 1000)) {
+      return sendJson(res, 429, { success: false, reason: 'Çok fazla başarısız giriş denemesi. Lütfen birkaç dakika bekleyin.' });
+    }
     const body = await parseJsonBody(req);
     const cap = await verifyRecaptchaIfEnabled(body);
     if (!cap.ok) return sendJson(res, 400, { success: false, reason: cap.reason });
     const result = authManager.login(body);
-    const headers = (result.success && result.token) ? { 'Set-Cookie': `auth_token=${result.token}; Path=/; SameSite=Lax; Max-Age=2592000` } : {};
+    const headers = (result.success && result.token) ? { 'Set-Cookie': buildAuthCookie(req, result.token, false) } : {};
     return sendJson(res, result.success ? 200 : 401, result, headers);
   }
 
@@ -300,7 +340,7 @@ const server = http.createServer(async (req, res) => {
     const authHeader = req.headers['authorization'];
     const token = authHeader?.replace('Bearer ', '') || req.headers['x-auth-token'];
     authManager.logout(token);
-    return sendJson(res, 200, { success: true }, { 'Set-Cookie': 'auth_token=; Path=/; Max-Age=0' });
+    return sendJson(res, 200, { success: true }, { 'Set-Cookie': buildAuthCookie(req, '', true) });
   }
 
   // E-posta ile Şifre Sıfırlama: 1. Adım (6 Haneli Kod Gönder)
@@ -337,18 +377,18 @@ const server = http.createServer(async (req, res) => {
     dbManager.createPasswordResetCode(user.id, cleanEmail, codeHash, expiresAt);
     forgotPasswordRateLimit.set(rateKey, now);
 
-    const siteName = s.site_name || 'HancıOkey';
-    const html = `
-      <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#0b1924;color:#f8fafc;border:1px solid #f0c365;border-radius:12px;padding:24px;">
-        <h2 style="color:#f0c365;margin:0 0 12px 0;">🔐 ${siteName} Şifre Sıfırlama</h2>
-        <p style="font-size:14px;line-height:1.6;color:#cbd5e1;">Merhaba <b>${user.username}</b>,</p>
-        <p style="font-size:14px;line-height:1.6;color:#cbd5e1;">Hesabınız için şifre sıfırlama talebinde bulundunuz. Aşağıdaki 6 haneli doğrulama kodunu ekrana girerek yeni şifrenizi belirleyebilirsiniz:</p>
-        <div style="text-align:center;margin:20px 0;">
-          <span style="display:inline-block;font-size:32px;font-weight:900;letter-spacing:8px;color:#0b1924;background:#f0c365;padding:12px 26px;border-radius:10px;">${code}</span>
-        </div>
-        <p style="font-size:12px;color:#94a3b8;">Bu kod <b>15 dakika</b> boyunca geçerlidir. Eğer bu talebi siz oluşturmadıysanız bu e-postayı dikkate almayın.</p>
-      </div>
-    `;
+    const siteName = escapeEmailHtml(s.site_name || 'HancıOkey');
+    const safeUserName = escapeEmailHtml(user.username || 'Oyuncu');
+    const safeCode = escapeEmailHtml(code);
+    const html = [
+      '<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;background:#0b1924;color:#f8fafc;border:1px solid #f0c365;border-radius:12px;padding:24px;">',
+      '<h2 style="color:#f0c365;margin:0 0 12px 0;">🔐 ' + siteName + ' Şifre Sıfırlama</h2>',
+      '<p style="font-size:14px;line-height:1.6;color:#cbd5e1;">Merhaba <b>' + safeUserName + '</b>,</p>',
+      '<p style="font-size:14px;line-height:1.6;color:#cbd5e1;">Hesabınız için şifre sıfırlama talebinde bulundunuz. Aşağıdaki 6 haneli doğrulama kodunu ekrana girerek yeni şifrenizi belirleyebilirsiniz:</p>',
+      '<div style="text-align:center;margin:20px 0;"><span style="display:inline-block;font-size:32px;font-weight:900;letter-spacing:8px;color:#0b1924;background:#f0c365;padding:12px 26px;border-radius:10px;">' + safeCode + '</span></div>',
+      '<p style="font-size:12px;color:#94a3b8;">Bu kod <b>15 dakika</b> boyunca geçerlidir. Eğer bu talebi siz oluşturmadıysanız bu e-postayı dikkate almayın.</p>',
+      '</div>'
+    ].join('\n');
 
     try {
       await sendSmtpEmail({
@@ -1516,24 +1556,37 @@ const server = http.createServer(async (req, res) => {
 
     try {
       const parts = dataUrl.split('base64,');
-      const ext = dataUrl.includes('image/png') ? '.png' : (dataUrl.includes('image/jpeg') ? '.jpg' : '.webp');
-      const buffer = Buffer.from(parts[1], 'base64');
+      const buffer = Buffer.from(parts[1] || '', 'base64');
 
-      // 5MB limit
-      if (buffer.length > 5 * 1024 * 1024) {
-        return sendJson(res, 400, { success: false, reason: 'Resim boyutu 5 MB\'tan büyük olamaz.' });
+      // 5MB limit ve boş dosya kontrolü
+      if (buffer.length < 12 || buffer.length > 5 * 1024 * 1024) {
+        return sendJson(res, 400, { success: false, reason: 'Geçersiz resim boyutu (en fazla 5 MB).' });
       }
 
-      const uploadDir = path.join(__dirname, 'public', 'gfx', 'uploads');
+      // Gerçek resim dosyası imzası (Magic Bytes) doğrulaması — sahte HTML/PHP yüklemesini engeller!
+      const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
+      const isJpg = buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+      const isWebp = buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP';
+      if (!isPng && !isJpg && !isWebp) {
+        return sendJson(res, 400, { success: false, reason: 'Yalnızca geçerli PNG, JPG veya WebP görseller yüklenebilir.' });
+      }
+      const ext = isPng ? '.png' : (isJpg ? '.jpg' : '.webp');
+
+      const uploadDir = path.resolve(__dirname, 'public', 'gfx', 'uploads');
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
       }
 
-      const fileName = `pp_${user.id}_${Date.now()}${ext}`;
-      const filePath = path.join(uploadDir, fileName);
+      const safeUserId = parseInt(user.id, 10) || 0;
+      const fileName = `pp_${safeUserId}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
+      const safeFileName = path.basename(fileName);
+      const filePath = path.resolve(uploadDir, safeFileName);
+      if (!filePath.startsWith(uploadDir + path.sep)) {
+        return sendJson(res, 403, { success: false, reason: 'Geçersiz dosya yolu.' });
+      }
       fs.writeFileSync(filePath, buffer);
 
-      const avatarPath = `uploads/${fileName}`;
+      const avatarPath = `uploads/${safeFileName}`;
       const updatedUser = dbManager.updateUserAvatar(user.id, avatarPath);
 
       return sendJson(res, 200, {
@@ -2810,7 +2863,11 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(302, { Location: '/?admin=1' });
         return res.end();
       }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=UTF-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        ...SECURITY_HEADERS
+      });
       res.end(content);
     });
     return;
@@ -2819,7 +2876,13 @@ const server = http.createServer(async (req, res) => {
   // ==========================================
   // 5. STATİK DOSYA SUNUCUSU (SIKI GÜVENLİK BEYAZ LİSTESİ)
   // ==========================================
-  const cleanUrlPath = pathname === '/' ? '/index.html' : pathname;
+  let decodedPath = pathname;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch (e) {
+    return sendJson(res, 400, { error: 'Geçersiz istek yolu.' });
+  }
+  const cleanUrlPath = decodedPath === '/' ? '/index.html' : decodedPath;
   const isAllowedPublicFile =
     cleanUrlPath === '/index.html' ||
     cleanUrlPath === '/favicon.ico' ||
@@ -2828,11 +2891,17 @@ const server = http.createServer(async (req, res) => {
     cleanUrlPath.startsWith('/public/');
 
   const extLower = path.extname(cleanUrlPath).toLowerCase();
-  const forbiddenExts = new Set(['.sqlite', '.sqlite3', '.db', '.env', '.php', '.sh', '.bat', '.sql', '.md', '.lock', '.log']);
+  const allowedStaticExts = new Set(['.html', '.js', '.css', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.woff', '.woff2', '.mp3', '.wav', '.ogg']);
   if (pathname.startsWith('/api/')) {
     return sendJson(res, 404, { success: false, reason: 'API ucu bulunamadı.', path: pathname });
   }
-  if (!isAllowedPublicFile || forbiddenExts.has(extLower) || cleanUrlPath.includes('..') || cleanUrlPath.includes('\\')) {
+  const hasDangerousSegment =
+    cleanUrlPath.includes('..') ||
+    cleanUrlPath.includes('\\') ||
+    cleanUrlPath.includes('\0') ||
+    /(^|\/)\./.test(cleanUrlPath);
+
+  if (!isAllowedPublicFile || !allowedStaticExts.has(extLower) || hasDangerousSegment) {
     return sendJson(res, 403, { error: 'Bu kaynağa erişim güvenlik nedeniyle engellendi.' });
   }
 
@@ -2852,23 +2921,23 @@ const server = http.createServer(async (req, res) => {
     const idxPath = resolveIndexHtmlPath();
     fs.readFile(idxPath, (idxErr, content) => {
       if (idxErr) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8', ...SECURITY_HEADERS });
         return res.end('404 Sayfa Bulunamadı');
       }
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=UTF-8',
-        'Cache-Control': 'no-cache, no-store, must-revalidate'
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        ...SECURITY_HEADERS
       });
       res.end(content);
     });
     return;
   }
 
-  let filePath = path.join(__dirname, cleanUrlPath);
-
-  // Dizin dışına çıkış engellemesi (Path Traversal Koruması)
-  const normalizedPath = path.normalize(filePath);
-  if (!normalizedPath.startsWith(__dirname)) {
+  // Dizin dışına çıkış engellemesi (Sıkı Path Traversal Koruması)
+  const rootPrefix = path.resolve(__dirname) + path.sep;
+  const normalizedPath = path.resolve(__dirname, '.' + cleanUrlPath);
+  if (!normalizedPath.startsWith(rootPrefix)) {
     return sendJson(res, 403, { error: 'Erişim engellendi.' });
   }
 
@@ -2878,10 +2947,10 @@ const server = http.createServer(async (req, res) => {
       const fallbackIndex = resolveIndexHtmlPath();
       fs.readFile(fallbackIndex, (fbErr, content) => {
         if (fbErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8', ...SECURITY_HEADERS });
           return res.end('404 Sayfa Bulunamadı');
         }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8', ...SECURITY_HEADERS });
         res.end(content);
       });
       return;
@@ -2893,7 +2962,8 @@ const server = http.createServer(async (req, res) => {
 
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': isDynamicSource ? 'no-cache, no-store, must-revalidate' : 'public, max-age=86400'
+      'Cache-Control': isDynamicSource ? 'no-cache, no-store, must-revalidate' : 'public, max-age=86400',
+      ...SECURITY_HEADERS
     });
 
     const stream = fs.createReadStream(normalizedPath);
@@ -3726,11 +3796,10 @@ const onServerListening = () => {
   console.log(`🎮 101 OKEY PRO FULL STACK SUNUCUSU AKTİF!`);
   console.log(`👉 Dinlenen Adres: http://${HOST}:${PORT}`);
   if (cfg.app_domain) console.log(`🌐 Domain: ${cfg.app_domain}`);
-  console.log(`👉 SQLite Veritabanı: database.sqlite (Node 26 Native & PHP 8.4)`);
-  console.log(`👉 WebSocket: ws://${HOST}:${PORT}/ws`);
-  console.log(`👉 Google OAuth: ${cfg.google_client_id ? 'AKTİF' : 'Bekliyor (config.json / Admin)'}`);
-  console.log(`👉 Facebook OAuth: ${cfg.facebook_app_id ? 'AKTİF' : 'Bekliyor (config.json / Admin)'}`);
-  console.log(`👉 Varsayılan Admin: admin / admin123`);
+  console.log(`👉 SQLite Veritabanı: database.sqlite (Güvenli Mod)`);
+  console.log(`👉 WebSocket Ucu: /ws (Port ${PORT})`);
+  console.log(`👉 Google OAuth: ${cfg.google_client_id ? 'AKTİF' : 'Bekliyor (config.php / Admin)'}`);
+  console.log(`👉 Facebook OAuth: ${cfg.facebook_app_id ? 'AKTİF' : 'Bekliyor (config.php / Admin)'}`);
   console.log('=================================================');
 };
 

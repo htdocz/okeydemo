@@ -108,8 +108,7 @@ class AppController {
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (urlParams.get('admin') === '1') {
       if (this.currentUser && this.currentUser.role === 'admin') {
-        const token = this.authToken || localStorage.getItem('token') || '';
-        window.location.href = token ? `/admin?token=${encodeURIComponent(token)}` : '/admin';
+        window.location.assign('/admin');
         return;
       } else {
         this.showToast('Bu yönetim paneline sadece Yönetici (Admin) hesaplar erişebilir!', true);
@@ -11337,8 +11336,7 @@ class AppController {
         this.ws = null;
         this.stopHttpGameSyncFallback?.();
         if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
-        this.promptAuthGateway?.();
-        this.showToast('⏱️ 5 dakika işlem yapmadığınız için oturumunuz otomatik olarak kapatıldı.', true);
+        this.showIdleLogoutModal('5 dakika boyunca herhangi bir işlem yapmadığınız için güvenliğiniz amacıyla oturumunuz otomatik olarak kapatıldı. Devam etmek için lütfen tekrar giriş yapınız.');
         this._lastActivityAt = Date.now();
         this._idleWarningShown = false;
       } else if (idle >= WARN_MS && !this._idleWarningShown) {
@@ -11346,6 +11344,28 @@ class AppController {
         this.showToast('⏱️ 30 saniye içinde işlem yapmazsanız otomatik çıkış yapılacaktır!');
       }
     }, 10000);
+  }
+
+  showIdleLogoutModal(messageText) {
+    const modal = document.getElementById('modal-idle-logout');
+    const msgEl = document.getElementById('idle-logout-message');
+    const okBtn = document.getElementById('btn-idle-logout-ok');
+    if (msgEl && messageText) msgEl.textContent = messageText;
+    if (modal) {
+      modal.classList.add('open');
+      modal.style.display = 'flex';
+      if (okBtn && !okBtn._boundIdleOk) {
+        okBtn._boundIdleOk = true;
+        okBtn.addEventListener('click', () => {
+          modal.classList.remove('open');
+          modal.style.display = '';
+          this.promptAuthGateway?.();
+        });
+      }
+    } else {
+      this.promptAuthGateway?.();
+      this.showToast(messageText || '⏱️ 5 dakika işlem yapmadığınız için oturumunuz otomatik olarak kapatıldı.', true);
+    }
   }
 
   async syncNotificationsAndPolls(autoPopup = true) {

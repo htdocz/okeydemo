@@ -492,7 +492,10 @@ export class GameSession {
     // Oyuncunun taşını pere koy, Okey'i oyuncunun eline ver
     const handIdx = this.hands[playerIndex].findIndex(t => t.id === playerTileId);
     this.hands[playerIndex].splice(handIdx, 1, res.okeyTile);
-    meld[res.tileIndex] = tile;
+    const targetTileIdx = Number(res.tileIndex);
+    if (Number.isInteger(targetTileIdx) && targetTileIdx >= 0 && targetTileIdx < meld.length) {
+      meld.splice(targetTileIdx, 1, tile);
+    }
 
     this.emit('okeyStolen', {
       playerIndex,

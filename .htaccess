@@ -1,0 +1,60 @@
+# ==============================================================================
+# HANCIOKEY — SERTLEŞTİRİLMİŞ APACHE 2.4+ (.htaccess)
+# Hassas dosya, veritabanı, kaynak kod ve dizin sızıntılarına karşı tam koruma
+# ==============================================================================
+
+DirectoryIndex index.php index.html
+Options -Indexes -ExecCGI
+
+# 1. Hassas Dosya & Uzantılara Doğrudan Erişimi Kesinlikle Engelle
+<FilesMatch "(^config\.(json|php)$|^package(-lock)?\.json$|^database\.sqlite.*|^install\.(php|lock)$|^server\.js$|^\.|(\.(sqlite|sqlite3|db|env|sql|sh|bat|log|md|bak|xml|zip|tar|gz|yml|yaml|ini|conf|key|pem|crt|json))(\..+)?$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# 2. Güvenlik Başlıkları
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), geolocation=(), payment=()"
+  Header always unset X-Powered-By
+  Header always unset Server
+</IfModule>
+
+# 3. Backend/Gizli Dizin Engelleme + Node.js Reverse Proxy
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Backend, SQL, Deploy, Git, Gizli klasör ve config dosyalarını anında 403 ile kes
+  RewriteRule ^(src/backend|sql|deploy|magaza|node_modules|\.git|\.vscode)(/|$) - [F,L,NC]
+  RewriteRule ^(config\.json|config\.php|database\.sqlite.*|server\.js|package.*\.json|install\.lock|\.env) - [F,L,NC]
+
+  # WebSocket (/ws) -> Node.js (127.0.0.1:3000)
+  RewriteCond %{HTTP:Upgrade} =websocket [NC]
+  RewriteRule ^ws/?(.*)$ ws://127.0.0.1:3000/ws$1 [P,L]
+
+  # REST API, OAuth (Google/Facebook) ve Admin Paneli -> Node.js (127.0.0.1:3000)
+  RewriteRule ^api/(.*)$ http://127.0.0.1:3000/api/$1 [P,L,QSA]
+  RewriteRule ^auth/(.*)$ http://127.0.0.1:3000/auth/$1 [P,L,QSA]
+  RewriteRule ^admin/?$ http://127.0.0.1:3000/admin [P,L,QSA]
+</IfModule>
+
+# 4. Gzip Sıkıştırma
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json image/svg+xml
+</IfModule>
+
+# 5. Statik Görseller İçin Önbellekleme
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/webp "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
+  ExpiresByType image/jpeg "access plus 30 days"
+  ExpiresByType image/svg+xml "access plus 30 days"
+</IfModule>
