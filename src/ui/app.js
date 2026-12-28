@@ -2276,6 +2276,11 @@ class AppController {
     } else if (msg.type === 'yt_error') {
       this.showToast(`YouTube: ${msg.reason || 'İşlem başarısız'}`);
     } else if (msg.type === 'tea_treat') {
+      if (msg.id) {
+        if (!this._seenRoomGiftIds) this._seenRoomGiftIds = new Set();
+        if (this._seenRoomGiftIds.has(msg.id)) return;
+        this._seenRoomGiftIds.add(msg.id);
+      }
       const fromName = msg.sender || 'Bir Oyuncu';
       const targetName = msg.targetName || 'tüm masaya';
       const giftIcon = msg.giftIcon || '☕';
@@ -3018,6 +3023,7 @@ class AppController {
         const d = await res.json();
         if (d.success) {
           if (d.seats) this.updateTableSeats(d.seats);
+          if (Array.isArray(d.recentGifts)) this.processRecentRoomGifts(d.recentGifts);
           if (d.gameState) {
             this.isServerAuthoritative = true;
             this.applyServerGameState(d.gameState, 'http_sync', d);
@@ -3284,6 +3290,10 @@ class AppController {
 
     // Önce arayüzü çiz ki tüm DOM elemanları güncel sıraya göre hazır olsun
     this.renderAll(isFreshDeal);
+
+    if (Array.isArray(state.recentGifts)) {
+      this.processRecentRoomGifts(state.recentGifts);
+    }
 
     // HTTP yedek modunda veya WS kaçırıldığında el bitişini (taş bitmesi dahil) KESİNLİKLE göster + bakiye yenile!
     if (!state.isRoundOver) {
@@ -7295,17 +7305,42 @@ class AppController {
       giftName: gift.name
     });
 
-    // WebSocket ile diğer gerçek oyunculara ilet
-    this.sendWs({
-      action: 'tea_treat',
-      roomId: this.currentRoom?.id || 'LAL2Y6',
-      sender,
-      targetSeat,
-      targetName,
-      giftId: gift.id,
-      giftIcon: gift.icon,
-      giftName: gift.name
-    });
+    // WebSocket ile diğer gerçek oyunculara ilet; WS kapalıysa HTTP /api/rooms/gift ile %100 ilet!
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.sendWs({
+        action: 'tea_treat',
+        roomId: this.currentRoom?.id || 'LAL2Y6',
+        sender,
+        targetSeat,
+        targetName,
+        giftId: gift.id,
+        giftIcon: gift.icon,
+        giftName: gift.name
+      });
+    } else if (this.authToken && this.currentRoom?.id) {
+      fetch('/api/rooms/gift', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+        body: JSON.stringify({
+          roomId: this.currentRoom.id,
+          targetSeat,
+          targetName,
+          giftId: gift.id
+        })
+      }).then(r => r.json()).then(d => {
+        if (d && d.success) {
+          if (d.giftEvent?.id) {
+            if (!this._seenRoomGiftIds) this._seenRoomGiftIds = new Set();
+            this._seenRoomGiftIds.add(d.giftEvent.id);
+          }
+          if (d.giftCounts && this.currentUser) {
+            this.currentUser.giftCounts = d.giftCounts;
+          }
+        } else if (d && d.reason) {
+          this.showToast(d.reason, true);
+        }
+      }).catch(() => {});
+    }
 
     // Sadece hediye edilen bot(lar) kendi koltuklarından kahvehane usulü teşekkür etsin
     const targets = targetSeat === -1 ? [1, 2, 3] : [targetSeat];
@@ -7336,6 +7371,30 @@ class AppController {
         }, 1400 + idx * 700);
       }
     });
+  }
+
+  processRecentRoomGifts(gifts = []) {
+    if (!Array.isArray(gifts) || gifts.length === 0) return;
+    if (!this._seenRoomGiftIds) this._seenRoomGiftIds = new Set();
+    const myId = Number(this.currentUser?.id || 0);
+    for (const g of gifts) {
+      if (!g || !g.id || this._seenRoomGiftIds.has(g.id)) continue;
+      this._seenRoomGiftIds.add(g.id);
+      if (myId && Number(g.senderId) === myId) continue; // Gönderen zaten kendi ekranında gördü
+      const fromName = g.sender || 'Bir Oyuncu';
+      const targetName = g.targetName || 'tüm masaya';
+      const giftIcon = g.giftIcon || '🎁';
+      const giftName = g.giftName || 'Hediye';
+      this.addChatMessage(`${giftIcon} Hediye`, `${fromName}, ${targetName} ${giftName} hediye etti! ${giftIcon}`);
+      this.playGiftShowcaseAndDock({
+        sender: fromName,
+        targetSeat: typeof g.targetSeat === 'number' ? g.targetSeat : -1,
+        targetName,
+        giftIcon,
+        giftName
+      });
+      this.showIncomingTea(fromName, giftIcon, giftName);
+    }
   }
 
   playGiftShowcaseAndDock({ sender = 'Oyuncu', targetSeat = -1, targetName = 'tüm masaya', giftIcon = '☕', giftName = 'Tavşan Kanı Çay' }) {

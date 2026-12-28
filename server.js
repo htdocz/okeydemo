@@ -1777,6 +1777,65 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // HTTP Masa İçi Hediye / Çay Gönderme (WS kopuk olsa bile karşı tarafta %100 görünür!)
+  if (pathname === '/api/rooms/gift' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const room = roomManager.getRoom(body.roomId);
+    if (!room) return sendJson(res, 404, { success: false, reason: 'Masa bulunamadı.' });
+    let giftId = String(body.giftId || 'gift_tea').slice(0, 40);
+    if (giftId === 'tea') giftId = 'gift_tea';
+    const targetSeat = (typeof body.targetSeat === 'number' && body.targetSeat >= -1 && body.targetSeat <= 3) ? body.targetSeat : -1;
+    const costQty = (targetSeat === -1) ? 3 : 1;
+
+    const shopItem = dbManager.getShopItemById(giftId);
+    if (!shopItem || (shopItem.category !== 'gift' && shopItem.type !== 'gift')) {
+      return sendJson(res, 400, { success: false, reason: 'Geçersiz hediye ürünü.' });
+    }
+    const cons = dbManager.consumeInventoryItem(user.id, giftId, costQty);
+    if (!cons.success) {
+      return sendJson(res, 400, {
+        success: false,
+        reason: targetSeat === -1
+          ? `Tüm masaya (3 kişiye) göndermek için en az 3 adet gerekiyor! (Çantanızda: ${cons.remaining} adet)`
+          : 'Bu hediyeden çantanızda kalmadı! Mağazadan yeni paket satın alabilirsiniz.'
+      });
+    }
+    try { dbManager.incrementQuestProgress(user.id, 'treat_1_tea', new Date().toISOString().slice(0, 10), 1); } catch (e) {}
+
+    const senderName = user.display_name || user.username;
+    const safeTargetName = authManager.sanitizeInput(body.targetName || 'tüm masaya').slice(0, 40);
+    const giftEvent = {
+      id: `g_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+      ts: Date.now(),
+      senderId: user.id,
+      sender: senderName,
+      targetSeat,
+      targetName: safeTargetName,
+      giftId,
+      giftIcon: shopItem.icon || '🎁',
+      giftName: shopItem.name || 'Hediye'
+    };
+    if (!Array.isArray(room.recentGifts)) room.recentGifts = [];
+    room.recentGifts.push(giftEvent);
+    if (room.recentGifts.length > 20) room.recentGifts = room.recentGifts.slice(-20);
+
+    roomManager.broadcastToRoom(room, {
+      type: 'tea_treat',
+      ...giftEvent
+    });
+
+    const updatedU = dbManager.getUserById(user.id);
+    return sendJson(res, 200, {
+      success: true,
+      giftEvent,
+      giftCounts: updatedU?.giftCounts || {},
+      ownedItems: updatedU?.ownedItems || []
+    });
+  }
+
   // Tek İstekle Canlı Lobi Senkronu (2.5sn otomatik: Odalar + Online Sayacı + Lobi Sohbet + Duyurular — F5'SİZ!)
   if (pathname === '/api/live/lobby-sync' && req.method === 'GET') {
     const me = authManager.authenticateRequest(req);
@@ -3330,14 +3389,24 @@ wsServer.on('connection', (ws, req) => {
         } catch (e) {}
 
         const safeTargetName = authManager.sanitizeInput(data.targetName || 'tüm masaya').slice(0, 40);
-        roomManager.broadcastToRoom(room, {
-          type: action === 'send_gift' ? 'table_gift' : 'tea_treat',
+        const giftEvent = {
+          id: `g_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+          ts: Date.now(),
+          senderId: currentUser.id,
           sender: senderName,
           targetSeat,
           targetName: safeTargetName,
           giftId,
           giftIcon: safeIcon,
           giftName: safeGiftName
+        };
+        if (!Array.isArray(room.recentGifts)) room.recentGifts = [];
+        room.recentGifts.push(giftEvent);
+        if (room.recentGifts.length > 20) room.recentGifts = room.recentGifts.slice(-20);
+
+        roomManager.broadcastToRoom(room, {
+          type: action === 'send_gift' ? 'table_gift' : 'tea_treat',
+          ...giftEvent
         }, ws);
         return;
       }
