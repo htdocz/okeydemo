@@ -1672,7 +1672,7 @@ const server = http.createServer(async (req, res) => {
     const roomId = (parsedUrl.searchParams.get('roomId') || '').trim();
     const spectate = parsedUrl.searchParams.get('spectate') === '1';
     const result = roomManager.handlePlayerGameActionByUserId(user.id, roomId, { move: 'request_sync', spectate });
-    return sendJson(res, result.success ? 200 : 404, result);
+    return sendJson(res, result.success ? 200 : 404, result, { 'Cache-Control': 'no-store, no-cache, must-revalidate' });
   }
 
   // HTTP Davet Gönderme (WS kopuk veya proxy engellese bile daveti KALICI olarak ulaştırır!)
@@ -1834,6 +1834,42 @@ const server = http.createServer(async (req, res) => {
       giftCounts: updatedU?.giftCounts || {},
       ownedItems: updatedU?.ownedItems || []
     });
+  }
+
+  // HTTP Masa İçi Sohbet Gönderme (WS kopuk olsa bile karşı tarafta %100 düşer!)
+  if (pathname === '/api/rooms/chat' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const cleanMsg = authManager.sanitizeInput(body.message || '').trim();
+    if (!cleanMsg || cleanMsg.length > 150) {
+      return sendJson(res, 400, { success: false, reason: 'Mesaj 1-150 karakter arasında olmalıdır.' });
+    }
+    const room = roomManager.getRoom(body.roomId);
+    if (!room) return sendJson(res, 404, { success: false, reason: 'Masa bulunamadı.' });
+    const senderName = user.display_name || user.username;
+    dbManager.saveChatLog(user.id, senderName, room.id, cleanMsg);
+
+    const chatItem = {
+      id: body.msgId || `rc_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+      msgId: body.msgId || null,
+      ts: Date.now(),
+      senderId: user.id,
+      sender: senderName,
+      message: cleanMsg,
+      isSystem: false,
+      timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+    };
+    if (!Array.isArray(room.recentChats)) room.recentChats = [];
+    room.recentChats.push(chatItem);
+    if (room.recentChats.length > 40) room.recentChats = room.recentChats.slice(-40);
+
+    roomManager.broadcastToRoom(room, {
+      type: 'chat_message',
+      ...chatItem
+    });
+    return sendJson(res, 200, { success: true, item: chatItem });
   }
 
   // Tek İstekle Canlı Lobi Senkronu (2.5sn otomatik: Odalar + Online Sayacı + Lobi Sohbet + Duyurular — F5'SİZ!)
@@ -3270,13 +3306,23 @@ wsServer.on('connection', (ws, req) => {
 
         const room = roomManager.getRoom(roomId);
         if (room && (room.clients.has(ws) || room.spectators.has(ws))) {
-          roomManager.broadcastToRoom(room, {
-            type: 'chat_message',
+          const chatItem = {
+            id: data.msgId || `rc_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+            msgId: data.msgId || null,
+            ts: Date.now(),
+            senderId: currentUser.id,
             sender: senderName,
             message: cleanMsg,
-            msgId: data.msgId || null,
             isSystem: false,
             timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+          };
+          if (!Array.isArray(room.recentChats)) room.recentChats = [];
+          room.recentChats.push(chatItem);
+          if (room.recentChats.length > 40) room.recentChats = room.recentChats.slice(-40);
+
+          roomManager.broadcastToRoom(room, {
+            type: 'chat_message',
+            ...chatItem
           }, ws);
         }
         return;

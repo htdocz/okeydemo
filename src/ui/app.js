@@ -3016,14 +3016,16 @@ class AppController {
       this._httpSyncInFlight = true;
       try {
         const specQ = this.isSpectator ? '&spectate=1' : '';
-        const res = await fetch(`/api/rooms/state?roomId=${encodeURIComponent(this.currentRoom.id)}${specQ}`, {
-          headers: { 'Authorization': `Bearer ${this.authToken}` }
+        const res = await fetch(`/api/rooms/state?roomId=${encodeURIComponent(this.currentRoom.id)}${specQ}&_t=${Date.now()}`, {
+          headers: { 'Authorization': `Bearer ${this.authToken}` },
+          cache: 'no-store'
         });
         if (!res.ok) return;
         const d = await res.json();
         if (d.success) {
           if (d.seats) this.updateTableSeats(d.seats);
           if (Array.isArray(d.recentGifts)) this.processRecentRoomGifts(d.recentGifts);
+          if (Array.isArray(d.recentChats)) this.processRecentRoomChats(d.recentChats);
           if (d.gameState) {
             this.isServerAuthoritative = true;
             this.applyServerGameState(d.gameState, 'http_sync', d);
@@ -3293,6 +3295,9 @@ class AppController {
 
     if (Array.isArray(state.recentGifts)) {
       this.processRecentRoomGifts(state.recentGifts);
+    }
+    if (Array.isArray(state.recentChats)) {
+      this.processRecentRoomChats(state.recentChats);
     }
 
     // HTTP yedek modunda veya WS kaçırıldığında el bitişini (taş bitmesi dahil) KESİNLİKLE göster + bakiye yenile!
@@ -4565,7 +4570,7 @@ class AppController {
     this.addChatMessage(sender, cleanText);
     this.showChatBubble(sender, cleanText, 0);
 
-    // 2. Canlı sunucuya ve odadaki diğer oyunculara WebSocket ile ilet
+    // 2. Canlı sunucuya ve odadaki diğer oyunculara WebSocket ile ilet; WS kopuksa HTTP /api/rooms/chat ile %100 ilet!
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({
         action: 'send_chat',
@@ -4574,6 +4579,16 @@ class AppController {
         msgId,
         roomId: this.currentRoom?.id || 'LAL2Y6'
       }));
+    } else if (this.authToken && this.currentRoom?.id) {
+      fetch('/api/rooms/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+        body: JSON.stringify({
+          roomId: this.currentRoom.id,
+          message: cleanText,
+          msgId
+        })
+      }).catch(() => {});
     }
 
     // 3. Bot antrenman masasındaysak botlardan biri doğal karşılık versin
@@ -7371,6 +7386,20 @@ class AppController {
         }, 1400 + idx * 700);
       }
     });
+  }
+
+  processRecentRoomChats(chats = []) {
+    if (!Array.isArray(chats) || chats.length === 0) return;
+    if (!this.sentMessageIds) this.sentMessageIds = new Set();
+    const myId = Number(this.currentUser?.id || 0);
+    for (const c of chats) {
+      const cid = c.msgId || c.id;
+      if (!cid || this.sentMessageIds.has(cid)) continue;
+      this.sentMessageIds.add(cid);
+      if (myId && Number(c.senderId) === myId) continue; // Gönderen zaten kendi ekranında gördü
+      this.addChatMessage(c.sender || 'Oyuncu', c.message || '');
+      this.showChatBubble(c.sender || 'Oyuncu', c.message || '');
+    }
   }
 
   processRecentRoomGifts(gifts = []) {

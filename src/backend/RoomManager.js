@@ -556,6 +556,7 @@ class RoomManager {
       isRoundOver: !!game.isRoundOver,
       lastRoundSummary: room.lastRoundSummary || null,
       recentGifts: Array.isArray(room.recentGifts) ? room.recentGifts.filter(g => Date.now() - g.ts < 20000) : [],
+      recentChats: Array.isArray(room.recentChats) ? room.recentChats.slice(-40) : [],
       gostergeClaimed: !!game.gostergeClaimed,
       rules: game.rules || room.rules || {},
       seats: room.seats.map((s, idx) => s ? {
@@ -666,6 +667,7 @@ class RoomManager {
           isSpectator: seat < 0 || !!data.spectate,
           seats: room.seats,
           recentGifts: Array.isArray(room.recentGifts) ? room.recentGifts.filter(g => Date.now() - g.ts < 20000) : [],
+          recentChats: Array.isArray(room.recentChats) ? room.recentChats.slice(-40) : [],
           roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
           gameState: null
         };
