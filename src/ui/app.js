@@ -3160,7 +3160,9 @@ class AppController {
         totalRounds: state.totalRounds || 5,
         isEsli: !!state.rules?.isEsli,
         gameType: state.rules?.gameType || '101',
-        history: [],
+        roundHistory: Array.isArray(state.roundHistory) ? state.roundHistory : [],
+        history: Array.isArray(state.roundHistory) ? state.roundHistory : [],
+        currentRoundPenalties: Array.isArray(state.currentRoundPenalties) ? state.currentRoundPenalties : [0, 0, 0, 0],
         isGameOver: () => (state.currentRound || 1) >= (state.totalRounds || 5),
         getOverallWinner: () => {
           const isDuz = state.rules?.gameType === 'duz';
@@ -3284,8 +3286,14 @@ class AppController {
     this.renderAll(isFreshDeal);
 
     // HTTP yedek modunda veya WS kaçırıldığında el bitişini (taş bitmesi dahil) KESİNLİKLE göster + bakiye yenile!
-    if (isFreshDeal && !state.isRoundOver) {
+    if (!state.isRoundOver) {
       this._lastShownRoundEndKey = null;
+      if (this._autoNextRoundCountdownTimer) {
+        clearInterval(this._autoNextRoundCountdownTimer);
+        this._autoNextRoundCountdownTimer = null;
+      }
+      document.getElementById('modal-victory-celebration')?.classList.remove('open');
+      this.stopCelebrationConfetti();
     }
     if (state.isRoundOver && state.lastRoundSummary) {
       const sum = state.lastRoundSummary;
@@ -6438,10 +6446,10 @@ class AppController {
 
   openScoreboardModal() {
     const body = document.getElementById('scoreboard-table-body');
-    if (!body) return;
+    if (!body || !this.game || !this.game.scoreboard) return;
     body.innerHTML = '';
 
-    const history = this.game.scoreboard.roundHistory;
+    const history = this.game.scoreboard.roundHistory || this.game.scoreboard.history || [];
     history.forEach(r => {
       const isDraw = r.isDraw || r.finishType === 'draw' || !r.winnerName;
       const tr = document.createElement('tr');
@@ -6498,9 +6506,10 @@ class AppController {
     // Skor tablosu geçmişini de doldur ki "Skor Tablosu"na basınca anında tüm el skorları görünsün!
     if (this.game && this.game.scoreboard && Array.isArray(data.roundScores)) {
       const rNo = data.round || this.game.scoreboard.currentRound || 1;
-      const alreadyLogged = (this.game.scoreboard.history || []).some(h => h.round === rNo);
+      if (!Array.isArray(this.game.scoreboard.roundHistory)) this.game.scoreboard.roundHistory = [];
+      const alreadyLogged = this.game.scoreboard.roundHistory.some(h => h.round === rNo);
       if (!alreadyLogged) {
-        this.game.scoreboard.history.push({
+        this.game.scoreboard.roundHistory.push({
           round: rNo,
           roundScores: data.roundScores,
           totalScores: data.totalScores || this.game.scoreboard.totalScores || [0, 0, 0, 0],
@@ -6510,7 +6519,6 @@ class AppController {
       if (Array.isArray(data.totalScores)) {
         this.game.scoreboard.totalScores = [...data.totalScores];
       }
-      try { this.renderScoreboardModal?.(); } catch (e) {}
     }
     const ribbonEl = document.getElementById('celebration-ribbon');
     const titleEl = document.getElementById('celebration-winner-title');
@@ -6591,27 +6599,41 @@ class AppController {
     const isOnlineMultiplayer = this.currentRoom && this.currentRoom.rules?.opponentType !== 'bots';
     const isHost = this.isRoomHost || (this.currentRoom && this.currentUser && this.currentRoom.createdBy === this.currentUser.id);
 
-    // Buton aksiyonlarını bağla
+    // 7 Saniye Otomatik Yeni El Geri Sayımı (Ekrandaki bildirim kaybolup yeni el otomatik başlar!)
+    if (this._autoNextRoundCountdownTimer) {
+      clearInterval(this._autoNextRoundCountdownTimer);
+      this._autoNextRoundCountdownTimer = null;
+    }
+    let autoSecs = 7;
     const btnContinue = document.getElementById('btn-celebration-continue');
-    if (btnContinue) {
-      if (isGameOver) {
-        btnContinue.textContent = 'Lobiye Dön';
-        btnContinue.disabled = false;
-      } else if (isOnlineMultiplayer && !isHost) {
-        btnContinue.textContent = '⏳ Oda Sahibi Bekleniyor...';
-        btnContinue.disabled = true;
+    const updateAutoLabel = () => {
+      if (!btnContinue) return;
+      btnContinue.disabled = false;
+      btnContinue.textContent = `▶ Yeni El (${autoSecs}s)`;
+    };
+    updateAutoLabel();
+    this._autoNextRoundCountdownTimer = setInterval(() => {
+      autoSecs--;
+      if (autoSecs > 0) {
+        updateAutoLabel();
       } else {
-        btnContinue.textContent = isOnlineMultiplayer ? '▶ Sonraki Eli Başlat' : 'Sonraki El';
-        btnContinue.disabled = false;
-      }
-      btnContinue.onclick = () => {
-        if (isGameOver) {
-          this.stopCelebrationConfetti();
-          modal.classList.remove('open');
-          this.leaveTableToLobby();
-        } else {
+        clearInterval(this._autoNextRoundCountdownTimer);
+        this._autoNextRoundCountdownTimer = null;
+        modal.classList.remove('open');
+        document.getElementById('modal-scoreboard')?.classList.remove('open');
+        this.stopCelebrationConfetti();
+        if (!isOnlineMultiplayer && this.game && this.game.isRoundOver) {
           this.handleNextRoundRequest();
         }
+      }
+    }, 1000);
+    if (btnContinue) {
+      btnContinue.onclick = () => {
+        if (this._autoNextRoundCountdownTimer) {
+          clearInterval(this._autoNextRoundCountdownTimer);
+          this._autoNextRoundCountdownTimer = null;
+        }
+        this.handleNextRoundRequest();
       };
     }
 
@@ -9503,6 +9525,9 @@ class AppController {
         if (res.ok && d.success && d.item) {
           if (inp) inp.value = '';
           this.appendLobbyChatMessage(d.item);
+          this._lastLobbyChatSig = '';
+          const box = document.getElementById('lobby-chat-messages');
+          if (box) box.scrollTop = box.scrollHeight;
           if (!isAdmin) {
             const cd = (this.lobbyChatSettings?.cooldownSec || 15) * 1000;
             this.lobbyChatCooldownUntil = Date.now() + cd;
@@ -10316,7 +10341,7 @@ class AppController {
       this._liveLobbySyncBusy = true;
       try {
         const headers = this.authToken ? { 'Authorization': `Bearer ${this.authToken}` } : {};
-        const res = await fetch('/api/live/lobby-sync', { headers });
+        const res = await fetch(`/api/live/lobby-sync?_t=${Date.now()}`, { headers, cache: 'no-store' });
         if (!res.ok) return;
         const d = await res.json();
         if (!d || !d.success) return;

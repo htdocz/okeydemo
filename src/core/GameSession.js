@@ -579,13 +579,14 @@ export class GameSession {
 
     const isWin = this.hands[playerIndex].length === 0;
 
-    // Kural Kontrolleri: (Sadece 101 Okey, cezalı modda ve oyun bitişi değilse!)
-    if (!isDuz && this.rules.hasPenalties && !isWin) {
+    // Kural Kontrolleri: (Sadece 101 Okey, cezalı modda [varsayılan AÇIK] ve oyun bitişi değilse!)
+    if (!isDuz && this.rules?.hasPenalties !== false && !isWin) {
+      const canStealAny = Array.isArray(this.tableMelds) && this.tableMelds.some(m => MeldValidator.canStealOkey(tile, m, this.deck.okeyInfo).canSteal);
       if (tile.isOkey) {
         // 1. Yana Okey atma kontrolü
         this.applyPenalty(playerIndex, 101, 'Yana Okey Atma');
-      } else if (MeldValidator.isTilePlayableOnTable(tile, this.tableMelds, this.deck.okeyInfo)) {
-        // 2. İşlek taş atma kontrolü
+      } else if (MeldValidator.isTilePlayableOnTable(tile, this.tableMelds, this.deck.okeyInfo) || canStealAny) {
+        // 2. İşlek taş atma kontrolü (+101 Ceza!)
         this.applyPenalty(playerIndex, 101, 'İşlek Taş Atma');
       }
     }

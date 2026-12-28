@@ -1793,7 +1793,7 @@ const server = http.createServer(async (req, res) => {
         cooldownSec: parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15
       },
       announcements: dbManager.getAnnouncements(10)
-    });
+    }, { 'Cache-Control': 'no-store, no-cache, must-revalidate' });
   }
 
   // Oyuncu Herkese Açık Profil Özeti (Masa içi tıklama kartı için)

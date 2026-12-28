@@ -447,9 +447,13 @@ class RoomManager {
     this.notifyLobby();
   }
 
-  // Oda Sahibinin Yeni / Sonraki Eli Başlatması
+  // Oda Sahibinin veya 7sn Otomatik Zamanlayıcının Sonraki Eli Başlatması
   startNextRound(room) {
     if (!room) return { round: 1, indicator: null, activePlayer: 0 };
+    if (room._autoNextRoundTimer) {
+      clearTimeout(room._autoNextRoundTimer);
+      room._autoNextRoundTimer = null;
+    }
     if (!room.game) {
       this.startRoomGame(room);
       return {
@@ -459,7 +463,17 @@ class RoomManager {
       };
     }
 
+    // Eğer tüm eller bittiyse (örn. 1/1 veya 5/5 tamamlandıysa) çeteleyi sıfırlayıp yeni maç başlat!
+    if (room.game.scoreboard?.isGameOver?.()) {
+      const isDuz = room.game.rules?.gameType === 'duz';
+      room.game.scoreboard.currentRound = 1;
+      room.game.scoreboard.totalScores = isDuz ? [20, 20, 20, 20] : [0, 0, 0, 0];
+      room.game.scoreboard.roundHistory = [];
+      room.game.scoreboard.currentRoundPenalties = [0, 0, 0, 0];
+    }
+
     room.lastRoundSummary = null;
+    room.lastActivityAt = Date.now();
     room.game.startRound();
     room.isGameRunning = true;
     this.broadcastGameState(room, 'round_start');
@@ -535,6 +549,8 @@ class RoomManager {
       currentMinScore: game.currentMinScore || 101,
       currentMinPairs: game.currentMinPairs || 5,
       totalScores: [...(game.scoreboard?.totalScores || [0, 0, 0, 0])],
+      roundHistory: Array.isArray(game.scoreboard?.roundHistory) ? game.scoreboard.roundHistory : [],
+      currentRoundPenalties: [...(game.scoreboard?.currentRoundPenalties || [0, 0, 0, 0])],
       currentRound: game.scoreboard?.currentRound || 1,
       totalRounds: game.rules?.totalRounds || 5,
       isRoundOver: !!game.isRoundOver,
@@ -1457,6 +1473,27 @@ class RoomManager {
         type: 'round_end',
         ...roundSummary
       });
+
+      // 7 Saniye Sonra Otomatik Yeni El Başlat (Kimsenin basmasına gerek kalmadan oyun akıcı devam eder!)
+      if (room._autoNextRoundTimer) {
+        clearTimeout(room._autoNextRoundTimer);
+        room._autoNextRoundTimer = null;
+      }
+      room._autoNextRoundTimer = setTimeout(() => {
+        room._autoNextRoundTimer = null;
+        if (!this.rooms.has(room.id) || !room.game || !room.game.isRoundOver) return;
+        const hasAnyHuman = room.seats.some(s => s && !s.isBot);
+        if (!hasAnyHuman) return;
+        const resNext = this.startNextRound(room);
+        this.broadcastToRoom(room, {
+          type: 'next_round_started',
+          autoStarted: true,
+          round: resNext.round,
+          seats: room.seats,
+          indicator: resNext.indicator,
+          activePlayer: resNext.activePlayer
+        });
+      }, 7000);
     });
   }
 }
