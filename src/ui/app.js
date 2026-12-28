@@ -220,6 +220,7 @@ class AppController {
 
   promptAuthGateway() {
     this.currentUser = null;
+    this.clearIdleTimers?.();
     const authView = document.getElementById('auth-view');
     const lobbyView = document.getElementById('lobby-view');
     const tableView = document.getElementById('table-view');
@@ -281,9 +282,10 @@ class AppController {
         this.connectWebSocket();
       }
     }
-    if (this.lobbyChatSettings) this.applyLobbyChatSettings(this.lobbyChatSettings);
     if (typeof this.refreshLobbyChat === 'function') this.refreshLobbyChat();
     if (typeof this.checkUnreadSupportTickets === 'function') this.checkUnreadSupportTickets();
+    // Giriş yapıldığı anda 5 dakikalık hareketsizlik sayacını temiz sıfırdan başlat
+    this.bumpIdleActivity?.();
     const avatarPath = this.getAvatarUrl(user.avatar);
 
     // Zorunlu Auth Gateway ekranını gizle, Lobi ekranını aç
@@ -2679,8 +2681,7 @@ class AppController {
   joinTable(room, asSpectator = false, asPartner = false) {
     this.afkTimeoutCount = 0;
     this.afkStartedAt = null;
-    this._lastActivityAt = Date.now();
-    this._idleWarningShown = false;
+    this.bumpIdleActivity?.();
     document.body.classList.add('in-table-mode');
     this.syncTvDockPlacement?.();
     if (!this.currentUser) {
@@ -9687,19 +9688,7 @@ class AppController {
 
     this.refreshLobbyChat = async () => {
       try {
-        const [cRes, tvRes] = await Promise.all([fetch('/api/lobby-chat'), fetch('/api/tv/status')]);
-        const cD = await cRes.json();
-        if (cD.success) {
-          if (cD.settings) this.applyLobbyChatSettings(cD.settings);
-          const box = document.getElementById('lobby-chat-messages');
-          if (box) {
-            box.innerHTML = '';
-            (cD.messages || []).forEach(m => this.appendLobbyChatMessage(m));
-            if ((cD.messages || []).length === 0) {
-              box.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>';
-            }
-          }
-        }
+        const tvRes = await fetch('/api/tv/status');
         const tvD = await tvRes.json();
         if (tvD.success && tvD.tv) this.applyTvBroadcast(tvD.tv);
       } catch (e) {}
@@ -10561,28 +10550,6 @@ class AppController {
           this.renderRoomsGrid(d.rooms);
         }
 
-        // 3. Lobi Genel Sohbet (F5'siz anlık güncelleme!)
-        if (Array.isArray(d.lobbyChat)) {
-          const sig = d.lobbyChat.map(m => m.id).join(',');
-          if (sig !== this._lastLobbyChatSig) {
-            this._lastLobbyChatSig = sig;
-            const box = document.getElementById('lobby-chat-messages');
-            if (box) {
-              const wasAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 60;
-              box.innerHTML = '';
-              if (d.lobbyChat.length === 0) {
-                box.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>';
-              } else {
-                d.lobbyChat.forEach(m => this.appendLobbyChatMessage(m));
-              }
-              if (wasAtBottom) box.scrollTop = box.scrollHeight;
-            }
-          }
-        }
-        if (d.lobbyChatSettings) {
-          this.applyLobbyChatSettings?.(d.lobbyChatSettings);
-        }
-
         // 4. Duyuru & Haber Tahtası (F5'siz anlık güncelleme!)
         if (Array.isArray(d.announcements)) {
           const aSig = d.announcements.map(a => `${a.id}:${a.title}`).join('|');
@@ -11295,55 +11262,123 @@ class AppController {
     }, 10000);
   }
 
+  clearIdleTimers() {
+    if (this._idleWarnTimer) {
+      clearTimeout(this._idleWarnTimer);
+      this._idleWarnTimer = null;
+    }
+    if (this._idleLogoutTimer) {
+      clearTimeout(this._idleLogoutTimer);
+      this._idleLogoutTimer = null;
+    }
+    this._idleWarningShown = false;
+  }
+
+  triggerIdleLogout() {
+    this.clearIdleTimers();
+    if (!this.currentUser || !this.authToken) return;
+    const tok = this.authToken;
+    if (tok) {
+      fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
+    }
+    if (this.currentRoom) this.leaveTableToLobby?.();
+    this.authToken = null;
+    this.currentUser = null;
+    localStorage.removeItem('token');
+    localStorage.removeItem('okey_auth_token');
+    try { this.ws?.close(); } catch (e) {}
+    this.ws = null;
+    this.stopHttpGameSyncFallback?.();
+    if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
+    this.showIdleLogoutModal('5 dakika boyunca herhangi bir işlem yapmadığınız için güvenliğiniz amacıyla oturumunuz otomatik olarak kapatıldı. Devam etmek için lütfen tekrar giriş yapınız.');
+  }
+
+  scheduleIdleTimers(elapsedMs = 0) {
+    this.clearIdleTimers();
+    if (!this.currentUser || !this.authToken) return;
+
+    const WARN_MS = 270000;   // Tam 4 dk 30 sn
+    const LOGOUT_MS = 300000; // Tam 5 dk 00 sn
+
+    const remainingLogout = LOGOUT_MS - elapsedMs;
+    if (remainingLogout <= 0) {
+      this.triggerIdleLogout();
+      return;
+    }
+
+    const remainingWarn = WARN_MS - elapsedMs;
+    if (remainingWarn > 0) {
+      this._idleWarnTimer = setTimeout(() => {
+        if (!this.currentUser || !this.authToken) return;
+        const realIdle = Date.now() - (this._lastActivityAt || Date.now());
+        if (realIdle >= WARN_MS - 1500 && !this._idleWarningShown) {
+          this._idleWarningShown = true;
+          this.showToast('⏱️ 30 saniye içinde işlem yapmazsanız otomatik çıkış yapılacaktır!');
+        }
+      }, remainingWarn);
+    }
+
+    this._idleLogoutTimer = setTimeout(() => {
+      if (!this.currentUser || !this.authToken) return;
+      const realIdle = Date.now() - (this._lastActivityAt || Date.now());
+      if (realIdle >= LOGOUT_MS - 1500) {
+        this.triggerIdleLogout();
+      } else {
+        // Arada aktivite olmuşsa tam kalan süre kadar tekrar kur (asla erken patlama!)
+        this.scheduleIdleTimers(realIdle);
+      }
+    }, remainingLogout);
+  }
+
+  bumpIdleActivity() {
+    this._lastActivityAt = Date.now();
+    this._idleWarningShown = false;
+    if (this.currentUser && this.authToken) {
+      this.scheduleIdleTimers(0);
+    } else {
+      this.clearIdleTimers();
+    }
+  }
+
   startIdleAutoLogout() {
-    if (this._idleTrackerStarted) return;
+    if (this._idleTrackerStarted) {
+      this.bumpIdleActivity();
+      return;
+    }
     this._idleTrackerStarted = true;
     this._lastActivityAt = Date.now();
     this._idleWarningShown = false;
 
-    const bump = () => {
-      this._lastActivityAt = Date.now();
-      this._idleWarningShown = false;
-    };
-    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => {
-      document.addEventListener(ev, bump, { passive: true });
+    const onActive = () => this.bumpIdleActivity();
+    // capture: true sayesinde stopPropagation() yapan butonlar ve taş sürükleme hareketleri de dahil HİÇBİR aktivite kaçmaz!
+    ['pointerdown', 'mousedown', 'click', 'keydown', 'touchstart', 'touchmove', 'dragstart', 'wheel', 'input', 'scroll'].forEach(ev => {
+      document.addEventListener(ev, onActive, { capture: true, passive: true });
     });
-    let lastMove = 0;
-    document.addEventListener('mousemove', () => {
-      const now = Date.now();
-      if (now - lastMove > 5000) { lastMove = now; bump(); }
-    }, { passive: true });
 
-    const WARN_MS = 4.5 * 60 * 1000; // 4 dk 30 sn
-    const LOGOUT_MS = 5 * 60 * 1000; // 5 dk tam hareketsizlik
-    this._idleCheckInterval = setInterval(() => {
-      if (!this.currentUser || !this.authToken) {
-        this._lastActivityAt = Date.now();
-        return;
+    let lastMoveTs = 0;
+    const onMove = () => {
+      const now = Date.now();
+      if (now - lastMoveTs > 2000) {
+        lastMoveTs = now;
+        this.bumpIdleActivity();
       }
-      const idle = Date.now() - (this._lastActivityAt || Date.now());
-      if (idle >= LOGOUT_MS) {
-        const tok = this.authToken;
-        if (tok) {
-          fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
+    };
+    document.addEventListener('pointermove', onMove, { capture: true, passive: true });
+    document.addEventListener('mousemove', onMove, { capture: true, passive: true });
+
+    // Sekme arka plandan öne gelince gerçek geçen süreyi doğrula (tarayıcı timer throttling koruması)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.currentUser && this.authToken) {
+        const elapsed = Date.now() - (this._lastActivityAt || Date.now());
+        if (elapsed >= 300000) {
+          this.triggerIdleLogout();
+        } else {
+          this.scheduleIdleTimers(elapsed);
         }
-        if (this.currentRoom) this.leaveTableToLobby?.();
-        this.authToken = null;
-        this.currentUser = null;
-        localStorage.removeItem('token');
-        localStorage.removeItem('okey_auth_token');
-        try { this.ws?.close(); } catch (e) {}
-        this.ws = null;
-        this.stopHttpGameSyncFallback?.();
-        if (this._notifSyncTimer) { clearInterval(this._notifSyncTimer); this._notifSyncTimer = null; }
-        this.showIdleLogoutModal('5 dakika boyunca herhangi bir işlem yapmadığınız için güvenliğiniz amacıyla oturumunuz otomatik olarak kapatıldı. Devam etmek için lütfen tekrar giriş yapınız.');
-        this._lastActivityAt = Date.now();
-        this._idleWarningShown = false;
-      } else if (idle >= WARN_MS && !this._idleWarningShown) {
-        this._idleWarningShown = true;
-        this.showToast('⏱️ 30 saniye içinde işlem yapmazsanız otomatik çıkış yapılacaktır!');
       }
-    }, 10000);
+    });
+
+    this.bumpIdleActivity();
   }
 
   showIdleLogoutModal(messageText) {
