@@ -416,6 +416,7 @@ class DatabaseManager {
       ['daily_bonus_chips', '50000'],
       ['daily_bonus_diamonds', '50'],
       ['rake_percent', '3'],
+      ['room_leave_behavior', 'cancel_refund'],
       ['total_commission_chips', '0'],
       ['site_name', 'HancıOkey'],
       ['maintenance_mode', 'false'],

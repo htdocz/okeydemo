@@ -874,6 +874,13 @@
                 <label>Masa Komisyon Oranı (% Rake — Varsayılan %3)</label>
                 <input type="number" class="form-control" id="setting-rake-percent" value="3" min="0" max="20" step="0.5" required>
               </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label style="color: #fbbf24; font-weight: 800;">🚪 Oyun Sırasında Bir Oyuncu Masadan Kalkarsa</label>
+                <select class="form-control" id="setting-room-leave-behavior">
+                  <option value="cancel_refund">Masa Bozulsun — Çıkanın parası yansın, kalan oyuncuların parası iade edilsin</option>
+                  <option value="continue_with_bot">Botlarla Devam Edilsin — Çıkanın parası yansın, yerine bot geçip oyun devam etsin</option>
+                </select>
+              </div>
               <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 14px; margin-top: 6px;">
                 <label style="color: #38bdf8; font-weight: 800;">🌐 Domain & Sosyal Giriş (Google / Facebook OAuth 2.0)</label>
                 <input type="text" class="form-control" id="setting-app-domain" placeholder="Örn: https://okeyoyna.com (Boş bırakılırsa otomatik algılanır)">
@@ -2012,6 +2019,7 @@
             setVal('setting-vip-multiplier', s.settings.vip_multiplier);
             setVal('setting-turn-timer', s.settings.turn_timer);
             setVal('setting-rake-percent', s.settings.rake_percent);
+            setVal('setting-room-leave-behavior', s.settings.room_leave_behavior || 'cancel_refund');
             setVal('setting-app-domain', s.settings.app_domain);
             setVal('setting-google-client-id', s.settings.google_client_id);
             setVal('setting-google-client-secret', s.settings.google_client_secret);
@@ -2472,6 +2480,7 @@
         vip_multiplier: document.getElementById('setting-vip-multiplier').value,
         turn_timer: document.getElementById('setting-turn-timer').value,
         rake_percent: document.getElementById('setting-rake-percent').value,
+        room_leave_behavior: document.getElementById('setting-room-leave-behavior')?.value || 'cancel_refund',
         app_domain: document.getElementById('setting-app-domain').value.trim(),
         google_client_id: document.getElementById('setting-google-client-id').value.trim(),
         google_client_secret: document.getElementById('setting-google-client-secret').value.trim(),

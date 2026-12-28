@@ -2243,6 +2243,8 @@ class AppController {
     } else if (msg.type === 'pregame_countdown') {
       if (msg.seats) this.updateTableSeats(msg.seats);
       this.updatePreGameCountdownUI(msg.countdownEndAt, msg.readySeats || []);
+    } else if (msg.type === 'game_aborted') {
+      this.handleGameAborted(msg);
     } else if (msg.type === 'room_update') {
       if (this.currentRoom && this.currentRoom.id === msg.roomId && msg.room) {
         this.currentRoom = { ...this.currentRoom, ...msg.room };
@@ -3035,6 +3037,9 @@ class AppController {
             this.isServerAuthoritative = true;
             this.applyServerGameState(d.gameState, 'http_sync', d);
           } else {
+            if (d.lastGameAborted) {
+              this.handleGameAborted({ ...d.lastGameAborted, seats: d.seats });
+            }
             this.updatePreGameCountdownUI(d.countdownEndAt || null, d.readySeats || []);
           }
         }
@@ -3050,6 +3055,50 @@ class AppController {
       this._httpSyncTimer = null;
     }
     this._httpSyncInFlight = false;
+  }
+
+  handleGameAborted(info) {
+    if (!info) return;
+    const abortKey = String(info.id || info.timestamp || info.message || '');
+    if (abortKey && this._lastHandledAbortId === abortKey) return;
+    this._lastHandledAbortId = abortKey;
+
+    this.game = null;
+    this.serverState = null;
+    this.isServerAuthoritative = false;
+    this._lastShownRoundEndKey = null;
+    this.updatePreGameCountdownUI(null, []);
+
+    document.getElementById('modal-victory-celebration')?.classList.remove('open');
+    document.getElementById('modal-scoreboard')?.classList.remove('open');
+    if (typeof this.stopCelebrationConfetti === 'function') this.stopCelebrationConfetti();
+
+    // Masa üzerindeki taşları ve ıstakayı temizle
+    const rackTop = document.getElementById('rack-row-0');
+    const rackBot = document.getElementById('rack-row-1');
+    if (rackTop) rackTop.innerHTML = '';
+    if (rackBot) rackBot.innerHTML = '';
+    const meldsArea = document.getElementById('table-melds-area');
+    if (meldsArea) meldsArea.innerHTML = '';
+    for (let i = 0; i < 4; i++) {
+      const dp = document.getElementById(`discard-pile-${i}`);
+      if (dp) dp.innerHTML = '';
+    }
+
+    if (info.seats) this.updateTableSeats(info.seats);
+    const btnFillBots = document.getElementById('btn-host-fill-bots');
+    if (btnFillBots && this.isRoomHost) {
+      btnFillBots.style.display = 'inline-flex';
+      btnFillBots.disabled = false;
+      btnFillBots.textContent = '🤖 Botlarla Başlat';
+    }
+
+    const msgText = info.message || 'Bir oyuncu masadan ayrıldığı için oyun bozuldu. Kalan oyuncuların bahsi iade edildi.';
+    this.showToast(`⚠️ ${msgText}`, true);
+    if (typeof this.appendTableChat === 'function') {
+      this.appendTableChat('Sistem', msgText, true);
+    }
+    this.refreshCurrentUserBalance?.();
   }
 
   applyServerGameState(state, eventName = 'sync', meta = {}) {

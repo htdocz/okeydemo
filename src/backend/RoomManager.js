@@ -492,11 +492,16 @@ class RoomManager {
     this.cancelPreGameCountdown(room);
     room.lastActivityAt = Date.now();
     room.lastRoundSummary = null;
+    room.lastGameAborted = null;
+    room.stakePaidUsers = new Set();
 
-    // Gerçek oyuncuların çip bahsini düş
+    // Gerçek oyuncuların çip bahsini düş ve ödeyenleri kaydet (iade/yanma takibi)
     for (const seat of room.seats) {
       if (seat && !seat.isBot && seat.dbId) {
-        dbManager.updateUserChips(seat.dbId, -room.stake);
+        if (room.stake > 0) {
+          dbManager.updateUserChips(seat.dbId, -room.stake);
+          room.stakePaidUsers.add(Number(seat.dbId));
+        }
       }
     }
 
@@ -758,6 +763,7 @@ class RoomManager {
           readySeats: room.readySeats ? Array.from(room.readySeats) : [],
           recentGifts: Array.isArray(room.recentGifts) ? room.recentGifts.filter(g => Date.now() - g.ts < 20000) : [],
           recentChats: Array.isArray(room.recentChats) ? room.recentChats.slice(-40) : [],
+          lastGameAborted: room.lastGameAborted || null,
           roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
           gameState: null
         };
@@ -1274,34 +1280,129 @@ class RoomManager {
       }
 
       if (leftSeatIndex !== -1) {
-        leftPlayerName = room.seats[leftSeatIndex]?.name || clientInfo?.username || 'Bir oyuncu';
+        const leftSeatObj = room.seats[leftSeatIndex];
+        leftPlayerName = leftSeatObj?.display_name || leftSeatObj?.name || clientInfo?.username || 'Bir oyuncu';
+        const leftUserId = leftSeatObj?.dbId || clientInfo?.userId || userId;
+        const sysSettings = dbManager.getSettings() || {};
+        const leaveBehavior = (sysSettings.room_leave_behavior === 'continue_with_bot') ? 'continue_with_bot' : 'cancel_refund';
 
         if (room.isGameRunning) {
-          // Oyun devam ederken çıkarsa veya tarayıcıyı kapatırsa yerine otomatik bot ata
-          room.seats[leftSeatIndex] = {
-            id: `bot_${leftSeatIndex}`,
-            name: `${leftPlayerName} (Bot)`,
-            avatar: 'ali.webp',
-            level: 1,
-            isBot: true,
-            seat: leftSeatIndex
-          };
-          if (room.game) {
-            room.game.replacePlayerWithBot(leftSeatIndex, leftPlayerName);
+          // Çıkan oyuncunun bahsi her iki modda da YANAR (iade edilmez)
+          if (room.stakePaidUsers && leftUserId) {
+            room.stakePaidUsers.delete(Number(leftUserId));
+          }
+
+          if (leaveBehavior === 'cancel_refund' && !(room.game && room.game.isRoundOver)) {
+            // MASA BOZULSUN: Çıkanın parası yanar, masada kalan gerçek oyuncuların parası İADE edilir!
+            const refundedUserIds = [];
+            for (const s of room.seats) {
+              if (s && !s.isBot && s.dbId && Number(s.dbId) !== Number(leftUserId)) {
+                const shouldRefund = room.stake > 0 && (!room.stakePaidUsers || room.stakePaidUsers.has(Number(s.dbId)));
+                if (shouldRefund) {
+                  dbManager.updateUserChips(s.dbId, room.stake);
+                  refundedUserIds.push(Number(s.dbId));
+                }
+              }
+            }
+            if (room.stakePaidUsers) room.stakePaidUsers.clear();
+
+            if (room._autoNextRoundTimer) {
+              clearTimeout(room._autoNextRoundTimer);
+              room._autoNextRoundTimer = null;
+            }
+            if (room.game) {
+              try { room.game.destroy(); } catch (e) {}
+              room.game = null;
+            }
+            room.isGameRunning = false;
+            room.lastRoundSummary = null;
+            this.cancelPreGameCountdown(room);
+
+            // Ayrılan koltuğu ve bot koltuklarını temizleyip bekleme moduna al
+            room.seats[leftSeatIndex] = null;
+            for (let i = 0; i < 4; i++) {
+              if (room.seats[i] && room.seats[i].isBot) {
+                room.seats[i] = null;
+              }
+            }
+
+            const stakeTxt = Number(room.stake || 0).toLocaleString('tr-TR');
+            const abortMsg = `${leftPlayerName} masadan kalktığı için oyun bozuldu! Ayrılan oyuncunun ${stakeTxt} çipi yandı, kalan oyuncuların bahsi iade edildi.`;
+            const abortPayload = {
+              id: Date.now(),
+              leftUsername: leftPlayerName,
+              leftUserId: leftUserId ? Number(leftUserId) : null,
+              stake: room.stake,
+              refundedUserIds,
+              message: abortMsg,
+              timestamp: Date.now()
+            };
+            room.lastGameAborted = abortPayload;
+
+            if (!Array.isArray(room.recentChats)) room.recentChats = [];
+            room.recentChats.push({
+              id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              sender: 'Sistem',
+              message: abortMsg,
+              isSystem: true,
+              ts: Date.now()
+            });
+            if (room.recentChats.length > 50) room.recentChats.splice(0, room.recentChats.length - 50);
+
+            this.broadcastToRoom(room, {
+              type: 'game_aborted',
+              ...abortPayload,
+              seats: room.seats,
+              isGameRunning: false
+            });
+          } else {
+            // BOTLA DEVAM EDİLSİN: Çıkanın parası yanar, yerine bot geçip kalanlarla oyun devam eder
+            room.seats[leftSeatIndex] = {
+              id: `bot_${leftSeatIndex}`,
+              name: `${leftPlayerName} (Bot)`,
+              display_name: `${leftPlayerName} (Bot)`,
+              avatar: 'ali.webp',
+              level: 1,
+              isBot: true,
+              seat: leftSeatIndex
+            };
+            if (room.game) {
+              room.game.replacePlayerWithBot(leftSeatIndex, leftPlayerName);
+            }
+            const botMsg = `${leftPlayerName} masadan ayrıldı (bahsi yandı). Yerine bot geçti, oyun devam ediyor.`;
+            if (!Array.isArray(room.recentChats)) room.recentChats = [];
+            room.recentChats.push({
+              id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              sender: 'Sistem',
+              message: botMsg,
+              isSystem: true,
+              ts: Date.now()
+            });
+            if (room.recentChats.length > 50) room.recentChats.splice(0, room.recentChats.length - 50);
+
+            this.broadcastToRoom(room, {
+              type: 'player_left',
+              seatIndex: leftSeatIndex,
+              username: leftPlayerName,
+              replacedWithBot: true,
+              message: botMsg,
+              seats: room.seats,
+              isGameRunning: room.isGameRunning
+            });
+            this.broadcastGameState(room, 'player_left');
           }
         } else {
           // Henüz başlamadıysa koltuğu boşa çıkar ve 10sn geri sayım varsa iptal et
           room.seats[leftSeatIndex] = null;
           this.cancelPreGameCountdown(room);
+          this.broadcastToRoom(room, {
+            type: 'player_left',
+            seatIndex: leftSeatIndex,
+            username: leftPlayerName,
+            seats: room.seats,
+            isGameRunning: room.isGameRunning
+          });
         }
-
-        this.broadcastToRoom(room, {
-          type: 'player_left',
-          seatIndex: leftSeatIndex,
-          username: leftPlayerName,
-          seats: room.seats,
-          isGameRunning: room.isGameRunning
-        });
       }
 
       // 3. Masada hiç gerçek insan kalmadıysa odayı temizle
@@ -1562,6 +1663,7 @@ class RoomManager {
         winnerName: isDraw ? null : (winnerPlayer ? winnerPlayer.name : (data.winnerName || null))
       };
       room.lastRoundSummary = roundSummary;
+      if (room.stakePaidUsers) room.stakePaidUsers.clear();
 
       this.broadcastGameState(room, 'round_end');
       this.broadcastToRoom(room, {
