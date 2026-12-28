@@ -1736,6 +1736,66 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, resJoin.success ? 200 : 400, resJoin);
   }
 
+  // HTTP Masadan Ayrılma (WS kopuksa bile koltuğu anında boşaltır, lobide 2 kişi takılı kalmaz!)
+  if (pathname === '/api/rooms/leave' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    roomManager.leaveRoom(null, user.id);
+    return sendJson(res, 200, { success: true });
+  }
+
+  // HTTP Sonraki Eli Başlatma (WS kopuksa bile yeni el anında başlar!)
+  if (pathname === '/api/rooms/next-round' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const room = roomManager.getRoom(body.roomId);
+    if (!room) return sendJson(res, 404, { success: false, reason: 'Masa bulunamadı.' });
+    const isHost = room.createdBy === user.id || room.seats.some(s => s && !s.isBot && Number(s.dbId) === Number(user.id));
+    if (!isHost) {
+      return sendJson(res, 403, { success: false, reason: 'Sonraki eli sadece oda sahibi başlatabilir.' });
+    }
+    if (room.game && !room.game.isRoundOver) {
+      return sendJson(res, 400, { success: false, reason: 'Devam eden el bitmeden yeni el başlatılamaz.' });
+    }
+    const resNext = roomManager.startNextRound(room);
+    roomManager.broadcastToRoom(room, {
+      type: 'next_round_started',
+      round: resNext.round,
+      seats: room.seats,
+      indicator: resNext.indicator,
+      activePlayer: resNext.activePlayer
+    });
+    const mySeat = room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(user.id));
+    return sendJson(res, 200, {
+      success: true,
+      round: resNext.round,
+      seats: room.seats,
+      gameState: room.game ? roomManager.serializeGameStateForSeat(room, mySeat >= 0 ? mySeat : -1) : null
+    });
+  }
+
+  // Tek İstekle Canlı Lobi Senkronu (2.5sn otomatik: Odalar + Online Sayacı + Lobi Sohbet + Duyurular — F5'SİZ!)
+  if (pathname === '/api/live/lobby-sync' && req.method === 'GET') {
+    const me = authManager.authenticateRequest(req);
+    if (me) recentActiveUsers.set(me.id, Date.now());
+    const st = dbManager.getSettings();
+    return sendJson(res, 200, {
+      success: true,
+      onlineCount: getRealOnlineCount(),
+      rooms: roomManager.getPublicRooms(),
+      lobbyChat: dbManager.getLobbyChat(50),
+      lobbyChatSettings: {
+        enabled: st.lobby_chat_enabled !== 'false',
+        adminOnly: st.lobby_chat_admin_only === 'true',
+        cooldownSec: parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15
+      },
+      announcements: dbManager.getAnnouncements(10)
+    });
+  }
+
   // Oyuncu Herkese Açık Profil Özeti (Masa içi tıklama kartı için)
   if (pathname === '/api/users/public' && req.method === 'GET') {
     const reqId = parseInt(parsedUrl.searchParams.get('id') || '0', 10);
@@ -2513,6 +2573,103 @@ const server = http.createServer(async (req, res) => {
       success: true,
       enabled: st.voice_chat_enabled !== 'false',
       iceServers
+    });
+  }
+
+  // HTTP Sesli Sohbet Yedeği (WS kapalı/Plesk/Cloudflare ortamında %100 çalışan ses aktarımı!)
+  if (!global._httpVoiceRooms) global._httpVoiceRooms = new Map();
+  const getHttpVoiceRoom = (roomId) => {
+    const key = String(roomId || '').trim();
+    if (!key) return null;
+    if (!global._httpVoiceRooms.has(key)) {
+      global._httpVoiceRooms.set(key, { peers: new Map(), chunks: [], seq: 0 });
+    }
+    const vr = global._httpVoiceRooms.get(key);
+    const now = Date.now();
+    for (const [uid, p] of vr.peers.entries()) {
+      if (now - p.lastSeen > 15000) vr.peers.delete(uid);
+    }
+    vr.chunks = vr.chunks.filter(c => now - c.ts < 8000);
+    return vr;
+  };
+
+  if (pathname === '/api/voice/join' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapmalısınız.' });
+    const body = await parseJsonBody(req);
+    const vr = getHttpVoiceRoom(body.roomId);
+    if (!vr) return sendJson(res, 400, { success: false, reason: 'Oda ID gerekli.' });
+    const room = roomManager.getRoom(body.roomId);
+    const seatIdx = room ? room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(user.id)) : -1;
+    vr.peers.set(user.id, {
+      userId: user.id,
+      username: user.display_name || user.username,
+      seatIndex: seatIdx,
+      lastSeen: Date.now()
+    });
+    return sendJson(res, 200, {
+      success: true,
+      seq: vr.seq,
+      peers: Array.from(vr.peers.values()).filter(p => p.userId !== user.id)
+    });
+  }
+
+  if (pathname === '/api/voice/leave' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false });
+    const body = await parseJsonBody(req);
+    const vr = getHttpVoiceRoom(body.roomId);
+    if (vr) vr.peers.delete(user.id);
+    return sendJson(res, 200, { success: true });
+  }
+
+  if (pathname === '/api/voice/chunk' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false });
+    const body = await parseJsonBody(req);
+    const vr = getHttpVoiceRoom(body.roomId);
+    if (!vr || typeof body.pcm !== 'string' || body.pcm.length < 16 || body.pcm.length > 160000) {
+      return sendJson(res, 400, { success: false });
+    }
+    const room = roomManager.getRoom(body.roomId);
+    const seatIdx = room ? room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(user.id)) : -1;
+    const uname = user.display_name || user.username;
+    vr.peers.set(user.id, { userId: user.id, username: uname, seatIndex: seatIdx, lastSeen: Date.now() });
+    vr.seq++;
+    vr.chunks.push({
+      seq: vr.seq,
+      fromUserId: user.id,
+      fromUsername: uname,
+      fromSeat: seatIdx,
+      sr: Number(body.sr) || 16000,
+      pcm: body.pcm,
+      ts: Date.now()
+    });
+    if (vr.chunks.length > 35) vr.chunks = vr.chunks.slice(-35);
+    return sendJson(res, 200, { success: true, seq: vr.seq });
+  }
+
+  if (pathname === '/api/voice/poll' && req.method === 'GET') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false });
+    const roomId = parsedUrl.searchParams.get('roomId') || '';
+    const since = parseInt(parsedUrl.searchParams.get('since') || '0', 10) || 0;
+    const vr = getHttpVoiceRoom(roomId);
+    if (!vr) return sendJson(res, 200, { success: true, seq: 0, peers: [], chunks: [] });
+    const room = roomManager.getRoom(roomId);
+    const seatIdx = room ? room.seats.findIndex(s => s && !s.isBot && Number(s.dbId) === Number(user.id)) : -1;
+    vr.peers.set(user.id, {
+      userId: user.id,
+      username: user.display_name || user.username,
+      seatIndex: seatIdx,
+      lastSeen: Date.now()
+    });
+    const newChunks = vr.chunks.filter(c => c.seq > since && c.fromUserId !== user.id);
+    return sendJson(res, 200, {
+      success: true,
+      seq: vr.seq,
+      peers: Array.from(vr.peers.values()).filter(p => p.userId !== user.id),
+      chunks: newChunks
     });
   }
 

@@ -632,14 +632,29 @@ class RoomManager {
         }
       }
     }
-    if (!room || !room.game) {
-      return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
+    if (!room) {
+      return { success: false, reason: 'Masa bulunamadı.' };
     }
     room.lastActivityAt = Date.now();
-    try { room.game.ensureBotProgress?.(); } catch (e) {}
-
     const seat = room.seats.findIndex(matchesUser);
     const move = data.move || data.moveType;
+
+    // Bekleme odasındayken de (oyun henüz başlamadıysa) koltuk giriş/çıkışlarını canlı senkronla!
+    if (!room.game) {
+      if (move === 'request_sync') {
+        return {
+          success: true,
+          event: 'http_lobby_seat_sync',
+          isGameRunning: false,
+          isSpectator: seat < 0 || !!data.spectate,
+          seats: room.seats,
+          roomInfo: { id: room.id, name: room.name, stake: room.stake, rules: room.rules },
+          gameState: null
+        };
+      }
+      return { success: false, reason: 'Aktif oyun oturumu bulunamadı.' };
+    }
+    try { room.game.ensureBotProgress?.(); } catch (e) {}
 
     // İzleyici olarak senkronizasyon desteği (WS kopsa bile canlı izlemeye devam et!)
     if (move === 'request_sync') {

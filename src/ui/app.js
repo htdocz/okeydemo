@@ -87,6 +87,7 @@ class AppController {
     await this.checkAuthStatus();
     await this.loadLobbyData();
     this.connectWebSocket();
+    this.startLiveLobbySync();
 
     if (oauthToken && this.currentUser) {
       this.showToast(`Hoş geldin ${this.currentUser.username}! Sosyal giriş başarılı.`);
@@ -2898,8 +2899,8 @@ class AppController {
               }
               if (d.gameState) {
                 this.applyServerGameState(d.gameState, 'join_sync', d);
-                this.startHttpGameSyncFallback();
               }
+              this.startHttpGameSyncFallback();
             } else if (d.reason) {
               this.showToast(d.reason, true);
             }
@@ -2997,7 +2998,7 @@ class AppController {
   startHttpGameSyncFallback() {
     if (this._httpSyncTimer) return;
     this._httpSyncTimer = setInterval(async () => {
-      if (!this.isServerAuthoritative || !this.currentRoom?.id || !this.authToken) {
+      if (!this.currentRoom?.id || !this.authToken || this.currentRoom.rules?.opponentType === 'bots') {
         this.stopHttpGameSyncFallback();
         return;
       }
@@ -3015,13 +3016,17 @@ class AppController {
         });
         if (!res.ok) return;
         const d = await res.json();
-        if (d.success && d.gameState) {
-          this.applyServerGameState(d.gameState, 'http_sync', d);
+        if (d.success) {
+          if (d.seats) this.updateTableSeats(d.seats);
+          if (d.gameState) {
+            this.isServerAuthoritative = true;
+            this.applyServerGameState(d.gameState, 'http_sync', d);
+          }
         }
       } catch (e) {} finally {
         this._httpSyncInFlight = false;
       }
-    }, 700);
+    }, 800);
   }
 
   stopHttpGameSyncFallback() {
@@ -3477,12 +3482,23 @@ class AppController {
     this.selectedTileIds.clear();
 
     const leavingRoomId = this.currentRoom ? this.currentRoom.id : null;
-    if (leavingRoomId && this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({
-        action: 'leave_room',
-        roomId: leavingRoomId,
-        userId: this.currentUser ? this.currentUser.id : null
-      }));
+    if (leavingRoomId) {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({
+          action: 'leave_room',
+          roomId: leavingRoomId,
+          userId: this.currentUser ? this.currentUser.id : null
+        }));
+      }
+      // Kalıcı Çözüm: WS kopuk olsa bile HTTP ile sunucuya ayrıldığımızı anında bildir!
+      if (this.authToken) {
+        fetch('/api/rooms/leave', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+          body: JSON.stringify({ roomId: leavingRoomId })
+        }).then(() => this.loadLobbyData()).catch(() => {});
+      }
     }
 
     if (this.game) {
@@ -3531,8 +3547,8 @@ class AppController {
     this.showToast('Masadan ayrıldınız.');
   }
 
-  // Yeni / Sonraki Eli Başlatma İsteği (Tek Kişilik veya Çok Oyunculu Oda Sahibi)
-  handleNextRoundRequest() {
+  // Yeni / Sonraki Eli Başlatma İsteği (Tek Kişilik veya Çok Oyunculu — WS + HTTP Garantili!)
+  async handleNextRoundRequest() {
     const isOnlineMultiplayer = this.currentRoom && this.currentRoom.rules?.opponentType !== 'bots';
     const isHost = this.isRoomHost || (this.currentRoom && this.currentUser && this.currentRoom.createdBy === this.currentUser.id);
 
@@ -3541,12 +3557,33 @@ class AppController {
         this.showToast('Yeni eli sadece masa kurucusu (oda sahibi) başlatabilir!', true);
         return;
       }
+      this._lastShownRoundEndKey = null;
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({
           action: 'start_next_round',
           roomId: this.currentRoom.id
         }));
         this.showToast('Sonraki el başlatılıyor...');
+      } else if (this.authToken && this.currentRoom?.id) {
+        try {
+          this.showToast('Sonraki el başlatılıyor...');
+          const res = await fetch('/api/rooms/next-round', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+            body: JSON.stringify({ roomId: this.currentRoom.id })
+          });
+          const d = await res.json();
+          if (res.ok && d.success) {
+            document.getElementById('modal-victory-celebration')?.classList.remove('open');
+            document.getElementById('modal-scoreboard')?.classList.remove('open');
+            this.stopCelebrationConfetti();
+            if (d.gameState) this.applyServerGameState(d.gameState, 'round_start', d);
+          } else {
+            this.showToast(d.reason || 'Sonraki el başlatılamadı.', true);
+          }
+        } catch (e) {
+          this.showToast('Sunucuya bağlanılamadı.', true);
+        }
       }
     } else {
       document.getElementById('modal-victory-celebration')?.classList.remove('open');
@@ -6451,12 +6488,30 @@ class AppController {
     const modal = document.getElementById('modal-victory-celebration');
     if (!modal) return;
 
-    const isDraw = !!(data.isDraw || data.finishType === 'draw' || data.winnerIndex === -1 || !data.winnerName);
+    const isDraw = !!(data.isDraw || data.winnerIndex === -1 || !data.winnerName);
     const myCompareIdx = this.isServerAuthoritative ? this.serverSeatIndex : 0;
     const isWinnerMe = !isDraw && (
       (typeof data.winnerIndex === 'number' && data.winnerIndex === myCompareIdx) ||
       (data.winnerName && (data.winnerName === this.currentUser?.username || data.winnerName === this.currentUser?.display_name))
     );
+
+    // Skor tablosu geçmişini de doldur ki "Skor Tablosu"na basınca anında tüm el skorları görünsün!
+    if (this.game && this.game.scoreboard && Array.isArray(data.roundScores)) {
+      const rNo = data.round || this.game.scoreboard.currentRound || 1;
+      const alreadyLogged = (this.game.scoreboard.history || []).some(h => h.round === rNo);
+      if (!alreadyLogged) {
+        this.game.scoreboard.history.push({
+          round: rNo,
+          roundScores: data.roundScores,
+          totalScores: data.totalScores || this.game.scoreboard.totalScores || [0, 0, 0, 0],
+          winnerName: data.winnerName || '-'
+        });
+      }
+      if (Array.isArray(data.totalScores)) {
+        this.game.scoreboard.totalScores = [...data.totalScores];
+      }
+      try { this.renderScoreboardModal?.(); } catch (e) {}
+    }
     const ribbonEl = document.getElementById('celebration-ribbon');
     const titleEl = document.getElementById('celebration-winner-title');
     const finishBadgeEl = document.getElementById('celebration-finish-badge');
@@ -9946,6 +10001,8 @@ class AppController {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({ action: 'voice_join', roomId: this.currentRoom.id }));
       }
+      // HTTP Ses Yedeğini de başlat (WS kopuksa veya Plesk/Cloudflare engelliyse %100 ses gider/gelir!)
+      this.startHttpVoiceRelay();
     } catch (err) {
       if (statusEl) statusEl.textContent = '⚠️ Mikrofon izni verilmedi veya cihaz bulunamadı. Tarayıcı adres çubuğundan izin verip tekrar deneyin.';
       if (retryBtn) retryBtn.style.display = 'block';
@@ -10027,9 +10084,9 @@ class AppController {
           }
         }
 
-        if (!speaking || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.currentRoom?.id) return;
+        if (!speaking || !this.currentRoom?.id) return;
 
-        // 48kHz/44.1kHz -> 16kHz Int16 downsample + Base64 (Sadece konuşurken ~1.3KB paket, sıfır NAT/Firewall sorunu!)
+        // 48kHz/44.1kHz -> 16kHz Int16 downsample + Base64 (Hem WS hem HTTP Yedek ile %100 çalışır!)
         const ratio = inRate / targetRate;
         const outLen = Math.max(1, Math.floor(input.length / ratio));
         const pcm16 = new Int16Array(outLen);
@@ -10040,12 +10097,35 @@ class AppController {
         const bytes = new Uint8Array(pcm16.buffer);
         let bin = '';
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-        this.ws.send(JSON.stringify({
-          action: 'voice_audio',
-          roomId: this.currentRoom.id,
-          sr: targetRate,
-          pcm: btoa(bin)
-        }));
+        const b64 = btoa(bin);
+
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify({
+            action: 'voice_audio',
+            roomId: this.currentRoom.id,
+            sr: targetRate,
+            pcm: b64
+          }));
+        } else if (this.authToken) {
+          // HTTP Ses Yedeği: ~320ms paket biriktirip POST /api/voice/chunk ile ilet
+          if (!this._httpVoiceBuf) this._httpVoiceBuf = [];
+          this._httpVoiceBuf.push(pcm16);
+          if (this._httpVoiceBuf.length >= 3) {
+            const chunksToSend = this._httpVoiceBuf.splice(0, this._httpVoiceBuf.length);
+            const totalLen = chunksToSend.reduce((acc, a) => acc + a.length, 0);
+            const merged = new Int16Array(totalLen);
+            let off = 0;
+            for (const c of chunksToSend) { merged.set(c, off); off += c.length; }
+            const mBytes = new Uint8Array(merged.buffer);
+            let mBin = '';
+            for (let i = 0; i < mBytes.length; i++) mBin += String.fromCharCode(mBytes[i]);
+            fetch('/api/voice/chunk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+              body: JSON.stringify({ roomId: this.currentRoom.id, sr: targetRate, pcm: btoa(mBin) })
+            }).catch(() => {});
+          }
+        }
       };
 
       src.connect(proc);
@@ -10152,10 +10232,168 @@ class AppController {
     ).join('');
   }
 
-  leaveVoiceChat() {
-    if (this.voiceJoined && this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom?.id) {
-      try { this.ws.send(JSON.stringify({ action: 'voice_leave', roomId: this.currentRoom.id })); } catch (e) {}
+  startHttpVoiceRelay() {
+    this.stopHttpVoiceRelay();
+    if (!this.authToken || !this.currentRoom?.id) return;
+    this._httpVoiceSeq = 0;
+    this._httpVoiceBuf = [];
+    const roomId = this.currentRoom.id;
+    fetch('/api/voice/join', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+      body: JSON.stringify({ roomId })
+    }).then(r => r.json()).then(d => {
+      if (d && d.success) {
+        this._httpVoiceSeq = d.seq || 0;
+        if (Array.isArray(d.peers)) {
+          for (const p of d.peers) {
+            if (!this.voicePeers.has(p.userId)) {
+              this.voicePeers.set(p.userId, { username: p.username, seatIndex: p.seatIndex, connState: 'connected', nextPlayTime: 0 });
+            }
+          }
+          this.renderVoicePeersList();
+        }
+      }
+    }).catch(() => {});
+
+    this._httpVoicePollTimer = setInterval(async () => {
+      if (!this.voiceJoined || !this.currentRoom?.id || !this.authToken) return;
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) return; // WS açıksa HTTP poll gereksiz
+      if (this._httpVoiceBusy) return;
+      this._httpVoiceBusy = true;
+      try {
+        const res = await fetch(`/api/voice/poll?roomId=${encodeURIComponent(this.currentRoom.id)}&since=${this._httpVoiceSeq || 0}`, {
+          headers: { 'Authorization': `Bearer ${this.authToken}` }
+        });
+        const d = await res.json();
+        if (d && d.success) {
+          if (typeof d.seq === 'number' && d.seq > (this._httpVoiceSeq || 0)) {
+            this._httpVoiceSeq = d.seq;
+          }
+          if (Array.isArray(d.peers)) {
+            const activeIds = new Set(d.peers.map(p => p.userId));
+            for (const p of d.peers) {
+              if (!this.voicePeers.has(p.userId)) {
+                this.voicePeers.set(p.userId, { username: p.username, seatIndex: p.seatIndex, connState: 'connected', nextPlayTime: 0 });
+              }
+            }
+            for (const uid of Array.from(this.voicePeers.keys())) {
+              if (!activeIds.has(uid)) this.voicePeers.delete(uid);
+            }
+            this.renderVoicePeersList();
+          }
+          if (Array.isArray(d.chunks)) {
+            for (const c of d.chunks) {
+              this.playIncomingVoiceChunk(c.fromUserId, c.fromUsername, c.fromSeat, c.sr || 16000, c.pcm);
+            }
+          }
+        }
+      } catch (e) {} finally {
+        this._httpVoiceBusy = false;
+      }
+    }, 320);
+  }
+
+  stopHttpVoiceRelay() {
+    if (this._httpVoicePollTimer) {
+      clearInterval(this._httpVoicePollTimer);
+      this._httpVoicePollTimer = null;
     }
+    this._httpVoiceBuf = [];
+    this._httpVoiceBusy = false;
+  }
+
+  // 2.5 Saniyede Bir Otomatik Canlı Lobi Senkronu (Odalar + Online Sayacı + Lobi Sohbet + Duyurular — F5'SİZ!)
+  startLiveLobbySync() {
+    if (this._liveLobbySyncTimer) return;
+    this._lastLobbyChatSig = '';
+    this._lastAnnouncementsSig = '';
+    this._liveLobbySyncTimer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (document.body.classList.contains('in-table-mode')) return;
+      if (!this.currentUser) return;
+      if (this._liveLobbySyncBusy) return;
+      this._liveLobbySyncBusy = true;
+      try {
+        const headers = this.authToken ? { 'Authorization': `Bearer ${this.authToken}` } : {};
+        const res = await fetch('/api/live/lobby-sync', { headers });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (!d || !d.success) return;
+
+        // 1. Online sayacı anlık güncelle
+        if (typeof d.onlineCount === 'number') {
+          const cntEl = document.getElementById('lobby-online-count');
+          if (cntEl) cntEl.textContent = Math.max(1, d.onlineCount);
+        }
+
+        // 2. Aktif odalar (giriş/çıkış/kişi sayısı anlık güncelle!)
+        if (Array.isArray(d.rooms)) {
+          this.renderRoomsGrid(d.rooms);
+        }
+
+        // 3. Lobi Genel Sohbet (F5'siz anlık güncelleme!)
+        if (Array.isArray(d.lobbyChat)) {
+          const sig = d.lobbyChat.map(m => m.id).join(',');
+          if (sig !== this._lastLobbyChatSig) {
+            this._lastLobbyChatSig = sig;
+            const box = document.getElementById('lobby-chat-messages');
+            if (box) {
+              const wasAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 60;
+              box.innerHTML = '';
+              if (d.lobbyChat.length === 0) {
+                box.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px; font-size:11px;">Sohbete ilk mesajı siz yazın...</div>';
+              } else {
+                d.lobbyChat.forEach(m => this.appendLobbyChatMessage(m));
+              }
+              if (wasAtBottom) box.scrollTop = box.scrollHeight;
+            }
+          }
+        }
+        if (d.lobbyChatSettings) {
+          this.applyLobbyChatSettings?.(d.lobbyChatSettings);
+        }
+
+        // 4. Duyuru & Haber Tahtası (F5'siz anlık güncelleme!)
+        if (Array.isArray(d.announcements)) {
+          const aSig = d.announcements.map(a => `${a.id}:${a.title}`).join('|');
+          if (aSig !== this._lastAnnouncementsSig) {
+            this._lastAnnouncementsSig = aSig;
+            const newsBox = document.getElementById('lobby-news-list');
+            if (newsBox) {
+              if (d.announcements.length === 0) {
+                newsBox.innerHTML = '<div class="news-empty-state">Henüz yeni bir haber veya duyuru bulunmuyor.</div>';
+              } else {
+                newsBox.innerHTML = d.announcements.map(a => `
+                  <div class="news-item-card">
+                    <div class="news-item-title">${this.escapeHtml(a.title || 'Duyuru')}</div>
+                    <div class="news-item-body">${this.escapeHtml(a.message || a.content || '')}</div>
+                  </div>
+                `).join('');
+              }
+            }
+          }
+        }
+      } catch (e) {} finally {
+        this._liveLobbySyncBusy = false;
+      }
+    }, 2500);
+  }
+
+  leaveVoiceChat() {
+    const leavingVoiceRoomId = this.currentRoom?.id || null;
+    if (this.voiceJoined && this.ws && this.ws.readyState === WebSocket.OPEN && leavingVoiceRoomId) {
+      try { this.ws.send(JSON.stringify({ action: 'voice_leave', roomId: leavingVoiceRoomId })); } catch (e) {}
+    }
+    if (this.voiceJoined && this.authToken && leavingVoiceRoomId) {
+      fetch('/api/voice/leave', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+        body: JSON.stringify({ roomId: leavingVoiceRoomId })
+      }).catch(() => {});
+    }
+    this.stopHttpVoiceRelay();
     this.voiceJoined = false;
     this.voiceLastSpeaking = false;
     if (this.voiceMonitorTimer) { clearInterval(this.voiceMonitorTimer); this.voiceMonitorTimer = null; }
