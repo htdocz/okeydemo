@@ -4319,19 +4319,28 @@ class AppController {
 
       if (penaltyBadgeEl) penaltyBadgeEl.style.display = 'none';
     } else {
-      // El açıldıktan sonra: Elde kalan ceza puanı gösterilir
+      // El açıldıktan sonra: Elde kalan sayı (Çift açıldıysa x2 olarak!) gösterilir
       if (meldBadgeEl) meldBadgeEl.style.display = 'none';
       if (pairBadgeEl) pairBadgeEl.style.display = 'none';
 
-      let penaltySum = 0;
+      let rawHandSum = 0;
       for (const t of hand) {
-        if (t.isFakeJoker || t.isOkey) penaltySum += (okeyInfo?.value || 0);
-        else penaltySum += (t.value || 0);
+        if (t.isOkey) rawHandSum += (okeyInfo?.value || 0) + 101;
+        else if (t.isFakeJoker) rawHandSum += (okeyInfo?.value || 0);
+        else rawHandSum += (t.value || 0);
       }
+      const openedDouble = !!(this.game.hasOpenedDouble && this.game.hasOpenedDouble[0]);
+      const effectivePenalty = openedDouble ? (rawHandSum * 2) : rawHandSum;
 
       if (penaltyBadgeEl) {
         penaltyBadgeEl.style.display = 'flex';
-        if (penaltyScoreEl) penaltyScoreEl.textContent = penaltySum;
+        const pLabel = penaltyBadgeEl.querySelector('.badge-label');
+        if (pLabel) pLabel.textContent = openedDouble ? 'EL (ÇİFT ×2):' : 'KALAN EL:';
+        if (penaltyScoreEl) {
+          penaltyScoreEl.textContent = openedDouble
+            ? `${effectivePenalty} (${rawHandSum}×2)`
+            : `${rawHandSum}`;
+        }
       }
     }
 
@@ -6710,7 +6719,16 @@ class AppController {
             finishBadgeEl.style.color = '#80deea';
           }
         } else {
-          if (data.finishType === 'okey') {
+          if (data.deckEmpty || data.finishType === 'draw') {
+            const winScoreVal = Array.isArray(data.roundScores) && typeof data.winnerIndex === 'number'
+              ? data.roundScores[data.winnerIndex]
+              : null;
+            finishBadgeEl.textContent = winScoreVal !== null
+              ? `Taş Bitti — En Az Puanla Kazandı (${winScoreVal} Puan) 🏆`
+              : 'Taş Bitti — En Az Puanla Kazandı 🏆';
+            finishBadgeEl.style.borderColor = '#4ade80';
+            finishBadgeEl.style.color = '#86efac';
+          } else if (data.finishType === 'okey') {
             finishBadgeEl.textContent = 'Okey Atarak Bitiş (-101 Puan x2) ⭐';
             finishBadgeEl.style.borderColor = '#ffd54f';
             finishBadgeEl.style.color = '#ffe082';
@@ -6718,11 +6736,70 @@ class AppController {
             finishBadgeEl.textContent = 'Çiftten Bitiş (-101 Puan x2) 🔥';
             finishBadgeEl.style.borderColor = '#ea80fc';
             finishBadgeEl.style.color = '#f8bbd0';
+          } else if (data.finishType === 'hand') {
+            finishBadgeEl.textContent = 'Elden Bitiş (-101 Puan x2) ⚡';
+            finishBadgeEl.style.borderColor = '#38bdf8';
+            finishBadgeEl.style.color = '#bae6fd';
           } else {
             finishBadgeEl.textContent = 'Normal Bitiş (-101 Puan) ✓';
             finishBadgeEl.style.borderColor = '#80deea';
             finishBadgeEl.style.color = '#80deea';
           }
+        }
+      }
+
+      // 4 Oyuncunun Elinde Kalan Sayı & Puan Dökümü (Çift açanlar ×2 net görünür!)
+      const breakdownEl = document.getElementById('celebration-hand-breakdown');
+      if (breakdownEl) {
+        const list = Array.isArray(data.handBreakdown) ? data.handBreakdown : null;
+        if (list && list.length > 0 && !isDuz) {
+          const isDeckEmptyWin = !!(data.deckEmpty || data.finishType === 'draw');
+          const rowsHtml = list.map(item => {
+            const isWinSeat = Number(item.playerIndex) === Number(data.winnerIndex);
+            const nameEsc = this.escapeHtml ? this.escapeHtml(item.playerName || `Oyuncu ${item.playerIndex + 1}`) : (item.playerName || `Oyuncu ${item.playerIndex + 1}`);
+            let detailTxt = '';
+            if (isWinSeat && !isDeckEmptyWin) {
+              detailTxt = 'El Bitirdi (0 Taş)';
+            } else if (item.neverOpened) {
+              detailTxt = `Açmadı • El: ${item.rawHandPoints} (Ceza: ${item.effectiveHandPoints})`;
+            } else if (item.hasOpenedDouble) {
+              detailTxt = `Çift Açtı (×2) • El: ${item.rawHandPoints} × 2 = ${item.rawHandPoints * 2}`;
+            } else {
+              detailTxt = `Elinde Kalan: ${item.rawHandPoints} Puan (${item.tileCount} Taş)`;
+            }
+            if (item.inRoundPenalty) {
+              const penSign = item.inRoundPenalty > 0 ? `+${item.inRoundPenalty}` : `${item.inRoundPenalty}`;
+              detailTxt += ` • Tur Cezası: ${penSign}`;
+            }
+            const scoreSign = item.roundScore > 0 ? `+${item.roundScore}` : `${item.roundScore}`;
+            const scoreColor = isWinSeat ? '#4ade80' : (item.roundScore > 100 ? '#f87171' : '#fde047');
+            return `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; border-radius:8px; background:${isWinSeat ? 'rgba(34,197,94,0.14)' : 'rgba(255,255,255,0.03)'}; border:1px solid ${isWinSeat ? 'rgba(74,222,128,0.4)' : 'rgba(255,255,255,0.06)'}; margin-bottom:5px;">
+                <div style="min-width:0;">
+                  <div style="font-size:12.5px; font-weight:800; color:${isWinSeat ? '#86efac' : '#f1f5f9'};">${isWinSeat ? '🏆 ' : ''}${nameEsc}</div>
+                  <div style="font-size:11px; color:#cbd5e1;">${detailTxt}</div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div style="font-size:13.5px; font-weight:900; color:${scoreColor};">${scoreSign} Puan</div>
+                  <div style="font-size:10px; color:#94a3b8;">Toplam: ${item.totalScore}</div>
+                </div>
+              </div>
+            `;
+          }).join('');
+          breakdownEl.innerHTML = `<div style="font-size:11px; font-weight:800; color:#f0c365; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px;">📊 El Sonu Oyuncu Sayıları</div>${rowsHtml}`;
+          breakdownEl.style.display = 'block';
+        } else if (Array.isArray(data.roundScores) && !isDuz) {
+          const names = this.game?.players?.map(p => p.name) || ['Oyuncu 1', 'Oyuncu 2', 'Oyuncu 3', 'Oyuncu 4'];
+          const rowsHtml = data.roundScores.map((sc, idx) => {
+            const isWinSeat = idx === Number(data.winnerIndex);
+            const nEsc = this.escapeHtml ? this.escapeHtml(names[idx] || `Oyuncu ${idx + 1}`) : (names[idx] || `Oyuncu ${idx + 1}`);
+            const sTxt = sc > 0 ? `+${sc}` : `${sc}`;
+            return `<div style="display:flex; justify-content:space-between; padding:5px 8px; border-radius:7px; background:${isWinSeat ? 'rgba(34,197,94,0.14)' : 'rgba(255,255,255,0.03)'}; margin-bottom:4px; font-size:12px;"><span style="font-weight:800; color:${isWinSeat ? '#86efac' : '#f1f5f9'};">${isWinSeat ? '🏆 ' : ''}${nEsc}</span><strong style="color:${isWinSeat ? '#4ade80' : '#fde047'};">${sTxt} Puan</strong></div>`;
+          }).join('');
+          breakdownEl.innerHTML = `<div style="font-size:11px; font-weight:800; color:#f0c365; margin-bottom:6px;">📊 El Sonu Oyuncu Sayıları</div>${rowsHtml}`;
+          breakdownEl.style.display = 'block';
+        } else {
+          breakdownEl.style.display = 'none';
         }
       }
 
@@ -9462,7 +9539,17 @@ class AppController {
       if (roundData.isDraw || roundData.finishType === 'draw' || !roundData.winnerName) {
         textEl.textContent = 'Sonuç: El Berabere Bitti (Ortada Taş Kalmadı)';
       } else {
-        const fDesc = roundData.finishType === 'okey' ? 'Okey Atarak' : roundData.finishType === 'double' ? 'Çiftten' : roundData.finishType === 'double_okey' ? 'Çift & Okey Atarak' : 'Normal Bitiş';
+        const fDesc = (roundData.deckEmpty || roundData.finishType === 'draw')
+          ? 'Taş Bitti — En Az Puan'
+          : roundData.finishType === 'okey'
+            ? 'Okey Atarak'
+            : roundData.finishType === 'double'
+              ? 'Çiftten'
+              : roundData.finishType === 'hand'
+                ? 'Elden Bitiş'
+                : roundData.finishType === 'double_okey'
+                  ? 'Çift & Okey Atarak'
+                  : 'Normal Bitiş';
         textEl.textContent = `Kazanan: ${roundData.winnerName} (${fDesc})`;
       }
     }

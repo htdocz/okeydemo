@@ -177,62 +177,86 @@ export class Scoreboard {
       multiplier = 2;
     }
 
+    const handBreakdown = [0, 1, 2, 3].map(p => ({
+      playerIndex: p,
+      playerName: this.playerNames[p] || `Oyuncu ${p + 1}`,
+      tileCount: (remainingHands[p] || []).length,
+      rawHandPoints: 0,
+      effectiveHandPoints: 0,
+      hasOpenedSeries: !!hasOpenedSeries[p],
+      hasOpenedDouble: !!hasOpenedDouble[p],
+      neverOpened: !(hasOpenedSeries[p] || hasOpenedDouble[p]),
+      inRoundPenalty: this.currentRoundPenalties[p] || 0,
+      roundScore: 0,
+      totalScore: 0
+    }));
+
     if (finishType === 'draw') {
       // Ortada taş bitti: 101 Okey kuralına göre herkesin eli hesaplanır, en düşük puanlı oyuncu eli ve ödülü kazanır!
       for (let p = 0; p < 4; p++) {
         const hasOpened = hasOpenedSeries[p] || hasOpenedDouble[p];
+        const tiles = remainingHands[p] || [];
+        let rawSum = 0;
+        let okeyPen = 0;
+        for (const tile of tiles) {
+          rawSum += typeof tile.getPoints === 'function' ? tile.getPoints(okeyInfo) : (tile.value || 0);
+          if (tile.isOkey) okeyPen += 101;
+        }
         if (!hasOpened) {
           // Elini hiç açamayan oyuncu: 202 ceza + elindeki okey cezası
-          let okeyPen = 0;
-          for (const tile of (remainingHands[p] || [])) {
-            if (tile.isOkey) okeyPen += 101;
-          }
+          handBreakdown[p].rawHandPoints = rawSum;
+          handBreakdown[p].effectiveHandPoints = 202 + okeyPen;
           roundScores[p] = 202 + okeyPen + this.currentRoundPenalties[p];
         } else {
-          let handPoints = 0;
-          for (const tile of (remainingHands[p] || [])) {
-            handPoints += tile.getPoints(okeyInfo);
-            if (tile.isOkey) handPoints += 101; // Elinde okey kalan +101 ceza
-          }
-          if (hasOpenedDouble[p]) handPoints *= 2;
-          roundScores[p] = handPoints + this.currentRoundPenalties[p];
+          const basePoints = rawSum + okeyPen;
+          const effPoints = hasOpenedDouble[p] ? (basePoints * 2) : basePoints;
+          handBreakdown[p].rawHandPoints = basePoints;
+          handBreakdown[p].effectiveHandPoints = effPoints;
+          roundScores[p] = effPoints + this.currentRoundPenalties[p];
         }
       }
     } else {
       // Kazanan oyuncunun puanı
       let winnerBonus = -101 * multiplier;
       roundScores[winnerIndex] = winnerBonus + this.currentRoundPenalties[winnerIndex];
+      handBreakdown[winnerIndex].rawHandPoints = 0;
+      handBreakdown[winnerIndex].effectiveHandPoints = winnerBonus;
 
       // Kaybedenlerin puanı
       for (let p = 0; p < 4; p++) {
         if (p === winnerIndex) continue;
 
         const hasOpened = hasOpenedSeries[p] || hasOpenedDouble[p];
+        const tiles = remainingHands[p] || [];
+        let rawSum = 0;
+        let okeyPen = 0;
+        for (const tile of tiles) {
+          rawSum += typeof tile.getPoints === 'function' ? tile.getPoints(okeyInfo) : (tile.value || 0);
+          if (tile.isOkey) okeyPen += 101; // Okey saklayan ek 101 ceza
+        }
 
         if (!hasOpened) {
           // Elini hiç açamayan oyuncu: 202 ceza (çarpanla 404)
+          handBreakdown[p].rawHandPoints = rawSum;
+          handBreakdown[p].effectiveHandPoints = 202 * multiplier;
           roundScores[p] = (202 * multiplier) + this.currentRoundPenalties[p];
         } else {
-          // El açmış oyuncu: Kalan taşların toplamı
-          let handSum = 0;
-          for (const tile of remainingHands[p]) {
-            handSum += tile.getPoints(okeyInfo);
-            if (tile.isOkey) handSum += 101; // Okey saklayan ek 101 ceza
-          }
-
-          // Çift açmış oyuncu kalan taşlarının 2 katını yer
-          if (hasOpenedDouble[p]) {
-            handSum *= 2;
-          }
-
-          roundScores[p] = (handSum * multiplier) + this.currentRoundPenalties[p];
+          // El açmış oyuncu: Kalan taşların toplamı (Çift açmışsa 2 katı!)
+          const baseSum = rawSum + okeyPen;
+          const doubleApplied = hasOpenedDouble[p] ? (baseSum * 2) : baseSum;
+          const effSum = doubleApplied * multiplier;
+          handBreakdown[p].rawHandPoints = baseSum;
+          handBreakdown[p].effectiveHandPoints = effSum;
+          roundScores[p] = effSum + this.currentRoundPenalties[p];
         }
       }
     }
 
-    // Toplam puana ekle
+    // Toplam puana ekle ve handBreakdown'ı güncelle
     for (let p = 0; p < 4; p++) {
       this.totalScores[p] += roundScores[p];
+      handBreakdown[p].roundScore = roundScores[p];
+      handBreakdown[p].totalScore = this.totalScores[p];
     }
 
     // Ortada taş bittiyse en düşük puanı alan (en az ceza yiyen) oyuncu kazanan ilan edilir ve ödülü alır!
@@ -261,6 +285,7 @@ export class Scoreboard {
       finishType,
       multiplier,
       roundScores,
+      handBreakdown,
       penalties: [...this.currentRoundPenalties],
       totalScores: [...this.totalScores],
       teamScores: this.isEsli ? [
