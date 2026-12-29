@@ -73,6 +73,7 @@ class AppController {
     this.initLobbyChatAndTv();
     this.initRoomVoiceChat();
     this.bindNewEngagementFeatures();
+    this.initMobileBridge();
 
     // OAuth (Google / Facebook) dönüş parametrelerini yakala
     const urlParams = new URLSearchParams(window.location.search);
@@ -284,7 +285,8 @@ class AppController {
     }
     if (typeof this.refreshLobbyChat === 'function') this.refreshLobbyChat();
     if (typeof this.checkUnreadSupportTickets === 'function') this.checkUnreadSupportTickets();
-    // Giriş yapıldığı anda 5 dakikalık hareketsizlik sayacını temiz sıfırdan başlat
+    // Giriş yapıldığı anda 5 dakikalık hareketsizlik sayacını temiz sıfırdan başlat (mobilde otomatik iptal edilir)
+    this.syncMobileDeviceWithAccount?.();
     this.bumpIdleActivity?.();
     const avatarPath = this.getAvatarUrl(user.avatar);
 
@@ -807,6 +809,8 @@ class AppController {
     document.getElementById('btn-logout-user')?.addEventListener('click', () => {
       localStorage.removeItem('token');
       this.authToken = null;
+      this._mobileDeviceSyncedForUser = null;
+      try { window.HanciApp?.onUserLogout?.(); } catch (e) {}
       profileModal?.classList.remove('open');
       this.promptAuthGateway();
       this.showToast('Çıkış yapıldı.');
@@ -1576,6 +1580,7 @@ class AppController {
 
     card.style.display = 'flex';
     sound.playTurnAlert();
+    this.triggerHaptic('medium');
 
     document.getElementById('btn-accept-invite')?.addEventListener('click', () => {
       card.style.display = 'none';
@@ -2064,7 +2069,9 @@ class AppController {
           senderAvatar: msg.sender?.avatar || pm.sender_avatar || 'ali.webp',
           text: String(pm.message || '')
         });
+        this._lastNotifiedDmId = Math.max(this._lastNotifiedDmId || 0, Number(pm.id || 0));
         sound.playTurnAlert();
+        this.triggerHaptic('medium');
       }
       this.loadFriendsList();
       return;
@@ -3032,6 +3039,9 @@ class AppController {
           if (d.seats) this.updateTableSeats(d.seats);
           if (Array.isArray(d.recentGifts)) this.processRecentRoomGifts(d.recentGifts);
           if (Array.isArray(d.recentChats)) this.processRecentRoomChats(d.recentChats);
+          if (typeof d.unreadDmCount === 'number' || d.latestUnreadDm) {
+            this.handleLiveDmSync(d.unreadDmCount || 0, d.latestUnreadDm || null);
+          }
           if (d.gameState) {
             this.updatePreGameCountdownUI(null, []);
             this.isServerAuthoritative = true;
@@ -3314,23 +3324,34 @@ class AppController {
     }
     this.updateDynamicPlayerNames();
 
-    // Ses & Görsel Geri Bildirimler
+    // Ses, Görsel & Mobil Titreşim Geri Bildirimleri
     try {
+      const mySeatNow = (this.game && this.game.activePlayer === 0);
+      if (mySeatNow && this._lastHapticActivePlayer !== 0) {
+        this.triggerHaptic('heavy');
+      }
+      this._lastHapticActivePlayer = this.game ? this.game.activePlayer : -1;
+
       if (eventName === 'tile_drawn') {
         sound.playClick();
+        if (meta.actorSeat === this.serverSeatIndex) this.triggerHaptic('light');
       } else if (eventName === 'side_tile_returned') {
         sound.playClick();
         if (meta.actorSeat === this.serverSeatIndex) {
+          this.triggerHaptic('light');
           this.selectedTileIds.clear();
           this.showToast('↩️ Yandan aldığınız taş geri verildi. Desteden taş çekebilirsiniz.');
         }
       } else if (eventName === 'indicator_claimed') {
         sound.playFanfare();
+        this.triggerHaptic('success');
         this.showToast(`⭐ ${meta.actorName || 'Oyuncu'} Gösterge yaptı!`, false);
       } else if (eventName === 'tile_discarded') {
         sound.playDiscard();
+        if (meta.actorSeat === this.serverSeatIndex) this.triggerHaptic('light');
       } else if (eventName === 'meld_opened') {
         sound.playMeld();
+        if (meta.actorSeat === this.serverSeatIndex) this.triggerHaptic('success');
         if (meta.meldType === 'series' && meta.points) {
           this.showMeld3DBanner(`SERİ ${meta.points}`);
         } else if (meta.meldType === 'double' && meta.count) {
@@ -3338,8 +3359,10 @@ class AppController {
         }
       } else if (eventName === 'tile_laid_off' || eventName === 'okey_stolen') {
         sound.playClick();
+        if (meta.actorSeat === this.serverSeatIndex) this.triggerHaptic('success');
       } else if (eventName === 'penalty') {
         sound.playPenalty();
+        if (meta.actorSeat === this.serverSeatIndex) this.triggerHaptic('error');
         if (meta.penaltyReason) {
           this.showToast(`${meta.actorName || 'Oyuncu'}: ${meta.penaltyReason} (+${meta.penaltyPoints || 101} Ceza)`, true);
         }
@@ -3592,6 +3615,10 @@ class AppController {
     const renderSec = () => {
       const rem = Math.max(0, Math.ceil((this._preGameEndAt - Date.now()) / 1000));
       if (numEl) numEl.textContent = `${rem}s`;
+      if (rem > 0 && rem <= 3 && this._lastPreGameTickSec !== rem) {
+        this._lastPreGameTickSec = rem;
+        this.triggerHaptic('light');
+      }
       if (rem <= 0 && this._preGameUiTimer) {
         clearInterval(this._preGameUiTimer);
         this._preGameUiTimer = null;
@@ -6813,6 +6840,7 @@ class AppController {
 
       // Sadece kazanan varken kutlama konfeti animasyonunu başlat
       this.startCelebrationConfetti();
+      if (isWinnerMe) this.triggerHaptic('success');
     }
 
     const isOnlineMultiplayer = this.currentRoom && this.currentRoom.rules?.opponentType !== 'bots';
@@ -10657,6 +10685,10 @@ class AppController {
             }
           }
         }
+        // 5. Özel Mesajlar (DM) — WS kopuk olsa bile F5'siz anlık düşer!
+        if (typeof d.unreadDmCount === 'number' || d.latestUnreadDm) {
+          this.handleLiveDmSync(d.unreadDmCount || 0, d.latestUnreadDm || null);
+        }
       } catch (e) {} finally {
         this._liveLobbySyncBusy = false;
       }
@@ -11383,6 +11415,8 @@ class AppController {
   scheduleIdleTimers(elapsedMs = 0) {
     this.clearIdleTimers();
     if (!this.currentUser || !this.authToken) return;
+    // Mobil uygulama / eşleşmiş telefon bağlıysa 5 dakika hareketsizlikte oturum kapatmayı iptal et!
+    if (this.isMobileAppClient()) return;
 
     const WARN_MS = 270000;   // Tam 4 dk 30 sn
     const LOGOUT_MS = 300000; // Tam 5 dk 00 sn
@@ -11420,10 +11454,213 @@ class AppController {
   bumpIdleActivity() {
     this._lastActivityAt = Date.now();
     this._idleWarningShown = false;
+    if (this.isMobileAppClient()) {
+      this.clearIdleTimers();
+      return;
+    }
     if (this.currentUser && this.authToken) {
       this.scheduleIdleTimers(0);
     } else {
       this.clearIdleTimers();
+    }
+  }
+
+  // ========================================================
+  // MOBİL UYGULAMA KÖPRÜSÜ (ONESIGNAL CİHAZ EŞLEŞTİRME, TİTREŞİM, ANLIK DM)
+  // ========================================================
+  isMobileAppClient() {
+    try {
+      if (window.HanciApp && typeof window.HanciApp.isMobileApp === 'function' && window.HanciApp.isMobileApp()) {
+        return true;
+      }
+    } catch (e) {}
+    if (/HanciOkeyAndroidApp/i.test(navigator.userAgent || '')) return true;
+    if (localStorage.getItem('hanci_onesignal_id')) return true;
+    if (this.currentUser && this.currentUser.has_mobile_device) return true;
+    return false;
+  }
+
+  initMobileBridge() {
+    this.hapticsEnabled = localStorage.getItem('hanci_haptics_enabled') !== 'false';
+    this._lastNotifiedDmId = 0;
+
+    const saveSubId = (rawId) => {
+      const clean = String(rawId || '').trim();
+      if (!clean || clean.length < 6 || clean === 'null' || clean === 'undefined') return false;
+      const prev = localStorage.getItem('hanci_onesignal_id');
+      localStorage.setItem('hanci_onesignal_id', clean);
+      // Mobil uygulama algılandıysa aktif 5dk idle timer'ı derhal durdur
+      this.clearIdleTimers?.();
+      if (this.authToken && this.currentUser && (prev !== clean || !this._mobileDeviceSyncedForUser || this._mobileDeviceSyncedForUser !== this.currentUser.id)) {
+        this.syncMobileDeviceWithAccount();
+      }
+      return true;
+    };
+
+    // 1. URL'den gelen ?onesignal_push_id=... parametresini yakala
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const urlSub = sp.get('onesignal_push_id');
+      if (urlSub) {
+        saveSubId(urlSub);
+        sp.delete('onesignal_push_id');
+        const cleanQs = sp.toString();
+        const nextUrl = window.location.pathname + (cleanQs ? '?' + cleanQs : '') + window.location.hash;
+        window.history.replaceState({}, document.title, nextUrl);
+      }
+    } catch (e) {}
+
+    // 2. Android Native Köprüsü (window.HanciApp) ve WebViewGold enjekte değişkenlerini oku
+    const probeNativeId = () => {
+      try {
+        if (window.HanciApp && typeof window.HanciApp.getPushId === 'function') {
+          const nid = window.HanciApp.getPushId();
+          if (saveSubId(nid)) return true;
+        }
+      } catch (e) {}
+      if (window.onesignalplayerid && saveSubId(window.onesignalplayerid)) return true;
+      return false;
+    };
+    probeNativeId();
+
+    // 3. Android OneSignal Observer'dan geç gelen ID callback'ini dinle
+    window.onHanciOneSignalId = (id) => {
+      saveSubId(id);
+    };
+
+    // 4. İlk kurulumda OneSignal ID 2-10 sn geç oluşursa yakalamak için kısa yoklama
+    let attempts = 0;
+    const probeTimer = setInterval(() => {
+      attempts += 1;
+      if (probeNativeId() || attempts >= 8) {
+        clearInterval(probeTimer);
+      }
+    }, 2000);
+
+    // 5. Titreşim Aç / Kapa butonlarını bağla (Hem Lobi hem Masa Menüsü)
+    this.updateHapticsToggleUI();
+    document.getElementById('btn-toggle-haptics-lobby')?.addEventListener('click', () => this.toggleHaptics());
+    document.getElementById('btn-menu-haptics')?.addEventListener('click', () => this.toggleHaptics());
+  }
+
+  updateHapticsToggleUI() {
+    const on = this.hapticsEnabled !== false;
+    const lobbyBtn = document.getElementById('btn-toggle-haptics-lobby');
+    if (lobbyBtn) {
+      lobbyBtn.textContent = on ? '📳' : '📴';
+      lobbyBtn.title = on ? 'Titreşim Açık (Kapatmak için tıkla)' : 'Titreşim Kapalı (Açmak için tıkla)';
+      lobbyBtn.style.opacity = on ? '1' : '0.55';
+    }
+    const menuBtn = document.getElementById('btn-menu-haptics');
+    if (menuBtn) {
+      menuBtn.innerHTML = on ? '<span>📳</span> Titreşim: Açık' : '<span>📴</span> Titreşim: Kapalı';
+    }
+  }
+
+  toggleHaptics() {
+    this.hapticsEnabled = !(this.hapticsEnabled !== false);
+    localStorage.setItem('hanci_haptics_enabled', this.hapticsEnabled ? 'true' : 'false');
+    this.updateHapticsToggleUI();
+    if (this.hapticsEnabled) {
+      this.triggerHaptic('medium');
+      this.showToast('📳 Oyun içi titreşim açıldı.');
+    } else {
+      this.showToast('📴 Oyun içi titreşim kapatıldı.');
+    }
+  }
+
+  triggerHaptic(pattern = 'light') {
+    if (this.hapticsEnabled === false) return;
+    try {
+      if (window.HanciApp && typeof window.HanciApp.vibrate === 'function') {
+        window.HanciApp.vibrate(String(pattern || 'light'));
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        const map = {
+          light: 18,
+          medium: 42,
+          heavy: [65, 50, 90],
+          success: [35, 45, 75],
+          error: [80, 45, 80, 45, 110]
+        };
+        navigator.vibrate(map[pattern] || 20);
+      }
+    } catch (e) {}
+  }
+
+  async syncMobileDeviceWithAccount() {
+    if (!this.authToken || !this.currentUser) return;
+    try {
+      if (window.HanciApp && typeof window.HanciApp.onUserLogin === 'function') {
+        window.HanciApp.onUserLogin(String(this.currentUser.id));
+      }
+    } catch (e) {}
+
+    let subId = localStorage.getItem('hanci_onesignal_id') || '';
+    if (!subId) {
+      try {
+        if (window.HanciApp && typeof window.HanciApp.getPushId === 'function') {
+          subId = String(window.HanciApp.getPushId() || '').trim();
+          if (subId) localStorage.setItem('hanci_onesignal_id', subId);
+        }
+      } catch (e) {}
+    }
+    if (!subId) return;
+
+    const appVer = (() => {
+      try { return window.HanciApp?.getAppVersion?.() || '1.0.0'; } catch (e) { return '1.0.0'; }
+    })();
+    try {
+      const res = await fetch('/api/user/register-device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
+        body: JSON.stringify({
+          subscriptionId: subId,
+          platform: 'android',
+          appVersion: appVer
+        })
+      });
+      const d = await res.json();
+      if (d && d.success) {
+        this._mobileDeviceSyncedForUser = this.currentUser.id;
+        this.currentUser.has_mobile_device = true;
+        this.clearIdleTimers?.();
+      }
+    } catch (e) {}
+  }
+
+  handleLiveDmSync(unreadCount, latestDm) {
+    const friendsBadge = document.getElementById('badge-friends');
+    if (friendsBadge) {
+      if (unreadCount > 0) {
+        friendsBadge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+        friendsBadge.style.display = 'inline-flex';
+      }
+    }
+    if (!latestDm || !latestDm.id) return;
+    const dmId = Number(latestDm.id);
+    if (dmId <= (this._lastNotifiedDmId || 0)) return;
+    this._lastNotifiedDmId = dmId;
+
+    const dmModal = document.getElementById('modal-dm');
+    const isViewingThis = dmModal && dmModal.classList.contains('open') && this._activeDmFriend &&
+      Number(this._activeDmFriend.id) === Number(latestDm.sender_id);
+    if (isViewingThis) {
+      this.appendDmBubble(latestDm);
+      fetch(`/api/messages/${latestDm.sender_id}`, { headers: { 'Authorization': `Bearer ${this.authToken}` } }).catch(() => {});
+      this.triggerHaptic('light');
+    } else if (this.currentUser && Number(latestDm.sender_id) !== Number(this.currentUser.id)) {
+      this.showDmNotificationBar({
+        senderId: latestDm.sender_id,
+        senderName: latestDm.sender_name || latestDm.sender_username || 'Arkadaşın',
+        senderAvatar: latestDm.sender_avatar || 'ali.webp',
+        text: String(latestDm.message || '')
+      });
+      sound.playTurnAlert();
+      this.triggerHaptic('medium');
     }
   }
 

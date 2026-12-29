@@ -11,11 +11,16 @@ class RoomManager {
   constructor() {
     this.rooms = new Map(); // roomId -> { roomData, gameSession, clients, seats, spectatorClients }
     this.lobbyBroadcastCb = null;
+    this.turnPushCb = null;
     this.initDefaultRooms();
   }
 
   setLobbyBroadcastCallback(cb) {
     this.lobbyBroadcastCb = cb;
+  }
+
+  setTurnPushCallback(cb) {
+    this.turnPushCb = cb;
   }
 
   notifyLobby() {
@@ -1515,6 +1520,19 @@ class RoomManager {
         actorSeat: data.activePlayer,
         actorName: data.activePlayerName
       });
+      if (typeof this.turnPushCb === 'function') {
+        const activeSeat = room.seats[data.activePlayer];
+        if (activeSeat && !activeSeat.isBot && activeSeat.dbId) {
+          try {
+            this.turnPushCb({
+              userId: activeSeat.dbId,
+              roomId: room.id,
+              roomName: room.name,
+              stake: room.stake
+            });
+          } catch (e) {}
+        }
+      }
     });
 
     game.on('tileDrawn', data => {

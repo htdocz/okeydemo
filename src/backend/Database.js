@@ -417,6 +417,8 @@ class DatabaseManager {
       ['daily_bonus_diamonds', '50'],
       ['rake_percent', '3'],
       ['room_leave_behavior', 'cancel_refund'],
+      ['onesignal_app_id', ''],
+      ['onesignal_rest_api_key', ''],
       ['total_commission_chips', '0'],
       ['site_name', 'HancıOkey'],
       ['maintenance_mode', 'false'],
@@ -727,6 +729,7 @@ class DatabaseManager {
       user.needsDisplayName = !user.display_name && user.role !== 'admin';
       user.rank_points = user.rank_points || 0;
       user.rankInfo = this.getRankInfo(user.rank_points);
+      user.has_mobile_device = this.hasUserMobileDevice(id);
       user.inventory = this.getUserInventory(id);
       user.ownedItems = user.inventory.filter(x => (x.quantity ?? 1) > 0).map(x => x.item_id);
       user.giftCounts = {};
@@ -2318,6 +2321,106 @@ class DatabaseManager {
       message: `🎉 ${claimedRow.code} kodu kullanıldı! ${summary} hesabınıza eklendi!`,
       user: updatedUser
     };
+  }
+
+  // --- MOBİL CİHAZ & ONESIGNAL PUSH EŞLEŞTİRME (user_devices) ---
+  ensureMobileDevicesTable() {
+    if (this._mobileDevicesTableReady) return;
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS user_devices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        subscription_id TEXT NOT NULL UNIQUE,
+        platform TEXT DEFAULT 'android',
+        app_version TEXT DEFAULT '1.0.0',
+        device_info TEXT DEFAULT '',
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_devices_uid ON user_devices(user_id);
+    `);
+    this._mobileDevicesTableReady = true;
+  }
+
+  registerUserDevice(userId, subscriptionId, platform = 'android', appVersion = '1.0.0', deviceInfo = '') {
+    this.ensureMobileDevicesTable();
+    const uid = parseInt(userId, 10);
+    const subId = String(subscriptionId || '').trim();
+    if (!uid || !subId || subId.length < 6 || subId.length > 256) {
+      return { success: false, reason: 'Geçersiz cihaz kimliği.' };
+    }
+    const cleanPlat = String(platform || 'android').slice(0, 32);
+    const cleanVer = String(appVersion || '1.0.0').slice(0, 32);
+    const cleanInfo = String(deviceInfo || '').slice(0, 180);
+
+    // Aynı cihaz başka hesaptan çıkıp yeni hesaba girdiyse otomatik yeni hesaba devret!
+    this.db.prepare(`
+      INSERT INTO user_devices (user_id, subscription_id, platform, app_version, device_info, updated_at)
+      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(subscription_id) DO UPDATE SET
+        user_id = excluded.user_id,
+        platform = excluded.platform,
+        app_version = excluded.app_version,
+        device_info = excluded.device_info,
+        updated_at = CURRENT_TIMESTAMP
+    `).run(uid, subId, cleanPlat, cleanVer, cleanInfo);
+
+    return { success: true, userId: uid, subscriptionId: subId };
+  }
+
+  getUserDeviceIds(userId) {
+    this.ensureMobileDevicesTable();
+    const uid = parseInt(userId, 10);
+    if (!uid) return [];
+    const rows = this.db.prepare('SELECT subscription_id FROM user_devices WHERE user_id = ? ORDER BY updated_at DESC').all(uid);
+    return rows.map(r => r.subscription_id).filter(Boolean);
+  }
+
+  hasUserMobileDevice(userId) {
+    try {
+      this.ensureMobileDevicesTable();
+      const uid = parseInt(userId, 10);
+      if (!uid) return false;
+      const row = this.db.prepare('SELECT 1 AS ok FROM user_devices WHERE user_id = ? LIMIT 1').get(uid);
+      return !!row;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  getRegisteredDevicesCount() {
+    this.ensureMobileDevicesTable();
+    const row = this.db.prepare('SELECT COUNT(*) AS cnt, COUNT(DISTINCT user_id) AS users FROM user_devices').get();
+    return { devices: row?.cnt || 0, users: row?.users || 0 };
+  }
+
+  getAllRegisteredDevices(limit = 200) {
+    this.ensureMobileDevicesTable();
+    return this.db.prepare(`
+      SELECT d.id, d.user_id, d.subscription_id, d.platform, d.app_version, d.updated_at, u.username, u.display_name
+      FROM user_devices d
+      LEFT JOIN users u ON u.id = d.user_id
+      ORDER BY d.updated_at DESC
+      LIMIT ?
+    `).all(Math.max(1, Math.min(1000, parseInt(limit, 10) || 200)));
+  }
+
+  getLatestUnreadPrivateMessage(userId) {
+    try {
+      const uid = parseInt(userId, 10);
+      if (!uid) return null;
+      return this.db.prepare(`
+        SELECT m.id, m.sender_id, m.receiver_id, m.message, m.created_at,
+               u.username AS sender_username, COALESCE(NULLIF(u.display_name, ''), u.username) AS sender_name, u.avatar AS sender_avatar
+        FROM private_messages m
+        LEFT JOIN users u ON u.id = m.sender_id
+        WHERE m.receiver_id = ? AND m.is_read = 0
+        ORDER BY m.id DESC
+        LIMIT 1
+      `).get(uid) || null;
+    } catch (e) {
+      return null;
+    }
   }
 }
 

@@ -53,6 +53,63 @@ const escapeEmailHtml = (s) => String(s || '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
 
+// ==========================================
+// ONESIGNAL MOBİL ANLIK BİLDİRİM SERVİSİ (REST API v1)
+// ==========================================
+const turnPushCooldown = new Map(); // "userId:roomId" -> lastSentMs
+async function sendOneSignalPush({ userIds = [], all = false, title = 'Hancı Okey', message = '', data = {} } = {}) {
+  try {
+    const s = dbManager.getSettings ? dbManager.getSettings() : {};
+    const appId = String(s.onesignal_app_id || process.env.ONESIGNAL_APP_ID || '').trim();
+    const restKey = String(s.onesignal_rest_api_key || process.env.ONESIGNAL_REST_API_KEY || '').trim();
+    if (!appId || !restKey || !message) {
+      return { success: false, skipped: true, reason: 'OneSignal App ID veya REST API Key henüz yapılandırılmamış.' };
+    }
+
+    const payload = {
+      app_id: appId,
+      target_channel: 'push',
+      headings: { tr: String(title || 'Hancı Okey').slice(0, 120), en: String(title || 'Hancı Okey').slice(0, 120) },
+      contents: { tr: String(message).slice(0, 280), en: String(message).slice(0, 280) },
+      data: data && typeof data === 'object' ? data : {}
+    };
+
+    if (all) {
+      payload.included_segments = ['Subscribed Users'];
+    } else {
+      const uids = Array.isArray(userIds) ? userIds.map(x => parseInt(x, 10)).filter(Boolean) : [];
+      if (uids.length === 0) return { success: false, skipped: true, reason: 'Hedef kullanıcı yok.' };
+      const subSet = new Set();
+      for (const uid of uids) {
+        const ids = dbManager.getUserDeviceIds ? dbManager.getUserDeviceIds(uid) : [];
+        for (const sid of ids) subSet.add(sid);
+      }
+      if (subSet.size > 0) {
+        payload.include_subscription_ids = Array.from(subSet);
+      } else {
+        payload.include_aliases = { external_id: uids.map(u => `user_${u}`) };
+      }
+    }
+
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 7000);
+    const resp = await fetch('https://api.onesignal.com/notifications', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Authorization': `Key ${restKey}`
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    clearTimeout(tid);
+    const json = await resp.json().catch(() => ({}));
+    return { success: resp.ok, status: resp.status, response: json };
+  } catch (err) {
+    return { success: false, error: err.message || String(err) };
+  }
+}
+
 // Sıfır Bağımlılıklı Native Node.js SMTP İstemcisi (Port 465 SSL/TLS & Port 587 STARTTLS)
 function sendSmtpEmail({ host, port = 587, user, pass, from, to, subject, html }) {
   return new Promise((resolve, reject) => {
@@ -1295,7 +1352,28 @@ const server = http.createServer(async (req, res) => {
       message: saved,
       sender: senderInfo
     });
+    // Mobil cihaz bağlıysa OneSignal üzerinden anlık DM bildirimi gönder
+    sendOneSignalPush({
+      userIds: [receiverId],
+      title: `💬 ${senderInfo.display_name} mesaj gönderdi`,
+      message: cleanMsg.slice(0, 140),
+      data: { type: 'dm', senderId: user.id, senderName: senderInfo.display_name }
+    }).catch(() => {});
     return sendJson(res, 200, { success: true, message: saved });
+  }
+
+  // Mobil Uygulama (OneSignal) Cihaz <-> Hesap Eşleştirme (Geç girişte de çalışır)
+  if (pathname === '/api/user/register-device' && req.method === 'POST') {
+    const user = authManager.authenticateRequest(req);
+    if (!user) return sendJson(res, 401, { success: false, reason: 'Giriş yapılmamış.' });
+    recentActiveUsers.set(user.id, Date.now());
+    const body = await parseJsonBody(req);
+    const subId = String(body.subscriptionId || body.playerId || '').trim();
+    const platform = String(body.platform || 'android').trim();
+    const appVersion = String(body.appVersion || '1.0.0').trim();
+    const deviceInfo = String(body.deviceInfo || req.headers['user-agent'] || '').slice(0, 160);
+    const reg = dbManager.registerUserDevice(user.id, subId, platform, appVersion, deviceInfo);
+    return sendJson(res, reg.success ? 200 : 400, { ...reg, has_mobile_device: dbManager.hasUserMobileDevice(user.id) });
   }
 
   // Kullanıcı E-posta Güncelleme (Toplu Duyuru Maili Almak İçin)
@@ -1725,6 +1803,11 @@ const server = http.createServer(async (req, res) => {
     const roomId = (parsedUrl.searchParams.get('roomId') || '').trim();
     const spectate = parsedUrl.searchParams.get('spectate') === '1';
     const result = roomManager.handlePlayerGameActionByUserId(user.id, roomId, { move: 'request_sync', spectate });
+    if (result && result.success) {
+      const dmInfo = dbManager.getUnreadPmCounts(user.id);
+      result.unreadDmCount = dmInfo?.total || 0;
+      result.latestUnreadDm = (result.unreadDmCount > 0) ? dbManager.getLatestUnreadPrivateMessage(user.id) : null;
+    }
     return sendJson(res, result.success ? 200 : 404, result, { 'Cache-Control': 'no-store, no-cache, must-revalidate' });
   }
 
@@ -1768,6 +1851,12 @@ const server = http.createServer(async (req, res) => {
       fromUser,
       room: roomPayload
     });
+    sendOneSignalPush({
+      userIds: [targetId],
+      title: asPartner ? '🤝 Eşli Masa Daveti!' : '🎲 Masa Daveti!',
+      message: `${fromUser.username} seni "${room.name}" (${Number(room.stake || 0).toLocaleString('tr-TR')} Çip) masasına davet etti!`,
+      data: { type: 'invite', roomId: room.id, fromUserId: user.id }
+    }).catch(() => {});
     return sendJson(res, 200, {
       success: true,
       deliveredLive: sent,
@@ -1935,22 +2024,20 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, resReady.success ? 200 : 400, resReady);
   }
 
-  // Tek İstekle Canlı Lobi Senkronu (2.5sn otomatik: Odalar + Online Sayacı + Lobi Sohbet + Duyurular — F5'SİZ!)
+  // Tek İstekle Canlı Lobi Senkronu (2.5sn otomatik: Odalar + Online Sayacı + Duyurular + Anlık DM — F5'SİZ!)
   if (pathname === '/api/live/lobby-sync' && req.method === 'GET') {
     const me = authManager.authenticateRequest(req);
     if (me) recentActiveUsers.set(me.id, Date.now());
-    const st = dbManager.getSettings();
+    const unreadDm = me ? dbManager.getUnreadPmCounts(me.id) : { total: 0, bySender: {} };
+    const latestUnreadDm = (me && unreadDm.total > 0) ? dbManager.getLatestUnreadPrivateMessage(me.id) : null;
     return sendJson(res, 200, {
       success: true,
       onlineCount: getRealOnlineCount(),
       rooms: roomManager.getPublicRooms(),
-      lobbyChat: dbManager.getLobbyChat(50),
-      lobbyChatSettings: {
-        enabled: st.lobby_chat_enabled !== 'false',
-        adminOnly: st.lobby_chat_admin_only === 'true',
-        cooldownSec: parseInt(st.lobby_chat_cooldown_sec || '15', 10) || 15
-      },
-      announcements: dbManager.getAnnouncements(10)
+      announcements: dbManager.getAnnouncements(10),
+      unreadDmCount: unreadDm.total || 0,
+      unreadDmBySender: unreadDm.bySender || {},
+      latestUnreadDm
     }, { 'Cache-Control': 'no-store, no-cache, must-revalidate' });
   }
 
@@ -2222,6 +2309,51 @@ const server = http.createServer(async (req, res) => {
       // Sezonluk tema (Yılbaşı/Ramazan) veya site ayarları anında tüm online oyunculara yansısın!
       broadcastAll({ type: 'theme_updated' });
       return sendJson(res, 200, { success: true, settings: dbManager.getSettings() });
+    }
+
+    // Admin: OneSignal Mobil Cihaz İstatistikleri & Anlık Push Bildirimi Gönderme
+    if (pathname === '/api/admin/push/stats' && req.method === 'GET') {
+      const s = dbManager.getSettings();
+      const counts = dbManager.getRegisteredDevicesCount();
+      const devices = dbManager.getAllRegisteredDevices(50);
+      return sendJson(res, 200, {
+        success: true,
+        configured: !!(s.onesignal_app_id && s.onesignal_rest_api_key),
+        counts,
+        devices
+      });
+    }
+
+    if (pathname === '/api/admin/push/send' && req.method === 'POST') {
+      const body = await parseJsonBody(req);
+      const title = String(body.title || 'Hancı Okey').trim();
+      const message = String(body.message || '').trim();
+      const targetType = body.targetType === 'user' ? 'user' : 'all';
+      if (!message) return sendJson(res, 400, { success: false, reason: 'Bildirim mesajı boş olamaz.' });
+
+      let targetUserIds = [];
+      if (targetType === 'user') {
+        const uname = String(body.username || '').trim();
+        const targetU = dbManager.getUserByUsername(uname);
+        if (!targetU) return sendJson(res, 404, { success: false, reason: `"${uname}" kullanıcısı bulunamadı.` });
+        targetUserIds = [targetU.id];
+      }
+
+      const pushRes = await sendOneSignalPush({
+        all: targetType === 'all',
+        userIds: targetUserIds,
+        title,
+        message,
+        data: { type: 'admin_push' }
+      });
+      if (pushRes.skipped) {
+        return sendJson(res, 400, { success: false, reason: pushRes.reason });
+      }
+      return sendJson(res, pushRes.success ? 200 : 502, {
+        success: !!pushRes.success,
+        reason: pushRes.success ? 'Mobil bildirim başarıyla gönderildi!' : (pushRes.response?.errors?.[0] || pushRes.error || 'OneSignal hatası'),
+        result: pushRes.response || null
+      });
     }
 
     // Admin: Anlık Anket Yönetimi (Tüm Online Oyunculara Anında Gönder!)
@@ -3163,6 +3295,19 @@ const broadcastOnlineCount = () => {
 };
 
 roomManager.setLobbyBroadcastCallback(broadcastLobbyRooms);
+roomManager.setTurnPushCallback(({ userId, roomId, roomName, stake }) => {
+  const key = `${userId}:${roomId}`;
+  const now = Date.now();
+  const last = turnPushCooldown.get(key) || 0;
+  if (now - last < 20000) return; // Spam önleme: aynı masada 20 sn soğuma
+  turnPushCooldown.set(key, now);
+  sendOneSignalPush({
+    userIds: [userId],
+    title: '🎯 Sıra Sende!',
+    message: `"${roomName || 'Okey Masası'}" (${Number(stake || 0).toLocaleString('tr-TR')} Çip) masasında hamle sırası sende!`,
+    data: { type: 'turn', roomId }
+  }).catch(() => {});
+});
 
 const sendToUser = (userId, payload) => {
   const sockets = onlineSockets.get(userId);
@@ -3355,6 +3500,12 @@ wsServer.on('connection', (ws, req) => {
             fromUser,
             room: roomPayload
           });
+          sendOneSignalPush({
+            userIds: [targetId],
+            title: asPartner ? '🤝 Eşli Masa Daveti!' : '🎲 Masa Daveti!',
+            message: `${fromUser.username} seni "${room.name}" (${Number(room.stake || 0).toLocaleString('tr-TR')} Çip) masasına davet etti!`,
+            data: { type: 'invite', roomId: room.id, fromUserId: currentUser.id }
+          }).catch(() => {});
           ws.send(JSON.stringify({
             type: 'invite_sent_status',
             success: true,

@@ -1080,6 +1080,35 @@
                 <input type="url" class="form-control" id="setting-link-whatsapp" placeholder="https://whatsapp.com/channel/...">
               </div>
 
+              <!-- ONESIGNAL MOBİL BİLDİRİM & ANLIK PUSH GÖNDERME -->
+              <div class="form-group" style="grid-column: 1 / -1; border-top: 1px solid rgba(56,189,248,0.28); padding-top: 14px; margin-top: 8px;">
+                <label style="color: #38bdf8; font-weight: 800;">📲 OneSignal Mobil Bildirim (Android Uygulama Push)</label>
+                <small id="admin-push-device-stats" style="display:block; color:#94a3b8; margin-top:4px;">Eşleşmiş cihazlar yükleniyor... (Sıra geldi, masa daveti ve özel mesaj bildirimleri otomatik gönderilir.)</small>
+              </div>
+              <div class="form-group">
+                <label>OneSignal App ID (UUID)</label>
+                <input type="text" class="form-control" id="setting-onesignal-app-id" placeholder="Örn: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+              </div>
+              <div class="form-group">
+                <label>OneSignal REST API Key</label>
+                <input type="password" class="form-control" id="setting-onesignal-rest-key" placeholder="os_v2_app_...">
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1; background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; padding: 12px;">
+                <div style="font-weight: 800; color: #7dd3fc; margin-bottom: 8px; font-size: 13px;">🚀 İstediğin Zaman Telefona Anlık Bildirim Gönder</div>
+                <div style="display: grid; grid-template-columns: 180px 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+                  <select class="form-control" id="admin-push-target-type" onchange="document.getElementById('admin-push-target-user').style.display = this.value === 'user' ? 'block' : 'none'">
+                    <option value="all">📢 Tüm Cihazlara</option>
+                    <option value="user">👤 Tek Kullanıcıya</option>
+                  </select>
+                  <input type="text" class="form-control" id="admin-push-target-user" placeholder="Kullanıcı adı (Örn: ahmet)" style="display:none;">
+                  <input type="text" class="form-control" id="admin-push-title" placeholder="Bildirim Başlığı (Örn: Hancı Okey Turnuva!)">
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <input type="text" class="form-control" id="admin-push-message" placeholder="Telefonlara düşecek bildirim mesajını yazın..." style="flex:1;">
+                  <button type="button" class="btn btn-primary" onclick="sendAdminMobilePush()" style="white-space: nowrap;">📲 Bildirim Gönder</button>
+                </div>
+              </div>
+
               <!-- LEVEL BONUS ÇİP & SEZONLUK TEMA (YILBAŞI / RAMAZAN) & SIRALAMA ÖDÜLLERİ -->
               <div class="form-group" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
                 <label>⭐ Level Atlama Bonus Çip (Her Seviyede Otomatik Verilir)</label>
@@ -2020,6 +2049,9 @@
             setVal('setting-turn-timer', s.settings.turn_timer);
             setVal('setting-rake-percent', s.settings.rake_percent);
             setVal('setting-room-leave-behavior', s.settings.room_leave_behavior || 'cancel_refund');
+            setVal('setting-onesignal-app-id', s.settings.onesignal_app_id || '');
+            setVal('setting-onesignal-rest-key', s.settings.onesignal_rest_api_key || '');
+            if (typeof loadAdminPushStats === 'function') loadAdminPushStats();
             setVal('setting-app-domain', s.settings.app_domain);
             setVal('setting-google-client-id', s.settings.google_client_id);
             setVal('setting-google-client-secret', s.settings.google_client_secret);
@@ -2470,6 +2502,44 @@
       }
     }
 
+    async function loadAdminPushStats() {
+      try {
+        const el = document.getElementById('admin-push-device-stats');
+        if (!el) return;
+        const r = await adminFetch('/api/admin/push/stats');
+        if (r && r.success) {
+          const st = r.configured ? '✅ OneSignal Aktif' : '⏳ OneSignal App ID & REST Key bekleniyor';
+          el.textContent = `${st} • Eşleşmiş Telefon: ${r.counts?.devices || 0} (${r.counts?.users || 0} farklı hesap) — Sıra geldi, davet ve DM bildirimleri otomatik gider.`;
+        }
+      } catch (e) {}
+    }
+
+    async function sendAdminMobilePush() {
+      const targetType = document.getElementById('admin-push-target-type')?.value || 'all';
+      const username = (document.getElementById('admin-push-target-user')?.value || '').trim();
+      const title = (document.getElementById('admin-push-title')?.value || 'Hancı Okey').trim();
+      const message = (document.getElementById('admin-push-message')?.value || '').trim();
+      if (!message) {
+        showToast('Lütfen bir bildirim mesajı yazın.', true);
+        return;
+      }
+      if (targetType === 'user' && !username) {
+        showToast('Lütfen hedef kullanıcı adını yazın.', true);
+        return;
+      }
+      const res = await adminFetch('/api/admin/push/send', {
+        method: 'POST',
+        body: JSON.stringify({ targetType, username, title, message })
+      });
+      if (res && res.success) {
+        showToast('✅ ' + (res.reason || 'Mobil bildirim gönderildi!'));
+        const mEl = document.getElementById('admin-push-message');
+        if (mEl) mEl.value = '';
+      } else {
+        showToast('⚠️ ' + (res?.reason || 'Mobil bildirim gönderilemedi.'), true);
+      }
+    }
+
     async function saveSystemSettings() {
       const body = {
         starting_chips: document.getElementById('setting-initial-chips').value,
@@ -2481,6 +2551,8 @@
         turn_timer: document.getElementById('setting-turn-timer').value,
         rake_percent: document.getElementById('setting-rake-percent').value,
         room_leave_behavior: document.getElementById('setting-room-leave-behavior')?.value || 'cancel_refund',
+        onesignal_app_id: (document.getElementById('setting-onesignal-app-id')?.value || '').trim(),
+        onesignal_rest_api_key: (document.getElementById('setting-onesignal-rest-key')?.value || '').trim(),
         app_domain: document.getElementById('setting-app-domain').value.trim(),
         google_client_id: document.getElementById('setting-google-client-id').value.trim(),
         google_client_secret: document.getElementById('setting-google-client-secret').value.trim(),
